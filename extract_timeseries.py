@@ -108,8 +108,8 @@ ATLAS_TEMPLATES = {
 DK_LABELS = set([
     10, 11, 12, 13, 17, 18, 26,          # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
     49, 50, 51, 52, 53, 54, 58,          # R subcortical
-    *range(1000, 1036), *range(2000, 2036),  # cortical 
-])
+    *range(1000, 1036), *range(2000, 2036),  # cortical
+]) - {1004, 2004}                            # exclude corpus callosum (white matter)
 
 ATLAS_LABELS = {
     "schaefer400":      None,
