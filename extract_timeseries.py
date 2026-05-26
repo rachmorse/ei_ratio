@@ -11,14 +11,15 @@ from nilearn.maskers import NiftiLabelsMasker
 
 
 # Configure paths
-COHORTS  = ["bbhi", "bbhi senior"]   # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 ATLAS    = "schaefer400"             # Options: "schaefer400", "desikan_killiany"
 MULTI    = True                      # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
-OUTPUT_DIRECTORY = BBHI_ROOT + "hurst_exponent/data/{atlas}/timeseries/"
+ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
+OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/timeseries/"
 
 # Automatically gathers the rest
 SUBJECT_CSVS = {
@@ -38,12 +39,12 @@ ROOT_DIRECTORIES = {
         "2": Path("/pool/guttmann/institut/UB/Superagers/MRI/resting_preproc_fs6-recon"),
     },
     "adni": {
-        "1": Path(OTHER_ROOT + "data/adni/ses-01"), 
-        "2": Path(OTHER_ROOT + "data/adni/ses-02"), 
+        "1": Path(ROOT + "hurst_exponent/data/adni/ses-01/rest"),
+        "2": Path(ROOT + "hurst_exponent/data/adni/ses-02/rest"),
     },
     "bacs": {
-        "1": Path(OTHER_ROOT + "data/bacs/ses-01"),  
-        "2": Path(OTHER_ROOT + "data/bacs/ses-02"),  
+        "1": Path(ROOT + "hurst_exponent/data/bacs/ses-01/rest"),
+        "2": Path(ROOT + "hurst_exponent/data/bacs/ses-02/rest"),
     },
 }
 
@@ -98,8 +99,8 @@ FD_FILE_TEMPLATES = {
 
 # Fixed MNI-space atlas files — single path per atlas, no per-subject substitution
 ATLAS_TEMPLATES = {
-    "schaefer400":      BBHI_ROOT + "hurst_exponent/atlases/Schaefer2018_400Parcels_7Networks_order_FSLMNI152_2mm.nii",
-    "desikan_killiany": BBHI_ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg.nii",
+    "schaefer400":      ROOT + "hurst_exponent/atlases/Schaefer2018_400Parcels_7Networks_order_FSLMNI152_2mm.nii",
+    "desikan_killiany": ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg.nii",
 }
 
 # Cohorts that use scrubbed BOLD data; all others skip scrubbing 
@@ -262,6 +263,10 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
     subject_csv = SUBJECT_CSVS[cohort]
     atlas_file_template = ATLAS_TEMPLATES[atlas]
 
+    print(f"Root directory: {root_directory}")
+    print(f"Root directory exists: {root_directory.exists()}")
+    print(f"Atlas file: {atlas_file_template}")
+
     # Check atlas file once before processing any subjects
     if not atlas_file_template:
         print(f"No atlas template configured for atlas '{atlas}'.")
@@ -276,6 +281,8 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
         glob_pattern = BOLD_GLOB_PATTERNS[cohort]
         prefix = BOLD_SUBJECT_PREFIXES[cohort]
         subjects = [f.stem[len(prefix):] for f in sorted(root_directory.glob(glob_pattern))]
+        print(f"Glob pattern: {root_directory / glob_pattern}")
+        print(f"Subjects found via glob: {len(subjects)} — {subjects[:5]}{'...' if len(subjects) > 5 else ''}")
     else:
         subjects_df = pd.read_csv(subject_csv)
 
