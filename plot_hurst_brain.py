@@ -13,8 +13,8 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["bbhi", "bbhi senior"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
+COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -29,6 +29,37 @@ ATLAS_YABPLOT = {
     "schaefer400":      "schaefer400",
     "desikan_killiany": "aparc",
 }
+
+# ROI names in the order NiftiLabelsMasker extracts them for the DK atlas
+# used to match the values to yabplot's order
+DK_ROI_ORDER = [
+    "Left-Thalamus", "Left-Caudate", "Left-Putamen", "Left-Pallidum",
+    "Left-Hippocampus", "Left-Amygdala", "Left-Accumbens-area",
+    "Right-Thalamus", "Right-Caudate", "Right-Putamen", "Right-Pallidum",
+    "Right-Hippocampus", "Right-Amygdala", "Right-Accumbens-area",
+    "L_bankssts", "L_caudalanteriorcingulate", "L_caudalmiddlefrontal",
+    "L_corpuscallosum", "L_cuneus", "L_entorhinal", "L_fusiform",
+    "L_inferiorparietal", "L_inferiortemporal", "L_isthmuscingulate",
+    "L_lateraloccipital", "L_lateralorbitofrontal", "L_lingual",
+    "L_medialorbitofrontal", "L_middletemporal", "L_parahippocampal",
+    "L_paracentral", "L_parsopercularis", "L_parsorbitalis",
+    "L_parstriangularis", "L_pericalcarine", "L_postcentral",
+    "L_posteriorcingulate", "L_precentral", "L_precuneus",
+    "L_rostralanteriorcingulate", "L_rostralmiddlefrontal", "L_superiorfrontal",
+    "L_superiorparietal", "L_superiortemporal", "L_supramarginal",
+    "L_frontalpole", "L_temporalpole", "L_transversetemporal", "L_insula",
+    "R_bankssts", "R_caudalanteriorcingulate", "R_caudalmiddlefrontal",
+    "R_corpuscallosum", "R_cuneus", "R_entorhinal", "R_fusiform",
+    "R_inferiorparietal", "R_inferiortemporal", "R_isthmuscingulate",
+    "R_lateraloccipital", "R_lateralorbitofrontal", "R_lingual",
+    "R_medialorbitofrontal", "R_middletemporal", "R_parahippocampal",
+    "R_paracentral", "R_parsopercularis", "R_parsorbitalis",
+    "R_parstriangularis", "R_pericalcarine", "R_postcentral",
+    "R_posteriorcingulate", "R_precentral", "R_precuneus",
+    "R_rostralanteriorcingulate", "R_rostralmiddlefrontal", "R_superiorfrontal",
+    "R_superiorparietal", "R_superiortemporal", "R_supramarginal",
+    "R_frontalpole", "R_temporalpole", "R_transversetemporal", "R_insula",
+]
 
 
 # Helpers
@@ -154,13 +185,11 @@ def plot_hurst_surface(
     temp_path = output_path / "temp_hurst"
     temp_path.mkdir(parents=True, exist_ok=True)
 
-    # Build ROI name list in the same order NiftiLabelsMasker extracts them
     yab_cortical_regions   = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
-    roi_names = yab_cortical_regions + yab_subcortical_regions
 
-    # Load data
     mean_H    = load_and_average_hurst(hurst_dir, cohorts)
+    roi_names = DK_ROI_ORDER if include_subcortical else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 
     if vmin is None:
