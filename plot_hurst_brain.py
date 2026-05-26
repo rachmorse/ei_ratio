@@ -12,6 +12,23 @@ from pathlib import Path
 import yabplot as yab
 import shutil
 
+# Configure paths
+ATLAS    = "schaefer400"  # Options: "schaefer400", "desikan_killiany"
+SESSIONS = ["1"]          # Options: "1", "2"
+
+BBHI_ROOT  = "/home/rachel/Desktop/"
+OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
+ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
+
+HURST_DIR  = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=ATLAS))
+OUTPUT_DIR = Path(ROOT + "hurst_exponent/figures/")
+
+# Maps config atlas names to yabplot atlas identifiers
+ATLAS_YABPLOT = {
+    "schaefer400":      "schaefer400",
+    "desikan_killiany": "aparc",
+}
+
 
 # Helpers
 def _trim_whitespace(img):
@@ -87,54 +104,43 @@ def load_and_average_hurst(hurst_dir):
     return np.mean(all_H, axis=0)
 
 
-def get_roi_names(fc_matrix_file):
-    """Read the 214 ROI names from a connectivity matrix CSV header.
-    
-    Args:
-        fc_matrix_file: Path to any subject's FC matrix CSV
-        
-    Returns:
-        List of ROI names in the same order as the Hurst results.
-    """
-    df = pd.read_csv(fc_matrix_file, index_col=0, nrows=0)
-    return list(df.columns)
-
-
 # Main plot function
 def plot_hurst_surface(
     hurst_dir,
-    fc_matrix_file,
     output_dir,
     vmin=None,
     vmax=None,
     cmap="plasma",
-    cortical_atlas="schaefer200",
+    cortical_atlas="schaefer400",
     style="glossy",
-    include_subcortical=True,
 ):
     """Plot mean Hurst exponent per ROI on the brain surface.
 
     Args:
-        hurst_dir:       Directory containing per-subject *_hurst_results.csv files.
-        fc_matrix_file:  Any subject's FC matrix CSV — used only to read ROI names.
-        output_dir:      Directory where the output PNG is saved.
-        vmin/vmax:       Colormap range. Defaults to data min/max.
-        cmap:            Matplotlib colormap name.
-        cortical_atlas:  yabplot atlas identifier.
-        style:           yabplot rendering style.
-        include_subcortical: Whether to render subcortical structures.
-    
+        hurst_dir:      Directory containing per-subject *_hurst_results.csv files.
+        output_dir:     Directory where the output PNG is saved.
+        vmin/vmax:      Colormap range. Defaults to data min/max.
+        cmap:           Matplotlib colormap name.
+        cortical_atlas: yabplot atlas identifier.
+        style:          yabplot rendering style.
+
     Returns:
         Matplotlib figure.
     """
+    include_subcortical = (cortical_atlas == "aparc")
+
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
     temp_path = output_path / "temp_hurst"
     temp_path.mkdir(parents=True, exist_ok=True)
 
-    # Load data 
-    mean_H   = load_and_average_hurst(hurst_dir)
-    roi_names = get_roi_names(fc_matrix_file)
+    # Build ROI name list in the same order NiftiLabelsMasker extracts them
+    yab_cortical_regions   = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
+    yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
+    roi_names = yab_cortical_regions + yab_subcortical_regions
+
+    # Load data
+    mean_H    = load_and_average_hurst(hurst_dir)
     roi_hurst = dict(zip(roi_names, mean_H))
 
     if vmin is None:
@@ -146,21 +152,9 @@ def plot_hurst_surface(
 
     colormap = cm.get_cmap(cmap)
 
-    # Cortical data 
-    # Strip the '7Networks_' prefix 
-    yab_regions = yab.get_atlas_regions(atlas=cortical_atlas, category="cortical")
-
-    cortical_data = {}
-    for region in yab_regions:
-        if region in roi_hurst:
-            cortical_data[region] = roi_hurst[region]
-        else:
-            # Try with '7Networks_' prefix prepended
-            prefixed = "7Networks_" + region
-            if prefixed in roi_hurst:
-                cortical_data[region] = roi_hurst[prefixed]
-
-    print(f"  {len(cortical_data)}/{len(yab_regions)} cortical regions mapped.")
+    # Cortical rendering
+    cortical_data = {r: roi_hurst[r] for r in yab_cortical_regions if r in roi_hurst}
+    print(f"  {len(cortical_data)}/{len(yab_cortical_regions)} cortical regions mapped.")
 
     shared_cort_kw = dict(
         data=cortical_data,
@@ -173,8 +167,8 @@ def plot_hurst_surface(
         display_type="object",
     )
 
-    views     = ["left_lateral", "left_medial", "right_medial", "right_lateral"]
-    all_arrs  = []
+    views    = ["left_lateral", "left_medial", "right_medial", "right_lateral"]
+    all_arrs = []
 
     for view in views:
         png = temp_path / f"hurst_{view}.png"
@@ -184,32 +178,10 @@ def plot_hurst_surface(
         plotter.close()
         all_arrs.append(_trim_whitespace(_crop_colorbar(imread(str(png)))))
 
-    # Subcortical data 
-    subcortical_csv_to_yab = {
-        "Subcortical 201: Left Hippocampus":  "Left-Hippocampus",
-        "Subcortical 202: Left Amygdala":     "Left-Amygdala",
-        "Subcortical 203: Left Pallidum":     "Left-Pallidum",
-        "Subcortical 204: Left Putamen":      "Left-Putamen",
-        "Subcortical 205: Left Caudate":      "Left-Caudate",
-        "Subcortical 206: Left Accumbens":    "Left-Accumbens-area",
-        "Subcortical 207: Left Thalamus":     "Left-Thalamus",
-        "Subcortical 208: Right Hippocampus": "Right-Hippocampus",
-        "Subcortical 209: Right Amygdala":    "Right-Amygdala",
-        "Subcortical 210: Right Pallidum":    "Right-Pallidum",
-        "Subcortical 211: Right Putamen":     "Right-Putamen",
-        "Subcortical 212: Right Caudate":     "Right-Caudate",
-        "Subcortical 213: Right Accumbens":   "Right-Accumbens-area",
-        "Subcortical 214: Right Thalamus":    "Right-Thalamus",
-    }
-
+    # Subcortical rendering — DK atlas only
     if include_subcortical:
-        valid_yab = set(yab.get_atlas_regions(atlas="aseg", category="subcortical"))
-        subcortical_data = {
-            yab_name: roi_hurst[csv_name]
-            for csv_name, yab_name in subcortical_csv_to_yab.items()
-            if csv_name in roi_hurst and yab_name in valid_yab
-        }
-        print(f"  {len(subcortical_data)} subcortical regions mapped.")
+        subcortical_data = {r: roi_hurst[r] for r in yab_subcortical_regions if r in roi_hurst}
+        print(f"  {len(subcortical_data)}/{len(yab_subcortical_regions)} subcortical regions mapped.")
 
         shared_sub_kw = dict(
             data=subcortical_data,
@@ -268,7 +240,7 @@ def plot_hurst_surface(
     cbar = fig.colorbar(sm, cax=cbar_ax)
     cbar.set_label("Hurst exponent (H)", fontsize=10)
 
-    out_file = output_path / "hurst_surface.png"
+    out_file = output_path / f"hurst_surface_{cortical_atlas}.png"
     plt.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.1)
     print(f"  Saved: {out_file}")
     shutil.rmtree(temp_path)
@@ -276,19 +248,10 @@ def plot_hurst_surface(
 
 
 if __name__ == "__main__":
-    hurst_dir      = "/home/rachel/Desktop/schaefer_analysis/hurst_results/ses-01"
-    fc_matrix_file = (
-        "/home/rachel/Desktop/schaefer_analysis/functional_connectivity/"
-        "native_space/ses-01/individual_connectivity_matrices/"
-        "sub-0000_ses-01_functional_connectivity_matrix_fisher_z.csv"
-    )
-    output_dir = "/home/rachel/Desktop/hurst_exponent/figures"
-
     plot_hurst_surface(
-        hurst_dir=hurst_dir,
-        fc_matrix_file=fc_matrix_file,
-        output_dir=output_dir,
+        hurst_dir=HURST_DIR,
+        output_dir=OUTPUT_DIR,
+        cortical_atlas=ATLAS_YABPLOT[ATLAS],
         cmap="RdBu_r",
         style="matte",
-        include_subcortical=True,
     )
