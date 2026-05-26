@@ -3,7 +3,7 @@ import subprocess
 from pathlib import Path
 
 COHORTS  = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
-ATLAS    = 'schaefer400'     # Options: "schaefer400", "desikan_killiany"
+ATLAS    = 'desikan_killiany'     # Options: "schaefer400", "desikan_killiany"
 SESSIONS = ["1"]             # Options: "1", "2"
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -25,8 +25,9 @@ print(f"\nTimeseries files found: {len(csv_files)}")
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
 for csv_file in csv_files:
-    subj = csv_file.name.split('_ses-01')[0]
-    out_file = OUTPUT_DIR / f'{subj}_ses-01_hurst_results.csv'
+    ses = csv_file.parent.name  # e.g. ses-01
+    subj = csv_file.name.split(f'_{ses}')[0]
+    out_file = OUTPUT_DIR / f'{subj}_{ses}_{ATLAS}_hurst_results.csv'
 
     if out_file.exists():
         print(f'Skipping {subj} (already done)')
