@@ -14,7 +14,7 @@ import shutil
 
 # Configure paths
 ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["bbhi", "bbhi senior"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -269,24 +269,11 @@ def plot_hurst_surface(
 
 
 if __name__ == "__main__":
-    # One figure per cohort
-    for cohort in COHORTS:
-        plot_hurst_surface(
-            hurst_dir=HURST_BASE_DIR,
-            output_dir=OUTPUT_DIR,
-            cohorts=[cohort],
-            cortical_atlas=ATLAS_YABPLOT[ATLAS],
-            cmap="RdBu_r",
-            style="matte",
-        )
-
-    # Combined figure across all cohorts (only if more than one)
-    if len(COHORTS) > 1:
-        plot_hurst_surface(
-            hurst_dir=HURST_BASE_DIR,
-            output_dir=OUTPUT_DIR,
-            cohorts=COHORTS,
-            cortical_atlas=ATLAS_YABPLOT[ATLAS],
-            cmap="RdBu_r",
-            style="matte",
-        )
+    plot_hurst_surface(
+        hurst_dir=HURST_BASE_DIR,
+        output_dir=OUTPUT_DIR,
+        cohorts=COHORTS,
+        cortical_atlas=ATLAS_YABPLOT[ATLAS],
+        cmap="RdBu_r",
+        style="matte",
+    )
