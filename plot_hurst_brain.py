@@ -13,15 +13,16 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS    = "schaefer400"  # Options: "schaefer400", "desikan_killiany"
-SESSIONS = ["1"]          # Options: "1", "2"
+ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
+COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+SESSIONS = ["1"]                     # Options: "1", "2"
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 
-HURST_DIR  = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=ATLAS))
-OUTPUT_DIR = Path(ROOT + "hurst_exponent/figures/")
+HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=ATLAS))
+OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
 # Maps config atlas names to yabplot atlas identifiers
 ATLAS_YABPLOT = {
@@ -87,20 +88,38 @@ def _crop_colorbar(img):
     return img
 
 
-def load_and_average_hurst(hurst_dir):
-    """Gets the mean H across subjects.
-    
+def _matches_cohort(filepath, cohort):
+    name = Path(filepath).name
+    if cohort == "adni":
+        return "_S_" in name
+    elif cohort == "bacs":
+        return name.startswith("B")
+    elif cohort in ("bbhi", "bbhi senior"):
+        import re
+        m = re.match(r"sub-(\d+)", name)
+        if not m:
+            return False
+        num = int(m.group(1))
+        return (num > 6000) if cohort == "bbhi" else (num <= 6000)
+    return False
+
+
+def load_and_average_hurst(hurst_dir, cohorts):
+    """Gets the mean H across subjects for the given cohort(s).
+
     Args:
         hurst_dir: Directory containing per-subject *_hurst_results.csv files.
-        
+        cohorts:   List of cohort names to include.
+
     Returns:
         1D numpy array of mean Hurst exponent per ROI.
     """
-    files = sorted(Path(hurst_dir).glob("*_hurst_results.csv"))
+    all_files = sorted(Path(hurst_dir).glob("*_hurst_results.csv"))
+    files = [f for f in all_files if any(_matches_cohort(f, c) for c in cohorts)]
     if not files:
-        raise FileNotFoundError(f"No hurst result CSVs found in {hurst_dir}")
+        raise FileNotFoundError(f"No hurst result CSVs found for cohorts {cohorts} in {hurst_dir}")
     all_H = [pd.read_csv(f, header=None).values.flatten() for f in files]
-    print(f"  Averaging Hurst exponents across {len(all_H)} subjects.")
+    print(f"  Averaging Hurst exponents across {len(all_H)} subjects ({', '.join(cohorts)}).")
     return np.mean(all_H, axis=0)
 
 
@@ -108,6 +127,7 @@ def load_and_average_hurst(hurst_dir):
 def plot_hurst_surface(
     hurst_dir,
     output_dir,
+    cohorts,
     vmin=None,
     vmax=None,
     cmap="plasma",
@@ -140,7 +160,7 @@ def plot_hurst_surface(
     roi_names = yab_cortical_regions + yab_subcortical_regions
 
     # Load data
-    mean_H    = load_and_average_hurst(hurst_dir)
+    mean_H    = load_and_average_hurst(hurst_dir, cohorts)
     roi_hurst = dict(zip(roi_names, mean_H))
 
     if vmin is None:
@@ -240,7 +260,8 @@ def plot_hurst_surface(
     cbar = fig.colorbar(sm, cax=cbar_ax)
     cbar.set_label("Hurst exponent (H)", fontsize=10)
 
-    out_file = output_path / f"hurst_surface_{cortical_atlas}.png"
+    cohort_label = "_".join(cohorts)
+    out_file = output_path / f"hurst_surface_{cortical_atlas}_{cohort_label}.png"
     plt.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.1)
     print(f"  Saved: {out_file}")
     shutil.rmtree(temp_path)
@@ -248,10 +269,24 @@ def plot_hurst_surface(
 
 
 if __name__ == "__main__":
-    plot_hurst_surface(
-        hurst_dir=HURST_DIR,
-        output_dir=OUTPUT_DIR,
-        cortical_atlas=ATLAS_YABPLOT[ATLAS],
-        cmap="RdBu_r",
-        style="matte",
-    )
+    # One figure per cohort
+    for cohort in COHORTS:
+        plot_hurst_surface(
+            hurst_dir=HURST_BASE_DIR,
+            output_dir=OUTPUT_DIR,
+            cohorts=[cohort],
+            cortical_atlas=ATLAS_YABPLOT[ATLAS],
+            cmap="RdBu_r",
+            style="matte",
+        )
+
+    # Combined figure across all cohorts (only if more than one)
+    if len(COHORTS) > 1:
+        plot_hurst_surface(
+            hurst_dir=HURST_BASE_DIR,
+            output_dir=OUTPUT_DIR,
+            cohorts=COHORTS,
+            cortical_atlas=ATLAS_YABPLOT[ATLAS],
+            cmap="RdBu_r",
+            style="matte",
+        )
