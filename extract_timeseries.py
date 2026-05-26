@@ -13,8 +13,8 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "schaefer400"             # Options: "schaefer400", "desikan_killiany"
-MULTI    = True                      # True enables parallel processing
+ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
+MULTI    = True                     # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
@@ -103,13 +103,26 @@ ATLAS_TEMPLATES = {
     "desikan_killiany": ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg.nii",
 }
 
-# Cohorts that use scrubbed BOLD data; all others skip scrubbing 
+# Labels to keep per atlas — None means keep all (e.g. Schaefer400)
+# DK = 70 cortical (aparc: 1000-1035, 2000-2035) + 14 subcortical grey matter (aseg)
+DK_LABELS = set([
+    10, 11, 12, 13, 17, 18, 26,          # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
+    49, 50, 51, 52, 53, 54, 58,          # R subcortical
+    *range(1000, 1036), *range(2000, 2036),  # cortical 
+])
+
+ATLAS_LABELS = {
+    "schaefer400":      None,
+    "desikan_killiany": DK_LABELS,
+}
+
+# Cohorts that use scrubbed BOLD data; all others skip scrubbing
 COHORTS_WITH_SCRUBBING = {"bbhi", "bbhi senior"}
 
 # =============================================================================
 
 
-def extract_timeseries(atlas_file: str, fmri_file: str) -> Optional[np.ndarray]:
+def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None) -> Optional[np.ndarray]:
     """Extracts timeseries data from a BOLD image using an atlas mask.
 
     Args:
@@ -138,6 +151,12 @@ def extract_timeseries(atlas_file: str, fmri_file: str) -> Optional[np.ndarray]:
         if atlas_img.shape[:3] != fmri_img.shape[:3]:
             raise ValueError(f"Atlas and fMRI images must have the same spatial dimensions. "
                            f"Atlas shape: {atlas_img.shape}, fMRI shape: {fmri_img.shape}")
+
+        # Optionally restrict atlas to a specific set of labels
+        if labels_to_keep is not None:
+            atlas_data = atlas_img.get_fdata().astype(np.int32)
+            atlas_data[~np.isin(atlas_data, list(labels_to_keep))] = 0
+            atlas_img = nib.Nifti1Image(atlas_data, atlas_img.affine, atlas_img.header)
 
         # Use NiftiLabelsMasker to extract the timeseries
         masker = NiftiLabelsMasker(labels_img=atlas_img, standardize=False)
@@ -190,7 +209,7 @@ def process_subject_extract(args):
     # Adding a warning filter to catch issues that likely indicate the wrong atlas or BOLD file is being used
     with warnings.catch_warnings(record=True) as w:
         warnings.simplefilter("always", UserWarning)
-        timeseries = extract_timeseries(atlas_file, bold_path)
+        timeseries = extract_timeseries(atlas_file, bold_path, labels_to_keep=ATLAS_LABELS[atlas])
 
         for captured_warning in w:
             if "After resampling the label image to the data image, the following labels were removed" in str(captured_warning.message):
