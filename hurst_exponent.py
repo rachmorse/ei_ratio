@@ -1,15 +1,30 @@
+import os
 import subprocess
 from pathlib import Path
 
-TIMESERIES_DIR  = Path('/home/rachel/Desktop/schaefer_analysis/timeseries_data/native_space/ses-01')
-TIMESERIES_FILE = 'sub-*_ses-01_subcortical_schaefer200_timeseries.csv'
-OUTPUT_DIR      = Path('/home/rachel/Desktop/schaefer_analysis/hurst_results/ses-01')
-NONFRACTAL_PATH = '/home/rachel/Desktop/hurst_exponent/software/nonfractal'
-WMTSA_PATH      = '/home/rachel/Desktop/hurst_exponent/software/wmtsa-matlab-0.2.6/wmtsa'
+COHORTS  = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLAS    = 'schaefer400'     # Options: "schaefer400", "desikan_killiany"
+SESSIONS = ["1"]             # Options: "1", "2"
+
+BBHI_ROOT  = "/home/rachel/Desktop/"
+OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
+ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
+
+TIMESERIES_DIR  = Path(ROOT + "hurst_exponent/data/{atlas}/timeseries/".format(atlas=ATLAS))
+TIMESERIES_FILE = 'ses-0{ses}/*_ses-0{ses}_{atlas}_timeseries.csv'.format(ses=SESSIONS[0], atlas=ATLAS)
+OUTPUT_DIR      = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=ATLAS))
+
+NONFRACTAL_PATH = Path(ROOT) / "hurst_exponent" / "software" / "nonfractal"
+WMTSA_PATH      = Path(ROOT) / "hurst_exponent" / "software" / "wmtsa-matlab-0.2.6" / "wmtsa"
+
+print(f"ROOT:            {ROOT}")
+print(f"OUTPUT_DIR:      {OUTPUT_DIR}")
+csv_files = sorted(TIMESERIES_DIR.glob(TIMESERIES_FILE))
+print(f"\nTimeseries files found: {len(csv_files)}")
 
 OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
-for csv_file in sorted(TIMESERIES_DIR.glob(TIMESERIES_FILE)):
+for csv_file in csv_files:
     subj = csv_file.name.split('_ses-01')[0]
     out_file = OUTPUT_DIR / f'{subj}_ses-01_hurst_results.csv'
 
