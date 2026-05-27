@@ -1,14 +1,40 @@
 import os
+import re
 import subprocess
 from pathlib import Path
 
-COHORTS  = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
-ATLASES  = ['schaefer400']  # Options: "schaefer400", "desikan_killiany"
+COHORTS  = ['bbhi', 'bbhi senior']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLASES  = ['desikan_killiany', 'schaefer400']  # Options: "schaefer400", "desikan_killiany"
+
 SESSIONS = ["1"]             # Options: "1", "2"
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
+
+EXPECTED_ROWS = {
+    'schaefer400':      400,
+    'desikan_killiany': 82,
+}
+
+def _get_cohort(subj):
+    """Determine cohort based on subject ID.
+    
+    Args:
+        subj (str): Subject ID string.
+    
+    Returns:
+        str or None: Cohort name or None if unknown.
+    """
+    if "_S_" in subj:
+        return "adni"
+    if subj.startswith("B"):
+        return "bacs"
+    m = re.match(r"sub-(\d+)", subj)
+    if m:
+        return "bbhi" if int(m.group(1)) > 6000 else "bbhi senior"
+    return None
+
 
 NONFRACTAL_PATH = Path(ROOT) / "hurst_exponent" / "software" / "nonfractal"
 WMTSA_PATH      = Path(ROOT) / "hurst_exponent" / "software" / "wmtsa-matlab-0.2.6" / "wmtsa"
@@ -30,11 +56,19 @@ for atlas in ATLASES:
     for csv_file in csv_files:
         ses = csv_file.parent.name  # e.g. ses-01
         subj = csv_file.name.split(f'_{ses}')[0]
+
+        if COHORTS and _get_cohort(subj) not in COHORTS:
+            continue
+
         out_file = output_dir / f'{subj}_{ses}_{atlas}_hurst_results.csv'
 
+        # Check if output file already exists and has expected number of rows
         if out_file.exists():
-            print(f'  Skipping {subj} (already done)')
-            continue
+            actual_rows = sum(1 for _ in open(out_file))
+            if actual_rows >= EXPECTED_ROWS[atlas]:
+                print(f'  Skipping {subj} (already done)')
+                continue
+            print(f'  Re-processing {subj} (incomplete: {actual_rows}/{EXPECTED_ROWS[atlas]} rows)')
 
         print(f'  Processing {subj}...')
 
