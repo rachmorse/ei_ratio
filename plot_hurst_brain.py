@@ -13,8 +13,8 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["bbhi senior", "bbhi"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
+COHORTS  = ["bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 VMIN     = 0.55                      # Set to None to use data min
 VMAX     = 1.3                       # Set to None to use data max
@@ -246,7 +246,7 @@ def plot_hurst_surface(
             display_type="object",
         )
 
-        for view in ["anterior", "superior"]:
+        for view in ["left_lateral", "superior", "right_lateral"]:
             png = temp_path / f"hurst_subcortical_{view}.png"
             print(f"  Rendering subcortical ({view})…")
             plotter = yab.plot_subcortical(views=[view], **shared_sub_kw)
