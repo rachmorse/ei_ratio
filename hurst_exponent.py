@@ -5,7 +5,6 @@ from pathlib import Path
 
 COHORTS  = ['bbhi', 'bbhi senior']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
 ATLASES  = ['desikan_killiany', 'schaefer400']  # Options: "schaefer400", "desikan_killiany"
-
 SESSIONS = ["1"]             # Options: "1", "2"
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -16,6 +15,10 @@ EXPECTED_ROWS = {
     'schaefer400':      400,
     'desikan_killiany': 82,
 }
+
+NONFRACTAL_PATH = Path(ROOT) / "hurst_exponent" / "software" / "nonfractal"
+WMTSA_PATH      = Path(ROOT) / "hurst_exponent" / "software" / "wmtsa-matlab-0.2.6" / "wmtsa"
+
 
 def _get_cohort(subj):
     """Determine cohort based on subject ID.
@@ -35,9 +38,6 @@ def _get_cohort(subj):
         return "bbhi" if int(m.group(1)) > 6000 else "bbhi senior"
     return None
 
-
-NONFRACTAL_PATH = Path(ROOT) / "hurst_exponent" / "software" / "nonfractal"
-WMTSA_PATH      = Path(ROOT) / "hurst_exponent" / "software" / "wmtsa-matlab-0.2.6" / "wmtsa"
 
 for atlas in ATLASES:
     for ses in SESSIONS:

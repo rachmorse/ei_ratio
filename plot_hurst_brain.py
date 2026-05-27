@@ -93,7 +93,7 @@ def _trim_whitespace(img):
 def _crop_colorbar(img):
     """Remove the colorbar and tick labels from the bottom of image.
 
-    Runs the tail->colorbar->gap->brain state machine repeatedly until stable,
+    Runs the tail-colorbar-gap-brain state machine repeatedly until stable,
     stripping each non-white band (tick labels, then colorbar bar) in turn.
 
     Args:
@@ -122,6 +122,15 @@ def _crop_colorbar(img):
 
 
 def _matches_cohort(filepath, cohort):
+    """Determine which cohort a given filepath belongs to.
+    
+    Args:
+        filepath: Path to a file.
+        cohort:   Cohort name to check against.
+        
+    Returns:
+        bool: True if the file belongs to the specified cohort, False otherwise.
+    """
     name = Path(filepath).name
     if cohort == "adni":
         return "_S_" in name
@@ -148,16 +157,24 @@ def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
     Returns:
         1D numpy array of mean Hurst exponent per ROI.
     """
+    # Gather files
     all_files = sorted(Path(hurst_dir).glob("*_hurst_results.csv"))
     files = [f for f in all_files if any(_matches_cohort(f, c) for c in cohorts)]
+
+    # Filter by sessions
     if sessions is not None:
         files = [f for f in files if any(f"ses-0{s}" in f.stem for s in sessions)]
+
+    # Check file existence
     if not files:
         raise FileNotFoundError(f"No hurst result CSVs found for cohorts {cohorts} in {hurst_dir}")
+    
+    # Load and make sure file lengths are consistent
     all_H = [pd.read_csv(f, header=None).values.flatten() for f in files]
     lengths = {len(h) for h in all_H}
     if len(lengths) > 1:
         raise ValueError(f"Hurst result files have inconsistent ROI counts: {lengths}. Check for mixed atlas versions.")
+    
     print(f"  Averaging Hurst exponents across {len(all_H)} subjects ({', '.join(cohorts)}).")
     return np.mean(all_H, axis=0)
 
@@ -188,6 +205,7 @@ def plot_hurst_surface(
     Returns:
         Matplotlib figure.
     """
+    # Determine if subcortical regions should be included based on atlas choice
     include_subcortical = (cortical_atlas == "aparc")
 
     output_path = Path(output_dir)
@@ -195,6 +213,7 @@ def plot_hurst_surface(
     temp_path = output_path / "temp_hurst"
     temp_path.mkdir(parents=True, exist_ok=True)
 
+    # Load ROI names from yabplot for the specified atlas
     yab_cortical_regions   = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
 
@@ -235,6 +254,7 @@ def plot_hurst_surface(
     views    = ["left_lateral", "left_medial", "right_medial", "right_lateral"]
     all_arrs = []
 
+    # Generate cortical views
     for view in views:
         png = temp_path / f"hurst_{view}.png"
         print(f"  Rendering cortical surface ({view})…")
