@@ -13,9 +13,11 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
+COHORTS  = ["bbhi senior", "bbhi"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
+VMIN     = 0.55                      # Set to None to use data min
+VMAX     = 1.3                       # Set to None to use data max
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
@@ -302,6 +304,8 @@ if __name__ == "__main__":
         hurst_dir=HURST_BASE_DIR,
         output_dir=OUTPUT_DIR,
         cohorts=COHORTS,
+        vmin=VMIN,
+        vmax=VMAX,
         cortical_atlas=ATLAS_YABPLOT[ATLAS],
         cmap="RdBu_r",
         style="matte",
