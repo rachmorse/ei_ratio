@@ -13,7 +13,7 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
+ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
 MULTI    = True                     # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -108,8 +108,8 @@ ATLAS_TEMPLATES = {
 DK_LABELS = set([
     10, 11, 12, 13, 17, 18, 26,          # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
     49, 50, 51, 52, 53, 54, 58,          # R subcortical
-    *range(1000, 1036), *range(2000, 2036),  # cortical
-]) - {1004, 2004}                            # exclude corpus callosum (white matter)
+    *range(1001, 1036), *range(2001, 2036),  # cortical (1000/2000=unknown excluded; 1004/2004=corpus callosum not in atlas)
+])
 
 ATLAS_LABELS = {
     "schaefer400":      None,
