@@ -5,15 +5,14 @@ from pathlib import Path
 from typing import List, Union, Optional
 import numpy as np
 import pandas as pd
-from datetime import datetime
 import nibabel as nib
 from nilearn.maskers import NiftiLabelsMasker
 
 
 # Configure paths
-COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["bbhi", "bbhi senior"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
+ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
 MULTI    = True                     # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -114,6 +113,11 @@ DK_LABELS = set([
 ATLAS_LABELS = {
     "schaefer400":      None,
     "desikan_killiany": DK_LABELS,
+}
+
+EXPECTED_ROIS = {
+    "schaefer400":      400,
+    "desikan_killiany": 82,
 }
 
 # Cohorts that use scrubbed BOLD data; all others skip scrubbing
@@ -221,6 +225,10 @@ def process_subject_extract(args):
         print(f"No valid timeseries extracted for subject {subject}")
         return
 
+    if atlas in EXPECTED_ROIS and timeseries.shape[1] != EXPECTED_ROIS[atlas]:
+        print(f"Unexpected ROI count for {subject}: got {timeseries.shape[1]}, expected {EXPECTED_ROIS[atlas]}. Skipping.")
+        return
+
     # Ensure the directory exists
     output_subdir = output_dir / f"ses-0{ses}"
     output_subdir.mkdir(parents=True, exist_ok=True)
@@ -243,19 +251,16 @@ def exclude_subjects_framewise_displ(subject, fd_file):
     Returns:
         bool: True if the subject should be excluded due to excessive motion, False otherwise.
     """
-    if fd_file.exists():
-        try:
-            fd_values = pd.read_csv(fd_file, header=None).iloc[:, 0]
-            fd_values = pd.to_numeric(fd_values, errors='coerce').fillna(0)
-            high_motion_percentage = (fd_values > 0.5).mean() * 100
+    try:
+        fd_values = pd.read_csv(fd_file, header=None).iloc[:, 0]
+        fd_values = pd.to_numeric(fd_values, errors='coerce').fillna(0)
+        high_motion_percentage = (fd_values > 0.5).mean() * 100
 
-            if high_motion_percentage > 30:
-                print(f"Excluding {subject} due to excessive motion: {high_motion_percentage:.2f}% of frames > 0.5mm")
-                return True
-        except Exception as e:
-            print(f"Error reading FD file for {subject}: {str(e)}")
-    else:
-        print(f"FWD file not found for {subject} at {fd_file}.")
+        if high_motion_percentage > 30:
+            print(f"Excluding {subject} due to excessive motion: {high_motion_percentage:.2f}% of frames > 0.5mm")
+            return True
+    except Exception as e:
+        print(f"Error reading FD file for {subject}: {str(e)}")
 
     return False
 
@@ -368,15 +373,19 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
                 print(f"FD file not found for {subject} ses-{ses}. Skipping.")
                 continue
 
-        # Format the atlas file path for the specific subject
-        if not atlas_file_template:
-            print(f"No atlas template configured for atlas '{atlas}'.")
-            return []
-
         # Now create the output directory and check if output file exists
         output_file_path = output_directory / f"ses-0{ses}" / f"{subject}_ses-0{ses}_{atlas}_timeseries.csv"
 
-        if not output_file_path.exists():
+        if output_file_path.exists():
+            try:
+                existing = pd.read_csv(output_file_path, header=None, nrows=1)
+                if atlas in EXPECTED_ROIS and existing.shape[1] != EXPECTED_ROIS[atlas]:
+                    print(f"Re-processing {subject}: existing timeseries has {existing.shape[1]} ROIs, expected {EXPECTED_ROIS[atlas]}.")
+                    subjects_to_process.append(subject)
+            except Exception as e:
+                print(f"Could not read existing timeseries for {subject}: {e}. Re-processing.")
+                subjects_to_process.append(subject)
+        else:
             subjects_to_process.append(subject)
 
     print(f"Number of subjects to process: {len(subjects_to_process)}")
