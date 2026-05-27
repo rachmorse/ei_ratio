@@ -14,7 +14,7 @@ import shutil
 
 # Configure paths
 ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["bbhi", "bbhi senior"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 VMIN     = 0.55                      # Set to None to use data min
 VMAX     = 1.3                       # Set to None to use data max
@@ -137,21 +137,27 @@ def _matches_cohort(filepath, cohort):
     return False
 
 
-def load_and_average_hurst(hurst_dir, cohorts):
+def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
     """Gets the mean H across subjects for the given cohort(s).
 
     Args:
         hurst_dir: Directory containing per-subject *_hurst_results.csv files.
         cohorts:   List of cohort names to include.
+        sessions:  List of session strings (e.g. ["1", "2"]) to include. None includes all.
 
     Returns:
         1D numpy array of mean Hurst exponent per ROI.
     """
     all_files = sorted(Path(hurst_dir).glob("*_hurst_results.csv"))
     files = [f for f in all_files if any(_matches_cohort(f, c) for c in cohorts)]
+    if sessions is not None:
+        files = [f for f in files if any(f"ses-0{s}" in f.stem for s in sessions)]
     if not files:
         raise FileNotFoundError(f"No hurst result CSVs found for cohorts {cohorts} in {hurst_dir}")
     all_H = [pd.read_csv(f, header=None).values.flatten() for f in files]
+    lengths = {len(h) for h in all_H}
+    if len(lengths) > 1:
+        raise ValueError(f"Hurst result files have inconsistent ROI counts: {lengths}. Check for mixed atlas versions.")
     print(f"  Averaging Hurst exponents across {len(all_H)} subjects ({', '.join(cohorts)}).")
     return np.mean(all_H, axis=0)
 
@@ -161,6 +167,7 @@ def plot_hurst_surface(
     hurst_dir,
     output_dir,
     cohorts,
+    sessions=None,
     vmin=None,
     vmax=None,
     cmap="plasma",
@@ -172,6 +179,7 @@ def plot_hurst_surface(
     Args:
         hurst_dir:      Directory containing per-subject *_hurst_results.csv files.
         output_dir:     Directory where the output PNG is saved.
+        sessions:       List of session strings (e.g. ["1"]) to include. None includes all.
         vmin/vmax:      Colormap range. Defaults to data min/max.
         cmap:           Matplotlib colormap name.
         cortical_atlas: yabplot atlas identifier.
@@ -190,7 +198,7 @@ def plot_hurst_surface(
     yab_cortical_regions   = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
 
-    mean_H    = load_and_average_hurst(hurst_dir, cohorts)
+    mean_H    = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions)
     roi_names = DK_ROI_ORDER if include_subcortical else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 
@@ -201,11 +209,17 @@ def plot_hurst_surface(
 
     print(f"  Hurst range: {vmin:.3f} – {vmax:.3f}")
 
-    colormap = cm.get_cmap(cmap)
+    colormap = plt.colormaps[cmap]
+
+    # Corpus callosum is white matter — intentionally absent from H estimates
+    CORTICAL_WM_EXCLUDED = {"L_corpuscallosum", "R_corpuscallosum"}
 
     # Cortical rendering
     cortical_data = {r: roi_hurst[r] for r in yab_cortical_regions if r in roi_hurst}
-    print(f"  {len(cortical_data)}/{len(yab_cortical_regions)} cortical regions mapped.")
+    print(f"  Cortical ROIs: {len(cortical_data)} mapped (corpus callosum excluded).")
+    unexpected_missing = [r for r in yab_cortical_regions if r not in roi_hurst and r not in CORTICAL_WM_EXCLUDED]
+    if unexpected_missing:
+        raise ValueError(f"Cortical region name mismatch — {len(unexpected_missing)} unexpected regions not found: {unexpected_missing[:5]}{'...' if len(unexpected_missing) > 5 else ''}")
 
     shared_cort_kw = dict(
         data=cortical_data,
@@ -213,7 +227,7 @@ def plot_hurst_surface(
         vminmax=[vmin, vmax],
         cmap=colormap,
         bmesh="midthickness",
-        figsize=(600, 600),
+        figsize=(6, 6),
         style=style,
         display_type="object",
     )
@@ -232,14 +246,17 @@ def plot_hurst_surface(
     # Subcortical rendering — DK atlas only
     if include_subcortical:
         subcortical_data = {r: roi_hurst[r] for r in yab_subcortical_regions if r in roi_hurst}
-        print(f"  {len(subcortical_data)}/{len(yab_subcortical_regions)} subcortical regions mapped.")
+        print(f"  Subcortical ROIs: {len(subcortical_data)} mapped.")
+        if len(subcortical_data) != len(yab_subcortical_regions):
+            missing = [r for r in yab_subcortical_regions if r not in roi_hurst]
+            raise ValueError(f"Subcortical region name mismatch — {len(missing)} regions not found: {missing[:5]}{'...' if len(missing) > 5 else ''}")
 
         shared_sub_kw = dict(
             data=subcortical_data,
             atlas="aseg",
             vminmax=[vmin, vmax],
             cmap=colormap,
-            figsize=(600, 600),
+            figsize=(6, 6),
             style=style,
             bmesh_color="lightgray",
             bmesh_alpha=0.15,
@@ -304,6 +321,7 @@ if __name__ == "__main__":
         hurst_dir=HURST_BASE_DIR,
         output_dir=OUTPUT_DIR,
         cohorts=COHORTS,
+        sessions=SESSIONS,
         vmin=VMIN,
         vmax=VMAX,
         cortical_atlas=ATLAS_YABPLOT[ATLAS],
