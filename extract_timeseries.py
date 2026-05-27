@@ -9,7 +9,7 @@ from nilearn.maskers import NiftiLabelsMasker
 
 
 # Configure paths
-COHORTS  = ["bbhi", "bbhi senior"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
 MULTI    = True                     # True enables parallel processing
@@ -37,12 +37,10 @@ ROOT_DIRECTORIES = {
         "2": Path("/pool/guttmann/institut/UB/Superagers/MRI/resting_preproc_fs6-recon"),
     },
     "adni": {
-        "1": Path(ROOT + "hurst_exponent/data/adni/ses-01/rest"),
-        "2": Path(ROOT + "hurst_exponent/data/adni/ses-02/rest"),
+        "1": Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI"),
     },
     "bacs": {
-        "1": Path(ROOT + "hurst_exponent/data/bacs/ses-01/rest"),
-        "2": Path(ROOT + "hurst_exponent/data/bacs/ses-02/rest"),
+        "1": Path("/home/jagust/ziontzja/rotation_project/data/images"),
     },
 }
 
@@ -68,19 +66,17 @@ BOLD_UNSCRUBBED_TEMPLATES = {
         "2": "{root}/{subject}/ses-0{ses}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space.nii.gz",
     },
     "adni": {
-        "1": "{root}/4D_wcrADNI{subject}.nii",
-        "2": "{root}/4D_wcrADNI{subject}.nii",
+        "1": "{root}/{subject}/rest_1/4D_wcrADNI{subject}.nii",
     },
     "bacs": {
-        "1": "{root}/4D_s0wcraf_{subject}.nii",
-        "2": "{root}/4D_s0wcraf_{subject}.nii",
+        "1": "{root}/{subject}/rest/4D_s0wcraf_{subject}.nii",
     },
 }
 
 # Used to discover subjects for cohorts without a CSV by globbing the root directory
 BOLD_GLOB_PATTERNS = {
-    "adni": "4D_wcrADNI*.nii",
-    "bacs": "4D_s0wcraf_*.nii",
+    "adni": "*/rest_1/4D_wcrADNI*.nii",
+    "bacs": "*/rest/4D_s0wcraf_*.nii",
 }
 
 BOLD_SUBJECT_PREFIXES = {
