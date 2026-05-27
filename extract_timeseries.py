@@ -1,5 +1,4 @@
 import os
-import warnings
 from multiprocessing import Pool
 from pathlib import Path
 from typing import List, Union, Optional
@@ -12,7 +11,7 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS  = ["bbhi", "bbhi senior"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
+ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
 MULTI    = True                     # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -103,10 +102,10 @@ ATLAS_TEMPLATES = {
 }
 
 # Labels to keep per atlas — None means keep all (e.g. Schaefer400)
-# DK = 70 cortical (aparc: 1000-1035, 2000-2035) + 14 subcortical grey matter (aseg)
+# DK = 68 cortical (aparc: 1001-1035, 2001-2035, excluding corpus callosum) + 14 subcortical grey matter (aseg)
 DK_LABELS = set([
-    10, 11, 12, 13, 17, 18, 26,          # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
-    49, 50, 51, 52, 53, 54, 58,          # R subcortical
+    10, 11, 12, 13, 17, 18, 26,              # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
+    49, 50, 51, 52, 53, 54, 58,              # R subcortical
     *range(1001, 1036), *range(2001, 2036),  # cortical (1000/2000=unknown excluded; 1004/2004=corpus callosum not in atlas)
 ])
 
@@ -210,15 +209,7 @@ def process_subject_extract(args):
 
     print(f"--- Processing subject: {subject} ---")
 
-    # Adding a warning filter to catch issues that likely indicate the wrong atlas or BOLD file is being used
-    with warnings.catch_warnings(record=True) as w:
-        warnings.simplefilter("always", UserWarning)
-        timeseries = extract_timeseries(atlas_file, bold_path, labels_to_keep=ATLAS_LABELS[atlas])
-
-        for captured_warning in w:
-            if "After resampling the label image to the data image, the following labels were removed" in str(captured_warning.message):
-                print(f"Error in processing {subject}: some ROIs were unable to be identified.")
-                return
+    timeseries = extract_timeseries(atlas_file, bold_path, labels_to_keep=ATLAS_LABELS[atlas])
 
     # Check if there is no valid timeseries
     if timeseries is None or timeseries.size == 0:
@@ -317,14 +308,8 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
         # Add sub- prefix to subject IDs
         subjects_df["id_rewritten"] = [f"sub-{subject}" for subject in subjects_df["id"].tolist()]
 
-        if cohort in COHORTS_WITH_SCRUBBING:
-            # TP1 subs: only those with non-NA superager_tp1
-            subs_tp1 = subjects_df.loc[subjects_df["superager_tp1"].notna(), "id_rewritten"].tolist()
-            # TP2 subs: only those with non-NA superager_tp2
-            subs_tp2 = subjects_df.loc[subjects_df["superager_tp2"].notna(), "id_rewritten"].tolist()
-            subjects = subs_tp1 if ses == "1" else subs_tp2
-        else:
-            subjects = subjects_df["id_rewritten"].tolist()
+        # Include subjects who were older than 60 at baseline (w1_age), regardless of session
+        subjects = subjects_df.loc[subjects_df["w1_age"] > 60, "id_rewritten"].tolist()
 
     for subject in subjects:
         if cohort in COHORTS_WITH_SCRUBBING:
