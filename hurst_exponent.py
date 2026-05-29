@@ -1,11 +1,14 @@
 import os
 import re
 import subprocess
+from multiprocessing import Pool
 from pathlib import Path
 
-COHORTS  = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
-ATLASES  = ['schaefer100']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
-SESSIONS = ["1"]             # Options: "1", "2"
+COHORTS   = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLASES   = ['schaefer400', 'desikan_killiany']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
+SESSIONS  = ["1"]             # Options: "1", "2"
+MULTI     = True
+N_WORKERS = 8
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
@@ -23,10 +26,10 @@ WMTSA_PATH      = Path(ROOT) / "hurst_exponent" / "software" / "wmtsa-matlab-0.2
 
 def _get_cohort(subj):
     """Determine cohort based on subject ID.
-    
+
     Args:
         subj (str): Subject ID string.
-    
+
     Returns:
         str or None: Cohort name or None if unknown.
     """
@@ -40,58 +43,86 @@ def _get_cohort(subj):
     return None
 
 
-for atlas in ATLASES:
-    for ses in SESSIONS:
-        timeseries_dir  = Path(ROOT + "hurst_exponent/data/{atlas}/timeseries/".format(atlas=atlas))
-        timeseries_file = 'ses-0{ses}/*_ses-0{ses}_{atlas}_timeseries.csv'.format(ses=ses, atlas=atlas)
-        output_dir      = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=atlas))
+def process_subject(args):
+    """Run the MATLAB Hurst exponent estimation for a single subject.
 
-        print(f"\n=== Atlas: {atlas}, Session: {ses} ===")
-        print(f"ROOT:       {ROOT}")
-        print(f"OUTPUT_DIR: {output_dir}")
+    Args:
+        args (tuple): Contains:
+            csv_file (Path): Path to the subject's timeseries CSV.
+            atlas (str): Atlas name (e.g., 'schaefer400').
+            ses_dir (str): Session directory name (e.g., 'ses-01').
+            out_file (Path): Path where the hurst results CSV will be written.
+    """
+    csv_file, atlas, ses_dir, out_file = args
+    subj = csv_file.name.split(f'_{ses_dir}')[0]
 
-        csv_files = sorted(timeseries_dir.glob(timeseries_file))
-        print(f"Timeseries files found: {len(csv_files)}")
+    # Check if output file already exists and has expected number of rows
+    if out_file.exists():
+        actual_rows = sum(1 for _ in open(out_file))
+        if actual_rows >= EXPECTED_ROWS[atlas]:
+            print(f'  Skipping {subj} (already done)')
+            return
+        print(f'  Re-processing {subj} (incomplete: {actual_rows}/{EXPECTED_ROWS[atlas]} rows)')
 
-        output_dir.mkdir(parents=True, exist_ok=True)
+    print(f'  Processing {subj}...')
 
-        for csv_file in csv_files:
-            ses_dir = csv_file.parent.name  # e.g. ses-01
-            subj = csv_file.name.split(f'_{ses_dir}')[0]
+    matlab_cmd = (
+        f"addpath(genpath('{NONFRACTAL_PATH}')); "
+        f"addpath(genpath('{WMTSA_PATH}')); "
+        f"X = readmatrix('{csv_file}'); "
+        f"[H,~,~] = bfn_mfin_ml(X,'filter','Haar','lb',[-0.5,0],'ub',[1.5,10]); "
+        f"writematrix(H', '{out_file}');"
+    )
 
-            if COHORTS and _get_cohort(subj) not in COHORTS:
-                continue
+    # In the output:
+        # q = ROI #
+        # signew3 = variance
+        # fval = likelihood score for the fitted d (lower = better fit)
+        # Rep. = number of iterations for the optimizer to converge on d
+    result = subprocess.run(
+        ['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd]
+    )
 
-            out_file = output_dir / f'{subj}_{ses_dir}_{atlas}_hurst_results.csv'
+    if result.returncode != 0:
+        print(f'  ERROR for {subj} (see output above)')
 
-            # Check if output file already exists and has expected number of rows
-            if out_file.exists():
-                actual_rows = sum(1 for _ in open(out_file))
-                if actual_rows >= EXPECTED_ROWS[atlas]:
-                    print(f'  Skipping {subj} (already done)')
+
+def main():
+    for atlas in ATLASES:
+        for ses in SESSIONS:
+            timeseries_dir  = Path(ROOT + "hurst_exponent/data/{atlas}/timeseries/".format(atlas=atlas))
+            timeseries_file = 'ses-0{ses}/*_ses-0{ses}_{atlas}_timeseries.csv'.format(ses=ses, atlas=atlas)
+            output_dir      = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=atlas))
+
+            print(f"\n=== Atlas: {atlas}, Session: {ses} ===")
+            print(f"ROOT:       {ROOT}")
+            print(f"OUTPUT_DIR: {output_dir}")
+
+            csv_files = sorted(timeseries_dir.glob(timeseries_file))
+            print(f"Timeseries files found: {len(csv_files)}")
+
+            output_dir.mkdir(parents=True, exist_ok=True)
+
+            args = []
+            for csv_file in csv_files:
+                ses_dir = csv_file.parent.name  # e.g. ses-01
+                subj = csv_file.name.split(f'_{ses_dir}')[0]
+
+                if COHORTS and _get_cohort(subj) not in COHORTS:
                     continue
-                print(f'  Re-processing {subj} (incomplete: {actual_rows}/{EXPECTED_ROWS[atlas]} rows)')
 
-            print(f'  Processing {subj}...')
+                out_file = output_dir / f'{subj}_{ses_dir}_{atlas}_hurst_results.csv'
+                args.append((csv_file, atlas, ses_dir, out_file))
 
-            matlab_cmd = (
-                f"addpath(genpath('{NONFRACTAL_PATH}')); "
-                f"addpath(genpath('{WMTSA_PATH}')); "
-                f"X = readmatrix('{csv_file}'); "
-                f"[H,~,~] = bfn_mfin_ml(X,'filter','Haar','lb',[-0.5,0],'ub',[1.5,10]); "
-                f"writematrix(H', '{out_file}');"
-            )
+            if MULTI:
+                with Pool(N_WORKERS) as pool:
+                    pool.map(process_subject, args)
+            else:
+                for arg in args:
+                    process_subject(arg)
 
-            # In the output:
-                # q = ROI #
-                # signew3 = variance
-                # fval = likelihood score for the fitted d (lower = better fit)
-                # Rep. = number of iterations for the optimizer to converge on d
-            result = subprocess.run(
-                ['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd]
-            )
+    print('\nDone processing!')
 
-            if result.returncode != 0:
-                print(f'  ERROR for {subj} (see output above)')
 
-print('\nDone processing!')
+if __name__ == "__main__":
+    main()
