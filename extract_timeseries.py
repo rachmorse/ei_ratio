@@ -11,7 +11,7 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
+ATLAS    = "schaefer400"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
 MULTI    = True                     # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -41,6 +41,7 @@ ROOT_DIRECTORIES = {
     },
     "bacs": {
         "1": Path("/home/jagust/ziontzja/rotation_project/data/images"),
+        # "1": Path("/home/jagust/rs_fMRI/data"),
     },
 }
 
@@ -70,6 +71,7 @@ BOLD_UNSCRUBBED_TEMPLATES = {
     },
     "bacs": {
         "1": "{root}/{subject}/rest/4D_s0wcraf_{subject}.nii",
+        # "1": "{root}/{subject}/rest_{ses}/4D_wcraf{subject}.nii",
     },
 }
 
@@ -77,11 +79,13 @@ BOLD_UNSCRUBBED_TEMPLATES = {
 BOLD_GLOB_PATTERNS = {
     "adni": "*/rest_1/4D_wcrADNI*.nii",
     "bacs": "*/rest/4D_s0wcraf_*.nii",
+    # "bacs": "*/rest_{ses}/4D_wcraf*.nii",
 }
 
 BOLD_SUBJECT_PREFIXES = {
     "adni": "4D_wcrADNI",
     "bacs": "4D_s0wcraf_",
+    # "bacs": "4D_wcraf",
 }
 
 FD_FILE_TEMPLATES = {
@@ -93,6 +97,7 @@ FD_FILE_TEMPLATES = {
 
 # Fixed MNI-space atlas files — single path per atlas, no per-subject substitution
 ATLAS_TEMPLATES = {
+    "schaefer100":      ROOT + "hurst_exponent/atlases/Schaefer2018_100Parcels_7Networks_order_FSLMNI152_2mm.nii",
     "schaefer400":      ROOT + "hurst_exponent/atlases/Schaefer2018_400Parcels_7Networks_order_FSLMNI152_2mm.nii",
     "desikan_killiany": ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg.nii",
 }
@@ -106,11 +111,13 @@ DK_LABELS = set([
 ])
 
 ATLAS_LABELS = {
+    "schaefer100":      None,
     "schaefer400":      None,
     "desikan_killiany": DK_LABELS,
 }
 
 EXPECTED_ROIS = {
+    "schaefer100":      100,
     "schaefer400":      400,
     "desikan_killiany": 82,
 }
@@ -289,7 +296,7 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
     # Iterate over all possible subject directories
     if subject_csv is None:
         # Discover subjects by scanning the root directory for matching BOLD files
-        glob_pattern = BOLD_GLOB_PATTERNS[cohort]
+        glob_pattern = BOLD_GLOB_PATTERNS[cohort].format(ses=ses)
         prefix = BOLD_SUBJECT_PREFIXES[cohort]
         subjects = [f.stem[len(prefix):] for f in sorted(root_directory.glob(glob_pattern))]
         print(f"Glob pattern: {root_directory / glob_pattern}")
@@ -405,7 +412,7 @@ def main(
     ]
 
     if multi:
-        with Pool(2) as pool:
+        with Pool(6) as pool:
             pool.map(process_subject_extract, args)
     else:
         for arg in args:
