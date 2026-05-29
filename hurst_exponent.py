@@ -3,8 +3,8 @@ import re
 import subprocess
 from pathlib import Path
 
-COHORTS  = ['bbhi', 'bbhi senior']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
-ATLASES  = ['desikan_killiany', 'schaefer400']  # Options: "schaefer400", "desikan_killiany"
+COHORTS  = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLASES  = ['schaefer100']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
 SESSIONS = ["1"]             # Options: "1", "2"
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -12,6 +12,7 @@ OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 
 EXPECTED_ROWS = {
+    'schaefer100':      100,
     'schaefer400':      400,
     'desikan_killiany': 82,
 }

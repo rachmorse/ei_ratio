@@ -13,8 +13,8 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS    = "desikan_killiany"        # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["bbhi", "bbhi senior"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLAS    = "schaefer100"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
+COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 VMIN     = 0.55                      # Set to None to use data min
 VMAX     = 1.3                       # Set to None to use data max
@@ -28,6 +28,7 @@ OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
 # Maps config atlas names to yabplot atlas identifiers
 ATLAS_YABPLOT = {
+    "schaefer100":      "schaefer100",
     "schaefer400":      "schaefer400",
     "desikan_killiany": "aparc",
 }
