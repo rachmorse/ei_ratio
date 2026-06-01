@@ -11,7 +11,7 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "schaefer400"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
+ATLAS    = "schaefer100"            # Options: "schaefer100", "schaefer400", "desikan_killiany"
 MULTI    = True                     # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -40,8 +40,7 @@ ROOT_DIRECTORIES = {
         "1": Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI"),
     },
     "bacs": {
-        "1": Path("/home/jagust/ziontzja/rotation_project/data/images"),
-        # "1": Path("/home/jagust/rs_fMRI/data"),
+        "1": Path("/home/jagust/rs_fMRI/data"),
     },
 }
 
@@ -70,22 +69,19 @@ BOLD_UNSCRUBBED_TEMPLATES = {
         "1": "{root}/{subject}/rest_1/4D_wcrADNI{subject}.nii",
     },
     "bacs": {
-        "1": "{root}/{subject}/rest/4D_s0wcraf_{subject}.nii",
-        # "1": "{root}/{subject}/rest_{ses}/4D_wcraf{subject}.nii",
+        "1": "{root}/{subject}/rest_{ses}/4D_wcraf{subject}.nii",
     },
 }
 
 # Used to discover subjects for cohorts without a CSV by globbing the root directory
 BOLD_GLOB_PATTERNS = {
     "adni": "*/rest_1/4D_wcrADNI*.nii",
-    "bacs": "*/rest/4D_s0wcraf_*.nii",
-    # "bacs": "*/rest_{ses}/4D_wcraf*.nii",
+    "bacs": "*/rest_{ses}/4D_wcraf*.nii",
 }
 
 BOLD_SUBJECT_PREFIXES = {
     "adni": "4D_wcrADNI",
-    "bacs": "4D_s0wcraf_",
-    # "bacs": "4D_wcraf",
+    "bacs": "4D_wcraf",
 }
 
 FD_FILE_TEMPLATES = {
@@ -412,7 +408,7 @@ def main(
     ]
 
     if multi:
-        with Pool(6) as pool:
+        with Pool(8) as pool:
             pool.map(process_subject_extract, args)
     else:
         for arg in args:
