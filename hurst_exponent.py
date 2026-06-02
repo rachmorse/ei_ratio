@@ -5,7 +5,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 COHORTS   = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
-ATLASES   = ['schaefer400', 'desikan_killiany']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
+ATLASES   = ['schaefer400']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
 SESSIONS  = ["1"]             # Options: "1", "2"
 MULTI     = True
 N_WORKERS = 8
