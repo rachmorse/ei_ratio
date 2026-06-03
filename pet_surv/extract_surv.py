@@ -13,25 +13,31 @@ from find_paired_subjects import get_subjects_with_pet_sessions
 
 # Configure
 COHORTS         = ["adni", "bacs"]          # Options: "adni", "bacs"
-ATLAS           = "schaefer400"
+ATLAS           = "desikan_killiany"             # Options: "schaefer400", "desikan_killiany"
 MULTI           = True                     # True enables parallel processing
 MATCH_THRESHOLD = 90                        # days: max allowed gap between fMRI and matched (session 1) PET scan
-TEST_SUBJECT    = None                     # Set to a subject ID to run on one test sub only
+TEST_SUBJECT    = "B00-001"                     # Set to a subject ID to run on one test sub only
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/surv/"
 
 # Fixed MNI-space atlas in PET resolution
 ATLAS_TEMPLATES = {
-    "schaefer400": ROOT + "hurst_exponent/atlases/Schaefer2018_400Parcels_7Networks_order_FSLMNI152_1mm.nii",
+    "schaefer400":      ROOT + "hurst_exponent/atlases/Schaefer2018_400Parcels_7Networks_order_FSLMNI152_1mm.nii",
+    "desikan_killiany": ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg_1mm.nii",
 }
 
+# DK cortical-only: 68 ROIs (34 per hemisphere; 1004/2004=corpus callosum not present in atlas)
+DK_LABELS = set([*range(1001, 1036), *range(2001, 2036)])
+
 ATLAS_LABELS = {
-    "schaefer400": None,
+    "schaefer400":      None,
+    "desikan_killiany": DK_LABELS,
 }
 
 EXPECTED_ROIS = {
-    "schaefer400": 400,
+    "schaefer400":      400,
+    "desikan_killiany": 68,
 }
 
 
