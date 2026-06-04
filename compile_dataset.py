@@ -16,8 +16,8 @@ DATA_DIR = Path(ROOT + "hurst_exponent/data/")
 OUTPUT   = DATA_DIR / "compiled_dataset.csv"
 
 MULTISTUDY_CSV = Path(
-    "/home/jagust/petcore/projects/MULTISTUDY_BIGCSV/output/2026-05-22/"
-    "MULTISTUDY_CSV_FORMAT-1_withSCAN_MRI-DEP_ALL_n9546_2026-05-22.csv"
+    "/home/jagust/petcore/projects/MULTISTUDY_BIGCSV/output/2026-04-16/"
+    "MULTISTUDY_CSV_FORMAT-1_withSCAN_MRI-DEP_ALL_n9416_2026-04-16.csv"
 )
 ADNI_FMRI_CSV = DATA_DIR / "ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv"
 
