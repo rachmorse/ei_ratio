@@ -242,7 +242,7 @@ def _process_subject_session(args: SessionArgs) -> bool:
     # parcel label so the Schaefer atlas covers the full cortical ribbon.
     combined_data = fill_ribbon_holes(combined_data, ribbon_data)
 
-    # Deliverable 1: the atlas in FreeSurfer T1 (conformed) space.
+    # Atlas in FreeSurfer T1 (conformed) space -- only an intermediate (vol2vol target).
     t1_out = ses_out_dir / f"{subject}_ses-0{ses_num}_{ATLAS}_t1space.nii.gz"
     nib.save(
         nib.Nifti1Image(combined_data.astype(np.int32), lh_img.affine),
@@ -319,10 +319,11 @@ def _process_subject_session(args: SessionArgs) -> bool:
             dk_msg = f"{dk_cov:.3f} of DK cortex has a Schaefer label ({subject} ses-0{ses_num})"
             print(f"WARNING: low {dk_msg}" if dk_cov < QC_CORTEX_FRAC_MIN else dk_msg)
 
-    # Remove intermediate hemispheric volumes and per-subject annotation files
+    # Remove intermediate hemispheric volumes, per-subject annotations, and the T1-space atlas
     for hemi in ("lh", "rh"):
         (ses_out_dir / f"{subject}_ses-0{ses_num}_{ATLAS}_t1_{hemi}.nii.gz").unlink(missing_ok=True)
         (ses_out_dir / f"{hemi}.Schaefer2018_400Parcels_7Networks_order.annot").unlink(missing_ok=True)
+    t1_out.unlink(missing_ok=True)
 
     print(f"Done: {subject} ses-0{ses_num}")
     return True
