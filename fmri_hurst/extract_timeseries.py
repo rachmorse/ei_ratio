@@ -11,13 +11,13 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "schaefer100"            # Options: "schaefer100", "schaefer400", "desikan_killiany"
+ATLAS    = "schaefer400"            # Options: "schaefer100", "schaefer400", "desikan_killiany"
 MULTI    = True                     # True enables parallel processing
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
-OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/timeseries/"
+OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/mni_space/timeseries/"
 
 # Automatically gathers the rest
 SUBJECT_CSVS = {
@@ -66,22 +66,22 @@ BOLD_UNSCRUBBED_TEMPLATES = {
         "2": "{root}/{subject}/ses-0{ses}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space.nii.gz",
     },
     "adni": {
-        "1": "{root}/{subject}/rest_1/4D_wcrADNI{subject}.nii",
+        "1": "{root}/{subject}/rest_1/d4D_wcrADNI{subject}.nii",
     },
     "bacs": {
-        "1": "{root}/{subject}/rest_{ses}/4D_wcraf{subject}.nii",
+        "1": "{root}/{subject}/rest_{ses}/d4D_wcraf{subject}.nii",
     },
 }
 
 # Used to discover subjects for cohorts without a CSV by globbing the root directory
 BOLD_GLOB_PATTERNS = {
-    "adni": "*/rest_1/4D_wcrADNI*.nii",
-    "bacs": "*/rest_{ses}/4D_wcraf*.nii",
+    "adni": "*/rest_1/d4D_wcrADNI*.nii",
+    "bacs": "*/rest_{ses}/d4D_wcraf*.nii",
 }
 
 BOLD_SUBJECT_PREFIXES = {
-    "adni": "4D_wcrADNI",
-    "bacs": "4D_wcraf",
+    "adni": "d4D_wcrADNI",
+    "bacs": "d4D_wcraf",
 }
 
 FD_FILE_TEMPLATES = {
