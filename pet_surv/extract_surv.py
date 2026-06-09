@@ -19,7 +19,7 @@ MATCH_THRESHOLD = 90                        # days: max allowed gap between fMRI
 TEST_SUBJECT    = "B00-001"                     # Set to a subject ID to run on one test sub only
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/surv/"
+OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/mni_space/surv/"
 
 # Fixed MNI-space atlas in PET resolution
 ATLAS_TEMPLATES = {

@@ -297,12 +297,12 @@ def compile_dataset() -> pd.DataFrame:
 
             # SURV change is per-subject (one file, repeated across sessions)
             s400_change = load_roi_csv(
-                DATA_DIR / "schaefer400" / "surv" / "change" /
+                DATA_DIR / "schaefer400" / "mni_space" / "surv" / "change" /
                 f"{subject}_schaefer400_surv_change.csv",
                 N_ROIS["schaefer400"],
             )
             dk_change = load_roi_csv(
-                DATA_DIR / "desikan_killiany" / "surv" / "change" /
+                DATA_DIR / "desikan_killiany" / "mni_space" / "surv" / "change" /
                 f"{subject}_desikan_killiany_surv_change.csv",
                 n_dk_surv,  # 68 cortical ROIs from petcore, not full 82 DK atlas
             )
@@ -324,17 +324,17 @@ def compile_dataset() -> pd.DataFrame:
 
                 # Per-session imaging data
                 h_s400 = load_roi_csv(
-                    DATA_DIR / "schaefer400" / "hurst_exponent" /
+                    DATA_DIR / "schaefer400" / "mni_space" / "hurst_exponent" /
                     f"{subject}_ses-0{ses_num}_schaefer400_hurst_results.csv",
                     N_ROIS["schaefer400"],
                 )
                 h_dk = load_roi_csv(
-                    DATA_DIR / "desikan_killiany" / "hurst_exponent" /
+                    DATA_DIR / "desikan_killiany" / "mni_space" / "hurst_exponent" /
                     f"{subject}_ses-0{ses_num}_desikan_killiany_hurst_results.csv",
                     N_ROIS["desikan_killiany"],
                 )
                 s400_surv = load_roi_csv(
-                    DATA_DIR / "schaefer400" / "surv" / f"ses-0{ses_num}" /
+                    DATA_DIR / "schaefer400" / "mni_space" / "surv" / f"ses-0{ses_num}" /
                     f"{subject}_ses-0{ses_num}_schaefer400_surv.csv",
                     N_ROIS["schaefer400"],
                 )

@@ -22,7 +22,7 @@ VMIN_CHANGE = 0                 # Set to None to use data min  (change mode)
 VMAX_CHANGE = None            # Set to None to use data max  (change mode)
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-SURV_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/surv/")
+SURV_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/surv/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
 
 # For desikan_killiany: petcore FTP CSV directories (one CSV per upload date)

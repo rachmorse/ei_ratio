@@ -90,9 +90,9 @@ def process_subject(args):
 def main():
     for atlas in ATLASES:
         for ses in SESSIONS:
-            timeseries_dir  = Path(ROOT + "hurst_exponent/data/{atlas}/timeseries/".format(atlas=atlas))
+            timeseries_dir  = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/timeseries/".format(atlas=atlas))
             timeseries_file = 'ses-0{ses}/*_ses-0{ses}_{atlas}_timeseries.csv'.format(ses=ses, atlas=atlas)
-            output_dir      = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=atlas))
+            output_dir      = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/hurst_exponent/".format(atlas=atlas))
 
             print(f"\n=== Atlas: {atlas}, Session: {ses} ===")
             print(f"ROOT:       {ROOT}")

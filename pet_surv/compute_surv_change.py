@@ -14,7 +14,7 @@ ATLAS           = "schaefer400"    # schaefer400 or desikan_killiany
 MATCH_THRESHOLD = 90                    # days: must match extract_surv.py
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-SURV_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/surv/change/")
+SURV_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/surv/change/")
 
 # Petcore FTP/TAU CSV directories — used for desikan_killiany
 # BACS uses the FTP folder; ADNI uses TAU (same tracer, different folder name)

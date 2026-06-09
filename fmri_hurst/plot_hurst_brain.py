@@ -23,7 +23,7 @@ BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 
-HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/hurst_exponent/".format(atlas=ATLAS))
+HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/hurst_exponent/".format(atlas=ATLAS))
 OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
 # Maps config atlas names to yabplot atlas identifiers
