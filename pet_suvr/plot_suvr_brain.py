@@ -22,7 +22,7 @@ VMIN_CHANGE = 0                 # Set to None to use data min  (change mode)
 VMAX_CHANGE = None            # Set to None to use data max  (change mode)
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-SURV_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/surv/")
+SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/suvr/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
 
 # For desikan_killiany: petcore FTP CSV directories (one CSV per upload date)
@@ -95,14 +95,14 @@ def _matches_cohort(filepath, cohort):
 # Data loaders
 
 
-def load_and_average_change(surv_dir, atlas, cohorts):
+def load_and_average_change(suvr_dir, atlas, cohorts):
     """Loads and averages annual SUVR change per ROI from per-subject change CSVs.
 
-    Change CSVs are single-row files produced by compute_surv_change.py,
-    saved as {subject}_{atlas}_surv_change.csv in the surv_dir root.
+    Change CSVs are single-row files produced by compute_suvr_change.py,
+    saved as {subject}_{atlas}_suvr_change.csv in the suvr_dir root.
 
     Args:
-        surv_dir: Root surv directory containing the change CSVs.
+        suvr_dir: Root suvr directory containing the change CSVs.
         atlas:    Atlas name (e.g., 'schaefer400', 'desikan_killiany').
         cohorts:  List of cohort names to include.
 
@@ -110,14 +110,14 @@ def load_and_average_change(surv_dir, atlas, cohorts):
         1D numpy array of mean annual SUVR change per ROI.
     """
     files = [
-        f for f in sorted(Path(surv_dir).glob(f"*_{atlas}_surv_change.csv"))
+        f for f in sorted(Path(suvr_dir).glob(f"*_{atlas}_suvr_change.csv"))
         if any(_matches_cohort(f, c) for c in cohorts)
     ]
 
     if not files:
         raise FileNotFoundError(
-            f"No change CSVs found for cohorts {cohorts} in {surv_dir}. "
-            f"Run compute_surv_change.py first."
+            f"No change CSVs found for cohorts {cohorts} in {suvr_dir}. "
+            f"Run compute_suvr_change.py first."
         )
 
     all_change = [np.loadtxt(f, delimiter=",").flatten() for f in files]
@@ -133,13 +133,13 @@ def load_and_average_change(surv_dir, atlas, cohorts):
     return mean_change
 
 
-def load_and_average_surv_schaefer(surv_dir, atlas, cohorts, sessions=None):
+def load_and_average_suvr_schaefer(suvr_dir, atlas, cohorts, sessions=None):
     """Loads and averages SUVR per ROI from per-subject CSVs (Schaefer atlas).
 
-    Each CSV is a single-row file (1 × n_rois) produced by extract_surv.py.
+    Each CSV is a single-row file (1 × n_rois) produced by extract_suvr.py.
 
     Args:
-        surv_dir: Root surv directory (contains ses-0N subdirectories).
+        suvr_dir: Root suvr directory (contains ses-0N subdirectories).
         atlas:    Atlas name (e.g., 'schaefer400').
         cohorts:  List of cohort names to include.
         sessions: List of session strings (e.g. ["1", "2"]). None includes all.
@@ -148,38 +148,38 @@ def load_and_average_surv_schaefer(surv_dir, atlas, cohorts, sessions=None):
         1D numpy array of mean SUVR per ROI.
     """
     all_files = []
-    for ses_dir in sorted(Path(surv_dir).glob("ses-0*")):
+    for ses_dir in sorted(Path(suvr_dir).glob("ses-0*")):
         ses = ses_dir.name.replace("ses-0", "")
         if sessions is not None and ses not in sessions:
             continue
-        all_files.extend(sorted(ses_dir.glob(f"*_{atlas}_surv.csv")))
+        all_files.extend(sorted(ses_dir.glob(f"*_{atlas}_suvr.csv")))
 
     files = [f for f in all_files if any(_matches_cohort(f, c) for c in cohorts)]
 
     if not files:
         raise FileNotFoundError(
-            f"No SURV CSVs found for cohorts {cohorts} in {surv_dir}"
+            f"No SUVR CSVs found for cohorts {cohorts} in {suvr_dir}"
         )
 
-    all_surv = [np.loadtxt(f, delimiter=",").flatten() for f in files]
-    lengths = {len(s) for s in all_surv}
+    all_suvr = [np.loadtxt(f, delimiter=",").flatten() for f in files]
+    lengths = {len(s) for s in all_suvr}
     if len(lengths) > 1:
-        raise ValueError(f"SURV files have inconsistent ROI counts: {lengths}")
+        raise ValueError(f"SUVR files have inconsistent ROI counts: {lengths}")
 
-    mean_surv = np.mean(all_surv, axis=0)
-    print(f"  Averaging SUVR across {len(all_surv)} subject-sessions ({', '.join(cohorts)}).")
-    print(f"  Mean SUVR: {mean_surv.mean():.3f}, range: {mean_surv.min():.3f}–{mean_surv.max():.3f}")
-    return mean_surv
+    mean_suvr = np.mean(all_suvr, axis=0)
+    print(f"  Averaging SUVR across {len(all_suvr)} subject-sessions ({', '.join(cohorts)}).")
+    print(f"  Mean SUVR: {mean_suvr.mean():.3f}, range: {mean_suvr.min():.3f}–{mean_suvr.max():.3f}")
+    return mean_suvr
 
 
-def _subjects_with_surv(surv_dir, atlas, cohorts, sessions=None):
-    """Returns the set of subject IDs that have Schaefer SURV CSVs on disk.
+def _subjects_with_suvr(suvr_dir, atlas, cohorts, sessions=None):
+    """Returns the set of subject IDs that have Schaefer SUVR CSVs on disk.
 
     Used to restrict the DK petcore data to the same subjects so both
     atlases average over the same population.
 
     Args:
-        surv_dir: Root surv directory (contains ses-0N subdirectories).
+        suvr_dir: Root suvr directory (contains ses-0N subdirectories).
         atlas:    Atlas name (e.g., 'schaefer400').
         cohorts:  List of cohort names to filter by.
         sessions: List of session strings to include. None includes all.
@@ -188,19 +188,19 @@ def _subjects_with_surv(surv_dir, atlas, cohorts, sessions=None):
         Set of subject ID strings (e.g., {'B00-001', 'B00-002'}).
     """
     subjects = set()
-    for ses_dir in sorted(Path(surv_dir).glob("ses-0*")):
+    for ses_dir in sorted(Path(suvr_dir).glob("ses-0*")):
         ses = ses_dir.name.replace("ses-0", "")
         if sessions is not None and ses not in sessions:
             continue
-        for f in ses_dir.glob(f"*_{atlas}_surv.csv"):
+        for f in ses_dir.glob(f"*_{atlas}_suvr.csv"):
             if any(_matches_cohort(f, c) for c in cohorts):
-                # Filename: {subject}_ses-0{n}_{atlas}_surv.csv
+                # Filename: {subject}_ses-0{n}_{atlas}_suvr.csv
                 subject = f.name.split("_ses-")[0]
                 subjects.add(subject)
     return subjects
 
 
-def load_and_average_surv_dk(cohort, subjects=None):
+def load_and_average_suvr_dk(cohort, subjects=None):
     """Loads and averages cortical FTP SUVR per DK ROI from petcore aggregated CSVs.
 
     Reads the most recently dated FTP CSV from the petcore directory,
@@ -211,7 +211,7 @@ def load_and_average_surv_dk(cohort, subjects=None):
         cohort:   Cohort name (e.g., 'bacs').
         subjects: Optional set of subject IDs to restrict to. If provided,
                   only rows whose LBLID is in this set are included — use this
-                  to match the same population as the Schaefer SURV data.
+                  to match the same population as the Schaefer SUVR data.
 
     Returns:
         Tuple of (roi_names, mean_suvr_array) for cortical regions only.
@@ -260,18 +260,18 @@ def load_and_average_surv_dk(cohort, subjects=None):
             region = col[len("CTX_RH_"):-len("_SUVR")].lower()
             roi_means[f"R_{region}"] = df[col].mean()
 
-    mean_surv = np.array(list(roi_means.values()))
-    print(f"  Mean SUVR: {mean_surv.mean():.3f}, range: {mean_surv.min():.3f}–{mean_surv.max():.3f}")
+    mean_suvr = np.array(list(roi_means.values()))
+    print(f"  Mean SUVR: {mean_suvr.mean():.3f}, range: {mean_suvr.min():.3f}–{mean_suvr.max():.3f}")
 
     roi_names = list(roi_means.keys())
-    return roi_names, mean_surv
+    return roi_names, mean_suvr
 
 
 # =============================================================================
 # Plot
 
 
-def plot_surv_surface(
+def plot_suvr_surface(
     output_dir,
     cohorts,
     atlas="schaefer400",
@@ -289,7 +289,7 @@ def plot_surv_surface(
         cohorts:    List of cohort names to include.
         atlas:      Atlas identifier ('schaefer400' or 'desikan_killiany').
         sessions:   List of session strings (e.g. ["1"]). None includes all.
-        change:     If True, plot annual SUVR change (from compute_surv_change.py
+        change:     If True, plot annual SUVR change (from compute_suvr_change.py
                     output) instead of mean SUVR.
         vmin/vmax:  Colormap range. Defaults to data min/max.
         cmap:       Matplotlib colormap name.
@@ -300,15 +300,15 @@ def plot_surv_surface(
     """
     cortical_atlas = ATLAS_YABPLOT[atlas]
 
-    surv_dir        = Path(str(SURV_BASE_DIR).format(atlas=atlas))
-    change_dir      = surv_dir / "change"
+    suvr_dir        = Path(str(SUVR_BASE_DIR).format(atlas=atlas))
+    change_dir      = suvr_dir / "change"
 
     # Load data — either mean SUVR or annual change
     if change:
-        mean_surv = load_and_average_change(change_dir, atlas, cohorts)
+        mean_suvr = load_and_average_change(change_dir, atlas, cohorts)
         if atlas == "desikan_killiany":
             # Infer ROI order from the first change file found
-            sample = sorted(change_dir.glob(f"*_{atlas}_surv_change.csv"))[0]
+            sample = sorted(change_dir.glob(f"*_{atlas}_suvr_change.csv"))[0]
             n_rois = np.loadtxt(sample, delimiter=",").flatten().shape[0]
             import re as _re
             roi_names = []
@@ -320,36 +320,36 @@ def plot_surv_surface(
         else:
             roi_names = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     elif atlas == "desikan_killiany":
-        # Restrict petcore data to subjects that have Schaefer SURV files on disk
-        schaefer_surv_dir = Path(str(SURV_BASE_DIR).format(atlas="schaefer400"))
-        matched_subjects  = _subjects_with_surv(schaefer_surv_dir, "schaefer400", cohorts, sessions)
-        print(f"  {len(matched_subjects)} subjects with Schaefer SURV data found.")
-        roi_names, mean_surv = load_and_average_surv_dk(cohorts[0], subjects=matched_subjects)
+        # Restrict petcore data to subjects that have Schaefer SUVR files on disk
+        schaefer_suvr_dir = Path(str(SUVR_BASE_DIR).format(atlas="schaefer400"))
+        matched_subjects  = _subjects_with_suvr(schaefer_suvr_dir, "schaefer400", cohorts, sessions)
+        print(f"  {len(matched_subjects)} subjects with Schaefer SUVR data found.")
+        roi_names, mean_suvr = load_and_average_suvr_dk(cohorts[0], subjects=matched_subjects)
     else:
-        mean_surv = load_and_average_surv_schaefer(surv_dir, atlas, cohorts, sessions)
+        mean_suvr = load_and_average_suvr_schaefer(suvr_dir, atlas, cohorts, sessions)
         roi_names = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
 
     colormap = plt.colormaps[cmap]
 
     if change:
         # Clip negatives to 0 — negative tau change is noise, not biology.
-        mean_surv = np.clip(mean_surv, 0, None)
+        mean_suvr = np.clip(mean_suvr, 0, None)
         vmin      = 0
         if vmax is None:
-            vmax = float(np.nanmax(mean_surv))
+            vmax = float(np.nanmax(mean_suvr))
     else:
         if vmin is None:
-            vmin = float(mean_surv.min())
+            vmin = float(mean_suvr.min())
         if vmax is None:
-            vmax = float(mean_surv.max())
+            vmax = float(mean_suvr.max())
 
-    roi_suvr = dict(zip(roi_names, mean_surv))
+    roi_suvr = dict(zip(roi_names, mean_suvr))
 
     print(f"  {'Change' if change else 'SUVR'} range: {vmin:.4f} – {vmax:.4f}")
 
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
-    temp_path = output_path / "temp_surv"
+    temp_path = output_path / "temp_suvr"
     temp_path.mkdir(parents=True, exist_ok=True)
     yab_cortical_regions = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
 
@@ -382,7 +382,7 @@ def plot_surv_surface(
     all_arrs = []
 
     for view in views:
-        png = temp_path / f"surv_{view}.png"
+        png = temp_path / f"suvr_{view}.png"
         print(f"  Rendering cortical surface ({view})…")
         plotter = yab.plot_cortical(views=[view], **shared_cort_kw)
         plotter.screenshot(str(png), transparent_background=True, scale=5)
@@ -426,7 +426,7 @@ def plot_surv_surface(
     cbar.set_label("Annual FTP SUVR change (/yr)" if change else "FTP SUVR", fontsize=10)
 
     cohort_label = "_".join(cohorts)
-    suffix   = "change" if change else "surv"
+    suffix   = "change" if change else "suvr"
     out_file = output_path / f"{suffix}_surface_{atlas}_{cohort_label}.png"
     plt.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.1)
     print(f"  Saved: {out_file}")
@@ -435,7 +435,7 @@ def plot_surv_surface(
 
 
 if __name__ == "__main__":
-    plot_surv_surface(
+    plot_suvr_surface(
         output_dir=OUTPUT_DIR,
         cohorts=COHORTS,
         atlas=ATLAS,

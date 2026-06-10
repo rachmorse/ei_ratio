@@ -11,10 +11,10 @@ from find_paired_subjects import get_subjects_with_pet_sessions
 # Configure
 COHORTS         = ["adni", "bacs"]
 ATLAS           = "schaefer400"    # schaefer400 or desikan_killiany
-MATCH_THRESHOLD = 90                    # days: must match extract_surv.py
+MATCH_THRESHOLD = 90                    # days: must match extract_suvr.py
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-SURV_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/surv/change/")
+SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/suvr/change/")
 
 # Petcore FTP/TAU CSV directories — used for desikan_killiany
 # BACS uses the FTP folder; ADNI uses TAU (same tracer, different folder name)
@@ -48,28 +48,28 @@ def _compute_annual_change(times: np.ndarray, suvr_matrix: np.ndarray) -> np.nda
     return coeffs[0]  # slopes (n_rois,)
 
 
-def compute_change_schaefer(cohort: str, atlas: str, surv_dir: Path) -> None:
+def compute_change_schaefer(cohort: str, atlas: str, suvr_dir: Path) -> None:
     """Computes annual SUVR change per ROI from per-subject session CSVs.
 
-    Requires ≥2 sessions with SURV CSVs on disk per subject.
-    Saves {subject}_{atlas}_surv_change.csv to surv_dir root.
+    Requires ≥2 sessions with SUVR CSVs on disk per subject.
+    Saves {subject}_{atlas}_suvr_change.csv to suvr_dir root.
 
     Args:
         cohort:   Cohort name (e.g., 'adni', 'bacs').
         atlas:    Atlas name (e.g., 'schaefer400').
-        surv_dir: Root surv directory containing ses-0N subdirectories.
+        suvr_dir: Root suvr directory containing ses-0N subdirectories.
     """
     all_sessions = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
 
     n_eligible = sum(1 for _, sess in all_sessions if len(sess) >= 2)
     print(f"  {n_eligible}/{len(all_sessions)} subjects have ≥2 sessions.")
 
-    # Raw per-session CSVs live one level up (surv/ses-0N/); change files go in surv_dir (surv/change/)
-    raw_surv_dir = surv_dir.parent
+    # Raw per-session CSVs live one level up (suvr/ses-0N/); change files go in suvr_dir (suvr/change/)
+    raw_suvr_dir = suvr_dir.parent
 
     saved = 0
     for subject, sessions in all_sessions:
-        out_path = surv_dir / f"{subject}_{atlas}_surv_change.csv"
+        out_path = suvr_dir / f"{subject}_{atlas}_suvr_change.csv"
         if out_path.exists():
             continue
 
@@ -78,14 +78,14 @@ def compute_change_schaefer(cohort: str, atlas: str, surv_dir: Path) -> None:
         baseline_date = sessions[0][1]
 
         for ses_num, pet_date, _pet_path in sessions:
-            csv_path = raw_surv_dir / f"ses-0{ses_num}" / f"{subject}_ses-0{ses_num}_{atlas}_surv.csv"
+            csv_path = raw_suvr_dir / f"ses-0{ses_num}" / f"{subject}_ses-0{ses_num}_{atlas}_suvr.csv"
             if not csv_path.exists():
                 continue
             suvr_rows.append(np.loadtxt(csv_path, delimiter=",").flatten())
             times_yr.append((pet_date - baseline_date).days / 365.25)
 
         if len(suvr_rows) < 2:
-            print(f"  Skipping {subject}: fewer than 2 sessions with SURV data on disk.")
+            print(f"  Skipping {subject}: fewer than 2 sessions with SUVR data on disk.")
             continue
 
         annual_change = _compute_annual_change(np.array(times_yr), np.array(suvr_rows))
@@ -96,18 +96,18 @@ def compute_change_schaefer(cohort: str, atlas: str, surv_dir: Path) -> None:
     print(f"  Done. {saved} change files written.")
 
 
-def compute_change_dk(cohort: str, surv_dir: Path) -> None:
+def compute_change_dk(cohort: str, suvr_dir: Path) -> None:
     """Computes annual FTP SUVR change per cortical DK ROI from petcore CSV.
 
     Baseline is the fMRI-matched PET scan (session 1 from find_paired_subjects),
     consistent with the Schaefer approach. Only scans at or after that baseline
     are included. Subjects without an fMRI-matched PET are skipped.
 
-    Saves {subject}_desikan_killiany_surv_change.csv to surv_dir root.
+    Saves {subject}_desikan_killiany_suvr_change.csv to suvr_dir root.
 
     Args:
         cohort:   Cohort name (e.g., 'bacs').
-        surv_dir: Root surv directory where change files are saved.
+        suvr_dir: Root suvr directory where change files are saved.
     """
     csv_dir = PETCORE_FTP_DIRS.get(cohort)
     if csv_dir is None or not csv_dir.exists():
@@ -141,11 +141,11 @@ def compute_change_dk(cohort: str, surv_dir: Path) -> None:
 
     roi_cols = [roi_col_map[r] for r in roi_col_map]
 
-    surv_dir.mkdir(parents=True, exist_ok=True)
+    suvr_dir.mkdir(parents=True, exist_ok=True)
 
     saved = 0
     for subject, grp in df.groupby(subject_col):
-        out_path = surv_dir / f"{subject}_desikan_killiany_surv_change.csv"
+        out_path = suvr_dir / f"{subject}_desikan_killiany_suvr_change.csv"
         if out_path.exists():
             continue
 
@@ -169,21 +169,21 @@ def compute_change_dk(cohort: str, surv_dir: Path) -> None:
     print(f"  Done. {saved} DK change files written.")
 
 
-def main(cohort: str, atlas: str, surv_dir: Union[str, Path]) -> None:
+def main(cohort: str, atlas: str, suvr_dir: Union[str, Path]) -> None:
     """Computes annual FTP SUVR change for all eligible subjects in a cohort.
 
     Args:
         cohort:   Cohort name.
         atlas:    Atlas name ('schaefer400' or 'desikan_killiany').
-        surv_dir: Root output directory.
+        suvr_dir: Root output directory.
     """
-    surv_dir = Path(surv_dir)
-    surv_dir.mkdir(parents=True, exist_ok=True)
+    suvr_dir = Path(suvr_dir)
+    suvr_dir.mkdir(parents=True, exist_ok=True)
 
     if atlas == "desikan_killiany":
-        compute_change_dk(cohort, surv_dir)
+        compute_change_dk(cohort, suvr_dir)
     else:
-        compute_change_schaefer(cohort, atlas, surv_dir)
+        compute_change_schaefer(cohort, atlas, suvr_dir)
 
 
 if __name__ == "__main__":
@@ -195,5 +195,5 @@ if __name__ == "__main__":
         main(
             cohort=cohort,
             atlas=ATLAS,
-            surv_dir=Path(str(SURV_BASE_DIR).format(atlas=ATLAS)),
+            suvr_dir=Path(str(SUVR_BASE_DIR).format(atlas=ATLAS)),
         )

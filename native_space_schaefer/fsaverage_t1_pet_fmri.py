@@ -13,7 +13,7 @@ from nilearn.image import resample_to_img
 from scipy.ndimage import distance_transform_edt
 
 # Pull function to get subs to process
-sys.path.insert(0, str(Path(__file__).parent.parent / "pet_surv"))
+sys.path.insert(0, str(Path(__file__).parent.parent / "pet_suvr"))
 from find_paired_subjects import (
     get_subjects_with_pet_sessions,
     get_subjects_with_fmri,
