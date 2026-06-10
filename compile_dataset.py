@@ -9,7 +9,7 @@ from find_paired_subjects import get_subjects_with_pet_sessions, parse_fmri_date
 
 # Configure
 COHORTS         = ["adni", "bacs"]
-MATCH_THRESHOLD = 90    # days — must match extract_surv.py / compute_surv_change.py
+MATCH_THRESHOLD = 90    # days — must match extract_suvr.py / compute_suvr_change.py
 
 ROOT     = "/home/jagust/rmorse/Desktop/"
 DATA_DIR = Path(ROOT + "hurst_exponent/data/")
@@ -21,19 +21,6 @@ MULTISTUDY_CSV = Path(
 )
 ADNI_FMRI_CSV = DATA_DIR / "ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv"
 
-# Petcore TAU/FTP CSV directories for DK SURV extraction
-PETCORE_DIRS = {
-    "bacs": Path("/home/jagust/petcore/squid_data_aggregator/bacs/csv_tracer_formatted/FTP"),
-    "adni": Path("/home/jagust/petcore/squid_data_aggregator/adni/csv_tracer_formatted/TAU"),
-}
-
-# Subject ID column in petcore CSV per cohort
-# Note: ADNI petcore TAU CSV uses dashes (000-S-0001); our pipeline uses underscores
-PETCORE_SUBJECT_COL = {
-    "bacs": "LBLID",    # format: B00-001
-    "adni": "PTID",     # format: 000-S-0001 (dashes in petcore CSV)
-}
-
 # Maximum days between fMRI and amyloid scan to report status (else NaN)
 AMYLOID_MAX_DAYS = 365
 
@@ -42,6 +29,9 @@ N_ROIS = {
     "schaefer400":      400,
     "desikan_killiany": 82,
 }
+
+# DK SUVR files from extract_suvr.py are cortical-only (34 per hemisphere)
+N_DK_SUVR_ROIS = 68
 
 # Maximum number of amyloid scan slots in the MULTISTUDY CSV
 N_AMYLOID_SCANS = 8
@@ -123,39 +113,6 @@ def load_adni_fmri_meta(path: Path) -> pd.DataFrame:
     return df.drop_duplicates("SID").set_index("SID")
 
 
-def load_petcore(cohort: str) -> pd.DataFrame:
-    """Loads the most recently dated petcore TAU/FTP CSV for a cohort.
-
-    Args:
-        cohort (str): Cohort name (e.g., 'adni', 'bacs').
-
-    Returns:
-        pd.DataFrame: Petcore CSV with SCANDATE parsed, or empty DataFrame if unavailable.
-    """
-    csv_dir = PETCORE_DIRS.get(cohort)
-    if csv_dir is None or not csv_dir.exists():
-        return pd.DataFrame()
-    csvs = sorted(csv_dir.glob("*.csv"))
-    if not csvs:
-        return pd.DataFrame()
-    return pd.read_csv(csvs[-1], parse_dates=["SCANDATE"], low_memory=False)
-
-
-def get_dk_roi_cols(petcore_df: pd.DataFrame) -> list:
-    """Returns ordered list of cortical CTX_LH/CTX_RH SUVR column names from petcore CSV.
-
-    Args:
-        petcore_df (pd.DataFrame): Loaded petcore CSV.
-
-    Returns:
-        list: Column names in the order they appear in the CSV.
-    """
-    return [
-        c for c in petcore_df.columns
-        if (c.startswith("CTX_LH_") or c.startswith("CTX_RH_")) and c.endswith("_SUVR")
-    ]
-
-
 def amyloid_at_fmri(demo_row: pd.Series, fmri_date) -> tuple:
     """Finds amyloid status from the scan closest to the fMRI date.
 
@@ -200,46 +157,6 @@ def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
         return np.full(n_rois, np.nan)
 
 
-def get_dk_surv_petcore(
-    petcore_df: pd.DataFrame,
-    subject: str,
-    pet_date,
-    subject_col: str,
-    roi_cols: list,
-    tolerance_days: int = 3,
-) -> np.ndarray:
-    """Extracts DK SURV values from the petcore row closest to pet_date.
-
-    Args:
-        petcore_df (pd.DataFrame): Loaded petcore CSV.
-        subject (str): Subject ID in petcore format (LBLID or PTID).
-        pet_date: PET scan date (datetime or date).
-        subject_col (str): Name of the subject ID column in petcore_df.
-        roi_cols (list): Ordered list of SUVR column names to extract.
-        tolerance_days (int): Maximum allowed days between pet_date and matched row.
-
-    Returns:
-        np.ndarray: Shape (n_rois,) — NaN-filled if no match within tolerance.
-    """
-    n = len(roi_cols)
-    if petcore_df.empty or not roi_cols:
-        return np.full(n, np.nan)
-
-    # ADNI petcore CSV uses dashes (000-S-0001); normalize from underscores
-    lookup_subject = subject.replace("_", "-") if subject_col == "PTID" else subject
-    sub = petcore_df[petcore_df[subject_col] == lookup_subject].copy()
-    if sub.empty:
-        return np.full(n, np.nan)
-
-    sub["_days"] = (sub["SCANDATE"] - pd.Timestamp(pet_date)).dt.days.abs()
-    closest = sub.nsmallest(1, "_days").iloc[0]
-
-    if closest["_days"] > tolerance_days:
-        return np.full(n, np.nan)
-
-    return closest[roi_cols].values.astype(float)
-
-
 # =============================================================================
 
 
@@ -249,7 +166,7 @@ def compile_dataset() -> pd.DataFrame:
     Pulls session backbone from find_paired_subjects, demographics from the
     MULTISTUDY CSV, ADNI diagnosis from the ADNI fMRI CSV, amyloid status from
     the longitudinal MULTISTUDY amyloid records (closest scan to fMRI date),
-    and per-ROI Hurst / SURV / SURV-change values from the data directory.
+    and per-ROI Hurst / SUVR / SUVR-change values from the data directory.
 
     Returns:
         pd.DataFrame: Compiled dataset, also saved to OUTPUT.
@@ -258,9 +175,6 @@ def compile_dataset() -> pd.DataFrame:
     demo          = load_multistudy(MULTISTUDY_CSV)
     demo_lookup   = build_demo_lookup(demo)
     adni_fmri_meta = load_adni_fmri_meta(ADNI_FMRI_CSV)
-    petcore     = {c: load_petcore(c) for c in COHORTS}
-    dk_roi_cols = {c: get_dk_roi_cols(petcore[c]) for c in COHORTS}
-    n_dk_surv   = max((len(dk_roi_cols[c]) for c in COHORTS), default=0)
 
     rows = []
 
@@ -295,16 +209,16 @@ def compile_dataset() -> pd.DataFrame:
                 if fmri_date else (np.nan, np.nan)
             )
 
-            # SURV change is per-subject (one file, repeated across sessions)
+            # SUVR change is per-subject (one file, repeated across sessions)
             s400_change = load_roi_csv(
-                DATA_DIR / "schaefer400" / "mni_space" / "surv" / "change" /
-                f"{subject}_schaefer400_surv_change.csv",
+                DATA_DIR / "schaefer400" / "mni_space" / "suvr" / "change" /
+                f"{subject}_schaefer400_suvr_change.csv",
                 N_ROIS["schaefer400"],
             )
             dk_change = load_roi_csv(
-                DATA_DIR / "desikan_killiany" / "mni_space" / "surv" / "change" /
-                f"{subject}_desikan_killiany_surv_change.csv",
-                n_dk_surv,  # 68 cortical ROIs from petcore, not full 82 DK atlas
+                DATA_DIR / "desikan_killiany" / "mni_space" / "suvr" / "change" /
+                f"{subject}_desikan_killiany_suvr_change.csv",
+                N_DK_SUVR_ROIS,  # 68 cortical ROIs, not full 82 DK atlas
             )
 
             for ses_num, pet_date, _pet_path in sessions:
@@ -333,14 +247,15 @@ def compile_dataset() -> pd.DataFrame:
                     f"{subject}_ses-0{ses_num}_desikan_killiany_hurst_results.csv",
                     N_ROIS["desikan_killiany"],
                 )
-                s400_surv = load_roi_csv(
-                    DATA_DIR / "schaefer400" / "mni_space" / "surv" / f"ses-0{ses_num}" /
-                    f"{subject}_ses-0{ses_num}_schaefer400_surv.csv",
+                s400_suvr = load_roi_csv(
+                    DATA_DIR / "schaefer400" / "mni_space" / "suvr" / f"ses-0{ses_num}" /
+                    f"{subject}_ses-0{ses_num}_schaefer400_suvr.csv",
                     N_ROIS["schaefer400"],
                 )
-                dk_surv = get_dk_surv_petcore(
-                    petcore[cohort], subject, pet_date,
-                    PETCORE_SUBJECT_COL[cohort], dk_roi_cols[cohort],
+                dk_suvr = load_roi_csv(
+                    DATA_DIR / "desikan_killiany" / "mni_space" / "suvr" / f"ses-0{ses_num}" /
+                    f"{subject}_ses-0{ses_num}_desikan_killiany_suvr.csv",
+                    N_DK_SUVR_ROIS,
                 )
 
                 row = {
@@ -364,10 +279,10 @@ def compile_dataset() -> pd.DataFrame:
 
                 for i, v in enumerate(h_s400,     1): row[f"hurst_s400_{i}"]       = v
                 for i, v in enumerate(h_dk,       1): row[f"hurst_dk_{i}"]         = v
-                for i, v in enumerate(s400_surv,  1): row[f"surv_s400_{i}"]        = v
-                for i, v in enumerate(dk_surv,    1): row[f"surv_dk_{i}"]          = v
-                for i, v in enumerate(s400_change,1): row[f"surv_change_s400_{i}"] = v
-                for i, v in enumerate(dk_change,  1): row[f"surv_change_dk_{i}"]   = v
+                for i, v in enumerate(s400_suvr,  1): row[f"suvr_s400_{i}"]        = v
+                for i, v in enumerate(dk_suvr,    1): row[f"suvr_dk_{i}"]          = v
+                for i, v in enumerate(s400_change,1): row[f"suvr_change_s400_{i}"] = v
+                for i, v in enumerate(dk_change,  1): row[f"suvr_change_dk_{i}"]   = v
 
                 rows.append(row)
 
