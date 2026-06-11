@@ -30,6 +30,15 @@ FMRI_ROOT_DIRECTORIES = {
 # Path to ADNI fMRI metadata CSV (Image Data ID → subject, Acq Date, usability flag)
 ADNI_FMRI_CSV = Path("/home/jagust/rmorse/Desktop/hurst_exponent/data/ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv")
 
+# MULTISTUDY CSV — source of date_of_birth for the age filter
+MULTISTUDY_CSV = Path(
+    "/home/jagust/petcore/projects/MULTISTUDY_BIGCSV/output/2026-04-16/"
+    "MULTISTUDY_CSV_FORMAT-1_withSCAN_MRI-DEP_ALL_n9416_2026-04-16.csv"
+)
+
+# Minimum age (years) at fMRI for inclusion. Excludes young controls
+MIN_AGE_AT_FMRI = 50
+
 # Glob pattern to find subjects with fMRI data
 FMRI_SUBJECT_GLOB = {
     "adni": "*/rest_1/meanADNI_*_I*.nii",  # Image Data ID embedded in filename
@@ -73,6 +82,41 @@ def _load_adni_fmri_lookup() -> Dict[str, datetime]:
         except ValueError:
             pass
     _ADNI_FMRI_LOOKUP = lookup
+    return lookup
+
+
+# Cached subject ID - date_of_birth lookup (populated on first use)
+_DOB_LOOKUP: Optional[Dict[str, pd.Timestamp]] = None
+
+
+def _load_dob_lookup() -> Dict[str, pd.Timestamp]:
+    """Reads MULTISTUDY_CSV and returns {subject_id: date_of_birth}.
+
+    Keys on both TAU_LBLID_1 (BACS, e.g. 'B00-001') and TAU_PTID_1 (ADNI,
+    e.g. '000_S_0001') so a single lookup serves all cohorts. Cached after
+    first load.
+    """
+    global _DOB_LOOKUP
+    if _DOB_LOOKUP is not None:
+        return _DOB_LOOKUP
+    if not MULTISTUDY_CSV.exists():
+        print(f"  MULTISTUDY CSV not found: {MULTISTUDY_CSV}")
+        _DOB_LOOKUP = {}
+        return _DOB_LOOKUP
+    df = pd.read_csv(
+        MULTISTUDY_CSV, low_memory=False,
+        usecols=["TAU_LBLID_1", "TAU_PTID_1", "date_of_birth"],
+    )
+    df["date_of_birth"] = pd.to_datetime(df["date_of_birth"], errors="coerce")
+    lookup = {}
+    for _, row in df.iterrows():
+        dob = row["date_of_birth"]
+        if pd.isna(dob):
+            continue
+        for key in (row["TAU_LBLID_1"], row["TAU_PTID_1"]):
+            if pd.notna(key):
+                lookup[str(key).strip()] = dob
+    _DOB_LOOKUP = lookup
     return lookup
 
 
@@ -270,6 +314,11 @@ def get_subjects_with_pet_sessions(
     for subject in subjects:
         fmri_date = parse_fmri_date(subject, cohort)
         if fmri_date is None:
+            continue
+
+        # Exclude subjects under MIN_AGE_AT_FMRI (e.g. young controls)
+        dob = _load_dob_lookup().get(subject)
+        if dob is not None and (pd.Timestamp(fmri_date) - dob).days / 365.25 < MIN_AGE_AT_FMRI:
             continue
 
         all_pet = get_pet_dates(subject, cohort)
