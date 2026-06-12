@@ -40,7 +40,7 @@ ROOT_DIRECTORIES = {
         "1": Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI"),
     },
     "bacs": {
-        "1": Path("/home/jagust/rs_fMRI/data"),
+        "1": Path(ROOT + "hurst_exponent/data/fmri/smoothed_8mm"),
     },
 }
 
@@ -69,19 +69,19 @@ BOLD_UNSCRUBBED_TEMPLATES = {
         "1": "{root}/{subject}/rest_1/d4D_wcrADNI{subject}.nii",
     },
     "bacs": {
-        "1": "{root}/{subject}/rest_{ses}/d4D_wcraf{subject}.nii",
+        "1": "{root}/ds84D_wcraf{subject}.nii",
     },
 }
 
 # Used to discover subjects for cohorts without a CSV by globbing the root directory
 BOLD_GLOB_PATTERNS = {
     "adni": "*/rest_1/d4D_wcrADNI*.nii",
-    "bacs": "*/rest_{ses}/d4D_wcraf*.nii",
+    "bacs": "ds84D_wcraf*.nii",
 }
 
 BOLD_SUBJECT_PREFIXES = {
     "adni": "d4D_wcrADNI",
-    "bacs": "d4D_wcraf",
+    "bacs": "ds84D_wcraf",
 }
 
 FD_FILE_TEMPLATES = {
