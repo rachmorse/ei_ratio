@@ -7,9 +7,10 @@ SUVR, with spatial-permutation ("spin") significance testing.
 
 Subjects from both cohorts (adni, bacs) are pooled. For each atlas x SUVR-measure
 the pipeline:
-    1. Takes session-1 rows (one record per subject) across both cohorts.
-    2. Averages across subjects to get one value per region for H and for the SUVR
-       measure (group-mean brain maps).
+    1. Takes session-1 rows, then keeps only subjects that have Hurst values for the
+       atlas (so H and SUVR are averaged over the same real subjects).
+    2. Averages across those subjects to get one value per region for H and for the
+       SUVR measure (group-mean brain maps).
     3. Computes a two-tailed Spearman rho between the H map and the SUVR map.
     4. Builds a null distribution by spatially rotating the H map N_PERM times with
        neuromaps.nulls.alexander_bloch (Alexander-Bloch 2018) and recomputing
@@ -77,11 +78,6 @@ N_PERM   = 10000      # spatial permutations
 SEED     = 1234       # reproducible spins
 DENSITY  = "164k"     # fsaverage density matching the .annot files
 
-# TEMP (testing): the compiled dataset's Hurst columns are not yet populated, so
-# the H map is read from the per-subject pre-connectivity-regression CSVs instead.
-# Set to False once compiled_dataset.csv carries the final Hurst values.
-HURST_FROM_PRECON = True
-
 # SUVR measures to correlate H against (column prefix per atlas set below).
 MEASURES = ["suvr", "suvr_change"]
 
@@ -99,9 +95,6 @@ ATLASES = {
             ATLAS_DIR / "lh.Schaefer2018_400Parcels_7Networks_order.annot",
             ATLAS_DIR / "rh.Schaefer2018_400Parcels_7Networks_order.annot",
         ),
-        # TEMP (testing) Hurst source — see HURST_FROM_PRECON.
-        "precon_dir":  ROOT / "data" / "schaefer400" / "mni_space_preconn" / "hurst_exponent",
-        "precon_slice": slice(None),  # all 400 rows are cortical
     },
     "desikan_killiany": {
         "label":       "Desikan-Killiany (cortical)",
@@ -112,10 +105,6 @@ ATLASES = {
             ATLAS_DIR / "lh.aparc.annot",
             ATLAS_DIR / "rh.aparc.annot",
         ),
-        # TEMP (testing) Hurst source — see HURST_FROM_PRECON.
-        # Precon DK files have 82 rows (14 subcortical first); keep cortical 15..82.
-        "precon_dir":  ROOT / "data" / "desikan_killiany" / "mni_space_preconn" / "hurst_exponent",
-        "precon_slice": slice(14, 82),
     },
 }
 
@@ -156,32 +145,6 @@ def group_mean_map(df, cols):
     sub = df[cols].to_numpy(dtype=float)
     with np.errstate(all="ignore"):
         return np.nanmean(sub, axis=0)
-
-
-def load_precon_hurst_map(cfg, subject_ids):
-    """Averages the per-subject pre-connectivity-regression Hurst CSVs (TEMP test source).
-
-    Reads session-1 per-subject CSVs from the atlas precon directory, restricts to
-    the given subjects (so the H average covers the same subjects as the SUVR
-    average), keeps the cortical rows (via precon_slice), and averages.
-
-    Args:
-        cfg:         The ATLASES[atlas] config dict (uses "precon_dir", "precon_slice").
-        subject_ids: Set of subject_id strings to include.
-
-    Returns:
-        1D numpy array of mean Hurst per region; all-NaN if no files match.
-    """
-    rows = []
-    for f in sorted(cfg["precon_dir"].glob("*_ses-01_*_hurst_results.csv")):
-        subject_id = f.name.split("_ses-")[0]
-        if subject_id in subject_ids:
-            rows.append(pd.read_csv(f, header=None).values.flatten()[cfg["precon_slice"]])
-    if not rows:
-        return np.full(len(cfg["suvr_cols"]), np.nan)
-    print(f"  averaging precon Hurst across {len(rows)} subjects")
-    with np.errstate(all="ignore"):
-        return np.nanmean(np.array(rows), axis=0)
 
 
 # ── Spin test ─────────────────────────────────────────────────────────────────
@@ -235,7 +198,7 @@ def _format_p(p_spin):
     return f"{p_spin:.3f}"
 
 
-def _joint_panel(h_map, other_map, atlas_label, measure, rho, p_spin):
+def _joint_panel(h_map, other_map, atlas_label, measure, rho, p_spin, n_subjects):
     """Renders one regression jointplot to an image array.
 
     The jointplot is a scatter with a linear regression line and confidence band,
@@ -250,6 +213,7 @@ def _joint_panel(h_map, other_map, atlas_label, measure, rho, p_spin):
         measure:     Comparison measure name ("suvr" or "suvr_change").
         rho:         Observed Spearman correlation.
         p_spin:      Spin-based p-value.
+        n_subjects:  Number of subjects averaged into the maps (shown in the title).
 
     Returns:
         HxWx4 RGBA float image array of the rendered jointplot.
@@ -264,7 +228,7 @@ def _joint_panel(h_map, other_map, atlas_label, measure, rho, p_spin):
         line_kws=dict(color="darkred"),
     )
     grid.set_axis_labels("Hurst exponent (H)", f"Mean {measure_label}", fontsize=11)
-    grid.figure.suptitle(f"{atlas_label} — {measure_label}", y=1.02, fontsize=11)
+    grid.figure.suptitle(f"{atlas_label} — {measure_label} (n={n_subjects})", y=1.02, fontsize=11)
     grid.ax_joint.text(
         0.05, 0.95, rf"$r = {rho:.2f}$; $p_{{spin}} = {_format_p(p_spin)}$",
         transform=grid.ax_joint.transAxes, va="top", ha="left", fontsize=10,
@@ -354,9 +318,9 @@ def main():
     df = pd.read_csv(DATASET)
     df = df[df["session"] == SESSION]
     df = apply_filters(df, FILTERS)
-    subject_ids = set(df["subject_id"])
     label = filter_label(FILTERS)
-    print(f"Pooled session-{SESSION} subjects: {len(subject_ids)} (filters={label})")
+    print(f"Session-{SESSION} rows after filters={label}: {len(df)} "
+          f"(subjects with Hurst counted per atlas below)")
 
     results, panels = [], []
     for atlas_key, cfg in ATLASES.items():
@@ -365,13 +329,16 @@ def main():
         if parc is None:
             continue
 
-        if HURST_FROM_PRECON:
-            h_map = load_precon_hurst_map(cfg, subject_ids)
-        else:
-            h_map = group_mean_map(df, cfg["hurst_cols"])
-        if not np.isfinite(h_map).any():
-            print("  Hurst map is empty (no H data yet) — skipping")
+        # Keep only subjects that actually have Hurst values for this atlas, so the H
+        # and SUVR maps are averaged over the same real subjects (not all session-1 rows).
+        dfh = df[df[cfg["hurst_cols"]].notna().any(axis=1)]
+        n_subjects = len(dfh)
+        if n_subjects == 0:
+            print("  no subjects with Hurst data for this atlas — skipping")
             continue
+        print(f"  {n_subjects} subjects with Hurst data")
+
+        h_map = group_mean_map(dfh, cfg["hurst_cols"])
 
         print(f"  spinning H map {N_PERM}x (Alexander-Bloch)…")
         null_h = nulls.alexander_bloch(h_map, atlas="fsaverage", density=DENSITY,
@@ -379,7 +346,7 @@ def main():
 
         for measure in MEASURES:
             cols  = cfg["suvr_cols"] if measure == "suvr" else cfg["change_cols"]
-            other = group_mean_map(df, cols)
+            other = group_mean_map(dfh, cols)
             if not np.isfinite(other).any():
                 print(f"  [{measure}] no data — skipping")
                 continue
@@ -388,13 +355,13 @@ def main():
             print(f"  [{measure}] ρ={rho:+.3f}  p_spin={p_spin:.4f}  "
                   f"p_param={p_param:.4f}  n={n}")
 
-            panels.append(_joint_panel(h_map, other, cfg["label"], measure, rho, p_spin))
+            panels.append(_joint_panel(h_map, other, cfg["label"], measure, rho, p_spin, n_subjects))
 
             results.append({
                 "atlas":        atlas_key,
                 "group":        "pooled",
                 "measure":      measure,
-                "n_subjects":   len(subject_ids),
+                "n_subjects":   n_subjects,
                 "n_regions":    n,
                 "spearman_rho": round(rho, 4),
                 "p_spin":       round(p_spin, 4),
@@ -407,7 +374,7 @@ def main():
         pd.DataFrame(results).to_csv(out, index=False)
         print(f"\nSaved {len(results)} results -> {out}")
         save_panel_figure(panels, FIG_DIR / f"spin_correlation_pooled_{label}.png",
-                          suptitle=f"Pooled — {label} ({len(subject_ids)} subjects)")
+                          suptitle=f"Pooled — {label} (per-atlas n in panel titles)")
     else:
         print("\nNo results produced (Hurst data not populated yet, or atlases skipped).")
 
