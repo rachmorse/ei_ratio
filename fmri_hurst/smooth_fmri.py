@@ -10,9 +10,9 @@ COHORTS         = ["bacs"]   # Options: "bacs" (rs_fMRI data for the CONN re-run
 SESSIONS        = ["1"]      # rest_1 only
 FWHM            = 8          # smoothing kernel FWHM in mm (lab smooth_MNI_rest.m used 4)
 MATCH_THRESHOLD = 90         # days: matched PET<->fMRI window (matches pet_suvr pipeline)
-TEST_SUBJECT    = "B00-001"       # Set to a subject ID to smooth one test subject only, or None
+TEST_SUBJECT    = None      # Set to a subject ID to smooth one test subject only, or None
 MULTI           = True
-N_WORKERS       = 8
+N_WORKERS       = 6
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
@@ -118,12 +118,14 @@ def process_subject(args):
 def main():
     OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
 
+    total = 0
     for cohort in COHORTS:
         for ses in SESSIONS:
             print(f"\n=== Cohort: {cohort}, Session: {ses} ===")
             print(f"OUTPUT_DIR: {OUTPUT_DIR}")
 
             subjects = get_subjects(cohort, ses)
+            total += len(subjects)
             print(f"Subjects to smooth: {len(subjects)}")
 
             args = [(subject, ses, cohort, OUTPUT_DIR) for subject in subjects]
@@ -135,7 +137,11 @@ def main():
                 for arg in args:
                     process_subject(arg)
 
-    print("\nDone smoothing!")
+    # Count subjects with a non-empty smoothed output (done this run or previously).
+    done = sum(
+        1 for f in OUTPUT_DIR.glob(f"s{FWHM}4D_wcraf*.nii") if f.stat().st_size > 0
+    )
+    print(f"\nDone smoothing! {done} of {total} subjects smoothed.")
 
 
 if __name__ == "__main__":
