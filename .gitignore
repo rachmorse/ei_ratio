@@ -7,3 +7,4 @@ __pycache__/
 data/
 atlases/
 nohup*
+conn_setup/
