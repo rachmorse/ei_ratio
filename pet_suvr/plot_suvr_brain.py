@@ -2,7 +2,7 @@
 import os
 os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
 import numpy as np
-import pandas as pd
+import nibabel as nib
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 from matplotlib.colors import Normalize
@@ -12,30 +12,58 @@ import yabplot as yab
 import shutil
 
 # Configure
-ATLAS    = "schaefer400"   # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["adni"]             # Options: "adni", "bacs"
+ATLAS    = "desikan_killiany"   # Options: "schaefer400", "desikan_killiany"
+COHORTS  = ["bacs"]             # Options: "adni", "bacs"
 SESSIONS = ["1"]                # Session 1 = PET closest to fMRI; 2, 3 = follow-ups
 CHANGE   = True                 # True: plot annual SUVR change; False: plot mean SUVR
-VMIN     = None                  # Set to None to use data min  (mean SUVR mode)
-VMAX     = None                  # Set to None to use data max  (mean SUVR mode)
+VMIN     = None                 # Set to None to use data min  (mean SUVR mode)
+VMAX     = None                 # Set to None to use data max  (mean SUVR mode)
 VMIN_CHANGE = 0                 # Set to None to use data min  (change mode)
-VMAX_CHANGE = None            # Set to None to use data max  (change mode)
+VMAX_CHANGE = None              # Set to None to use data max  (change mode)
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/suvr/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
 
-# For desikan_killiany: petcore FTP CSV directories (one CSV per upload date)
-# FTP is the only supported tracer for this path — use schaefer400 for other tracers
-PETCORE_FTP_DIRS = {
-    "bacs": Path("/home/jagust/petcore/squid_data_aggregator/bacs/csv_tracer_formatted/FTP"),
-    "adni": Path("/home/jagust/petcore/squid_data_aggregator/adni/csv_tracer_formatted/TAU"),
-}
-
 ATLAS_YABPLOT = {
     "schaefer400":      "schaefer400",
     "desikan_killiany": "aparc",
 }
+
+# DK atlas used by extract_suvr.py — defines the ROI order of the per-subject CSVs.
+DK_ATLAS_FILE = ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg_1mm.nii"
+
+# DK cortical label offset -> region name (LH = 1000+offset, RH = 2000+offset).
+DK_LABEL_NAMES = {
+    1: "bankssts",                 2: "caudalanteriorcingulate", 3: "caudalmiddlefrontal",
+    4: "corpuscallosum",           5: "cuneus",                  6: "entorhinal",
+    7: "fusiform",                 8: "inferiorparietal",        9: "inferiortemporal",
+    10: "isthmuscingulate",        11: "lateraloccipital",       12: "lateralorbitofrontal",
+    13: "lingual",                 14: "medialorbitofrontal",    15: "middletemporal",
+    16: "parahippocampal",         17: "paracentral",            18: "parsopercularis",
+    19: "parsorbitalis",           20: "parstriangularis",       21: "pericalcarine",
+    22: "postcentral",             23: "posteriorcingulate",     24: "precentral",
+    25: "precuneus",               26: "rostralanteriorcingulate", 27: "rostralmiddlefrontal",
+    28: "superiorfrontal",         29: "superiorparietal",       30: "superiortemporal",
+    31: "supramarginal",           32: "frontalpole",            33: "temporalpole",
+    34: "transversetemporal",      35: "insula",
+}
+
+
+def dk_roi_names():
+    """DK cortical ROI names ('L_bankssts', ...) in atlas-label order.
+
+    Matches the per-ROI order of the per-subject SUVR/change CSVs. Corpuscallosum
+    is absent from the atlas, so 68 names are returned.
+    """
+    atlas = nib.load(DK_ATLAS_FILE).get_fdata().astype(int)
+    names = []
+    for lab in sorted(set(np.unique(atlas).tolist())):
+        if 1001 <= lab <= 1035:
+            names.append(f"L_{DK_LABEL_NAMES[lab - 1000]}")
+        elif 2001 <= lab <= 2035:
+            names.append(f"R_{DK_LABEL_NAMES[lab - 2000]}")
+    return names
 
 
 # =============================================================================
@@ -133,14 +161,14 @@ def load_and_average_change(suvr_dir, atlas, cohorts):
     return mean_change
 
 
-def load_and_average_suvr_schaefer(suvr_dir, atlas, cohorts, sessions=None):
-    """Loads and averages SUVR per ROI from per-subject CSVs (Schaefer atlas).
+def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None):
+    """Loads and averages SUVR per ROI from per-subject CSVs.
 
     Each CSV is a single-row file (1 × n_rois) produced by extract_suvr.py.
 
     Args:
         suvr_dir: Root suvr directory (contains ses-0N subdirectories).
-        atlas:    Atlas name (e.g., 'schaefer400').
+        atlas:    Atlas name (e.g., 'schaefer400', 'desikan_killiany').
         cohorts:  List of cohort names to include.
         sessions: List of session strings (e.g. ["1", "2"]). None includes all.
 
@@ -172,101 +200,6 @@ def load_and_average_suvr_schaefer(suvr_dir, atlas, cohorts, sessions=None):
     return mean_suvr
 
 
-def _subjects_with_suvr(suvr_dir, atlas, cohorts, sessions=None):
-    """Returns the set of subject IDs that have Schaefer SUVR CSVs on disk.
-
-    Used to restrict the DK petcore data to the same subjects so both
-    atlases average over the same population.
-
-    Args:
-        suvr_dir: Root suvr directory (contains ses-0N subdirectories).
-        atlas:    Atlas name (e.g., 'schaefer400').
-        cohorts:  List of cohort names to filter by.
-        sessions: List of session strings to include. None includes all.
-
-    Returns:
-        Set of subject ID strings (e.g., {'B00-001', 'B00-002'}).
-    """
-    subjects = set()
-    for ses_dir in sorted(Path(suvr_dir).glob("ses-0*")):
-        ses = ses_dir.name.replace("ses-0", "")
-        if sessions is not None and ses not in sessions:
-            continue
-        for f in ses_dir.glob(f"*_{atlas}_suvr.csv"):
-            if any(_matches_cohort(f, c) for c in cohorts):
-                # Filename: {subject}_ses-0{n}_{atlas}_suvr.csv
-                subject = f.name.split("_ses-")[0]
-                subjects.add(subject)
-    return subjects
-
-
-def load_and_average_suvr_dk(cohort, subjects=None):
-    """Loads and averages cortical FTP SUVR per DK ROI from petcore aggregated CSVs.
-
-    Reads the most recently dated FTP CSV from the petcore directory,
-    filters rows by cohort and optionally by a subject allowlist, and maps
-    CTX_LH/CTX_RH columns to yabplot names.
-
-    Args:
-        cohort:   Cohort name (e.g., 'bacs').
-        subjects: Optional set of subject IDs to restrict to. If provided,
-                  only rows whose LBLID is in this set are included — use this
-                  to match the same population as the Schaefer SUVR data.
-
-    Returns:
-        Tuple of (roi_names, mean_suvr_array) for cortical regions only.
-    """
-    csv_dir = PETCORE_FTP_DIRS.get(cohort)
-    if csv_dir is None or not csv_dir.exists():
-        raise FileNotFoundError(
-            f"No petcore FTP CSV directory configured for cohort='{cohort}'."
-        )
-
-    csvs = sorted(csv_dir.glob("*.csv"))
-    if not csvs:
-        raise FileNotFoundError(f"No CSV files found in {csv_dir}")
-    csv_path = csvs[-1]
-    print(f"  Loading petcore CSV: {csv_path.name}")
-
-    df = pd.read_csv(csv_path)
-
-    subject_col = "PTID" if cohort == "adni" else "LBLID"
-
-    if cohort == "bacs":
-        df = df[df["LBLID"].str.startswith("B", na=False)]
-    elif cohort == "adni":
-        df = df[df["PTID"].str.contains("_S_", na=False)]
-
-    if df.empty:
-        raise ValueError(f"No rows matching cohort '{cohort}' in {csv_path.name}")
-
-    print(f"  {len(df)} subject-scans in petcore for cohort '{cohort}'.")
-
-    if subjects is not None:
-        df = df[df[subject_col].isin(subjects)]
-        print(f"  {len(df)} subject-scans after filtering to matched Schaefer subjects.")
-
-    if df.empty:
-        raise ValueError("No rows remain after filtering to matched subjects.")
-
-    # Map CTX_LH/CTX_RH columns to yabplot cortical ROI names
-    # CTX_LH_{REGION}_SUVR → L_{region.lower()}
-    roi_means = {}
-    for col in df.columns:
-        if col.startswith("CTX_LH_") and col.endswith("_SUVR"):
-            region = col[len("CTX_LH_"):-len("_SUVR")].lower()
-            roi_means[f"L_{region}"] = df[col].mean()
-        elif col.startswith("CTX_RH_") and col.endswith("_SUVR"):
-            region = col[len("CTX_RH_"):-len("_SUVR")].lower()
-            roi_means[f"R_{region}"] = df[col].mean()
-
-    mean_suvr = np.array(list(roi_means.values()))
-    print(f"  Mean SUVR: {mean_suvr.mean():.3f}, range: {mean_suvr.min():.3f}–{mean_suvr.max():.3f}")
-
-    roi_names = list(roi_means.keys())
-    return roi_names, mean_suvr
-
-
 # =============================================================================
 # Plot
 
@@ -279,7 +212,7 @@ def plot_suvr_surface(
     change=False,
     vmin=None,
     vmax=None,
-    cmap="plasma",
+    cmap="OrRd",
     style="matte",
 ):
     """Plot mean SUVR or annual SUVR change per ROI on the cortical surface.
@@ -303,31 +236,18 @@ def plot_suvr_surface(
     suvr_dir        = Path(str(SUVR_BASE_DIR).format(atlas=atlas))
     change_dir      = suvr_dir / "change"
 
-    # Load data — either mean SUVR or annual change
+    # ROI names must match the per-subject CSV order: DK uses atlas-label order,
+    # Schaefer uses yabplot region order.
+    if atlas == "desikan_killiany":
+        roi_names = dk_roi_names()
+    else:
+        roi_names = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
+
+    # Load data — either annual change or mean SUVR (both from per-subject CSVs)
     if change:
         mean_suvr = load_and_average_change(change_dir, atlas, cohorts)
-        if atlas == "desikan_killiany":
-            # Infer ROI order from the first change file found
-            sample = sorted(change_dir.glob(f"*_{atlas}_suvr_change.csv"))[0]
-            n_rois = np.loadtxt(sample, delimiter=",").flatten().shape[0]
-            import re as _re
-            roi_names = []
-            for col in pd.read_csv(sorted(PETCORE_FTP_DIRS["bacs"].glob("*.csv"))[-1], nrows=0).columns:
-                if col.startswith("CTX_LH_") and col.endswith("_SUVR"):
-                    roi_names.append(f"L_{col[7:-5].lower()}")
-                elif col.startswith("CTX_RH_") and col.endswith("_SUVR"):
-                    roi_names.append(f"R_{col[7:-5].lower()}")
-        else:
-            roi_names = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
-    elif atlas == "desikan_killiany":
-        # Restrict petcore data to subjects that have Schaefer SUVR files on disk
-        schaefer_suvr_dir = Path(str(SUVR_BASE_DIR).format(atlas="schaefer400"))
-        matched_subjects  = _subjects_with_suvr(schaefer_suvr_dir, "schaefer400", cohorts, sessions)
-        print(f"  {len(matched_subjects)} subjects with Schaefer SUVR data found.")
-        roi_names, mean_suvr = load_and_average_suvr_dk(cohorts[0], subjects=matched_subjects)
     else:
-        mean_suvr = load_and_average_suvr_schaefer(suvr_dir, atlas, cohorts, sessions)
-        roi_names = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
+        mean_suvr = load_and_average_suvr(suvr_dir, atlas, cohorts, sessions)
 
     colormap = plt.colormaps[cmap]
 
@@ -443,6 +363,6 @@ if __name__ == "__main__":
         change=CHANGE,
         vmin=VMIN_CHANGE if CHANGE else VMIN,
         vmax=VMAX_CHANGE if CHANGE else VMAX,
-        cmap="RdBu_r",
+        cmap="OrRd",
         style="matte",
     )
