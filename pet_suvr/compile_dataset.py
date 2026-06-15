@@ -36,9 +36,7 @@ N_DK_SUVR_ROIS = 68
 # Maximum number of amyloid scan slots in the MULTISTUDY CSV
 N_AMYLOID_SCANS = 8
 
-# ADNI Group → simplified diagnosis (CN / MCI / AD)
-# SMC (Subjective Memory Concern) = objectively normal → CN
-# EMCI / LMCI collapsed into MCI
+# ADNI Group simplified diagnosis (CN / MCI / AD)
 ADNI_DIAGNOSIS_MAP = {
     "CN":   "CN",
     "SMC":  "CN",
@@ -74,10 +72,10 @@ def load_multistudy(path: Path) -> pd.DataFrame:
 
 
 def build_demo_lookup(demo: pd.DataFrame) -> dict:
-    """Builds a subject ID → row lookup from the MULTISTUDY DataFrame.
+    """Builds a subject ID row lookup from the MULTISTUDY DataFrame.
 
-    BACS subjects are keyed by TAU_LBLID_1 (e.g. 'B00-001').
-    ADNI subjects are keyed by TAU_PTID_1 (e.g. '000_S_0001', underscores).
+    BACS subjects are indexed by TAU_LBLID_1 (e.g. 'B00-001').
+    ADNI subjects are indexed by TAU_PTID_1 (e.g. '000_S_0001', underscores).
 
     Args:
         demo (pd.DataFrame): Output of load_multistudy.
@@ -99,15 +97,15 @@ def build_demo_lookup(demo: pd.DataFrame) -> dict:
 def load_adni_fmri_meta(path: Path) -> pd.DataFrame:
     """Loads ADNI diagnosis, sex, and age at fMRI from the ADNI fMRI metadata CSV.
 
-    These fields are anchored to the fMRI scan date, making them the preferred
-    source for ADNI demographics over the MULTISTUDY CSV (which has incomplete
-    ADNI demographic coverage).
+    These fields are anchored to the fMRI scan date, making them better 
+    for ADNI demographics over the MULTISTUDY CSV (which has incomplete
+    ADNI demographic data).
 
     Args:
         path (Path): Path to ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv.
 
     Returns:
-        pd.DataFrame: Indexed by SID (underscores) with columns Group, Sex, Age.
+        pd.DataFrame: Indexed by ID with columns Group, Sex, Age.
     """
     df = pd.read_csv(path, usecols=["SID", "Group", "Sex", "Age"])
     return df.drop_duplicates("SID").set_index("SID")
@@ -127,7 +125,8 @@ def amyloid_at_fmri(demo_row: pd.Series, fmri_date) -> tuple:
     best_status, best_days = np.nan, np.inf
     for i in range(1, N_AMYLOID_SCANS + 1):
         exam_date = demo_row.get(f"AMYLOID_EXAMDATE_{i}")
-        status    = demo_row.get(f"AMYLOID_AMYLOID_STATUS_{i}")
+        # Coerce status to numeric (0/1) so downstream comparisons are reliable
+        status    = pd.to_numeric(demo_row.get(f"AMYLOID_AMYLOID_STATUS_{i}"), errors="coerce")
         if pd.isna(exam_date) or pd.isna(status):
             continue
         days = abs((exam_date - fmri_ts).days)
@@ -140,24 +139,31 @@ def amyloid_at_fmri(demo_row: pd.Series, fmri_date) -> tuple:
 
 
 def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
-    """Loads a single-row ROI CSV and returns a 1D array.
+    """Loads a single-row ROI CSV and returns a 1D array of length n_rois.
+
+    Returns a NaN-filled array (and warns) if the file is missing, unreadable,
+    or does not contain exactly n_rois values. The length check prevents a
+    malformed file from silently writing a different number of ROI columns,
+    which would misalign region indexing across subjects.
 
     Args:
         path (Path): Path to the CSV file.
-        n_rois (int): Expected number of ROIs; used to size the NaN fallback.
+        n_rois (int): Expected number of ROIs.
 
     Returns:
-        np.ndarray: Shape (n_rois,) — NaN-filled if file is missing or unreadable.
+        np.ndarray: Shape (n_rois,) — NaN-filled if missing, unreadable, or wrong length.
     """
     if not path.exists():
         return np.full(n_rois, np.nan)
     try:
-        return np.loadtxt(path, delimiter=",").flatten()
-    except Exception:
+        arr = np.loadtxt(path, delimiter=",").flatten()
+    except Exception as e:
+        print(f"  WARNING: could not read {path.name}: {e}. Filling with NaN.")
         return np.full(n_rois, np.nan)
-
-
-# =============================================================================
+    if arr.size != n_rois:
+        print(f"  WARNING: {path.name} has {arr.size} values, expected {n_rois}. Filling with NaN.")
+        return np.full(n_rois, np.nan)
+    return arr
 
 
 def compile_dataset() -> pd.DataFrame:
@@ -177,6 +183,8 @@ def compile_dataset() -> pd.DataFrame:
     adni_fmri_meta = load_adni_fmri_meta(ADNI_FMRI_CSV)
 
     rows = []
+    unmatched_demo = []  # subjects with no MULTISTUDY demographics row
+    unmatched_adni = []  # ADNI subjects with no ADNI fMRI metadata row
 
     for cohort in COHORTS:
         print(f"\nProcessing {cohort}...")
@@ -185,7 +193,11 @@ def compile_dataset() -> pd.DataFrame:
         for subject, sessions in sessions_list:
             fmri_date    = parse_fmri_date(subject, cohort)
             baseline_pet = sessions[0][1]
-            demo_row     = demo_lookup.get(subject, pd.Series(dtype=object))
+
+            demo_row = demo_lookup.get(subject)
+            if demo_row is None:
+                unmatched_demo.append(subject)
+                demo_row = pd.Series(dtype=object)
 
             # Time-invariant fields
             dob  = demo_row.get("date_of_birth", pd.NaT)
@@ -194,15 +206,19 @@ def compile_dataset() -> pd.DataFrame:
 
             if cohort == "adni":
                 # ADNI fMRI CSV has complete sex, age, and diagnosis at fMRI date
-                adni_meta = adni_fmri_meta.loc[subject] if subject in adni_fmri_meta.index else pd.Series(dtype=object)
-                sex       = adni_meta.get("Sex",  np.nan)
-                diagnosis = ADNI_DIAGNOSIS_MAP.get(adni_meta.get("Group"), np.nan)
-                # Age at fMRI is directly available; DOB computed if MULTISTUDY has it
-                age_fmri_direct = adni_meta.get("Age", np.nan)
+                if subject in adni_fmri_meta.index:
+                    adni_meta = adni_fmri_meta.loc[subject]
+                else:
+                    adni_meta = pd.Series(dtype=object)
+                    unmatched_adni.append(subject)
+                sex       = adni_meta.get("Sex", np.nan)
+                group     = adni_meta.get("Group")
+                diagnosis = ADNI_DIAGNOSIS_MAP.get(group, np.nan)
+                if pd.notna(group) and group not in ADNI_DIAGNOSIS_MAP:
+                    print(f"  WARNING: unmapped ADNI Group '{group}' for {subject}; diagnosis set to NaN.")
             else:
-                sex             = demo_row.get("Sex", np.nan)
-                diagnosis       = "CN"
-                age_fmri_direct = np.nan
+                sex       = demo_row.get("Sex", np.nan)
+                diagnosis = "CN"
 
             amyloid_status, amyloid_days = (
                 amyloid_at_fmri(demo_row, fmri_date)
@@ -218,7 +234,7 @@ def compile_dataset() -> pd.DataFrame:
             dk_change = load_roi_csv(
                 DATA_DIR / "desikan_killiany" / "mni_space" / "suvr" / "change" /
                 f"{subject}_desikan_killiany_suvr_change.csv",
-                N_DK_SUVR_ROIS,  # 68 cortical ROIs, not full 82 DK atlas
+                N_DK_SUVR_ROIS,  # 68 cortical ROIs
             )
 
             for ses_num, pet_date, _pet_path in sessions:
@@ -259,18 +275,18 @@ def compile_dataset() -> pd.DataFrame:
                 )
 
                 row = {
-                    "subject_id":            subject,
+                    "id":                    subject,
                     "cohort":                cohort,
-                    "session":               ses_num,
+                    "timepoint":             ses_num,
                     "fmri_date":             fmri_date,
                     "pet_date":              pet_date.date(),
                     "days_fmri_pet":         days_fmri_pet,
-                    "years_from_baseline":   round(years_bl, 4),
+                    "time":                  round(years_bl, 4),
                     "dob":                   dob.date() if pd.notna(dob) else np.nan,
                     "age_at_fmri":           round(age_fmri, 4) if pd.notna(age_fmri) else np.nan,
                     "age_at_pet":            round(age_pet,  4) if pd.notna(age_pet)  else np.nan,
                     "sex":                   sex,
-                    "edu_yrs":               edu,
+                    "edu":                   edu,
                     "apoe_e4":               apoe,
                     "diagnosis":             diagnosis,
                     "amyloid_status":        amyloid_status,
@@ -288,6 +304,10 @@ def compile_dataset() -> pd.DataFrame:
 
     df = pd.DataFrame(rows)
     print(f"\nTotal rows: {len(df)}  |  Columns: {len(df.columns)}")
+    if unmatched_demo:
+        print(f"WARNING: {len(unmatched_demo)} subjects had no MULTISTUDY demographics: {unmatched_demo}")
+    if unmatched_adni:
+        print(f"WARNING: {len(unmatched_adni)} ADNI subjects had no ADNI fMRI metadata: {unmatched_adni}")
     df.to_csv(OUTPUT, index=False)
     print(f"Saved to {OUTPUT}")
     return df
