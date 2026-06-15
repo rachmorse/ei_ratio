@@ -12,11 +12,12 @@ from find_paired_subjects import get_subjects_with_pet_sessions
 
 
 # Configure
-COHORTS         = ["adni", "bacs"]          # Options: "adni", "bacs"
-ATLAS           = "schaefer400"             # Options: "schaefer400", "desikan_killiany"
+COHORTS         = ["adni", "bacs"]         # Options: "adni", "bacs"
+ATLAS           = "schaefer400"       # Options: "schaefer400", "desikan_killiany"
 MULTI           = True                     # True enables parallel processing
-MATCH_THRESHOLD = 90                        # days: max allowed gap between fMRI and matched (session 1) PET scan
-TEST_SUBJECT    = None                          # Set to a subject ID to run on one test sub only or None
+N_JOBS          = 8                        # Number of parallel worker processes when MULTI is True
+MATCH_THRESHOLD = 90                       # days: max allowed gap between fMRI and matched (session 1) PET scan
+TEST_SUBJECT    = None                     # Set to a subject ID to run on one test sub only or None
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/mni_space/suvr/"
@@ -27,7 +28,7 @@ ATLAS_TEMPLATES = {
     "desikan_killiany": ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg_1mm.nii",
 }
 
-# DK cortical-only: 68 ROIs (34 per hemisphere; 1004/2004=corpus callosum not present in atlas)
+# DK cortical-only: 68 ROIs (34 per hemisphere)
 DK_LABELS = set([*range(1001, 1036), *range(2001, 2036)])
 
 ATLAS_LABELS = {
@@ -44,7 +45,7 @@ EXPECTED_ROIS = {
 def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None) -> np.ndarray:
     """Extracts mean SUVR per atlas ROI from a 3D PET SUVR image.
 
-    PET SUVR images (wsuvr_cereg.nii) are 3D — each voxel holds tracer uptake
+    PET SUVR images (wsuvr_cereg.nii - MNI space) are 3D — each voxel has tracer uptake
     normalised by the cerebellar reference region. The masker returns (1, n_rois)
     which is squeezed to a 1D vector of shape (n_rois,).
 
@@ -77,16 +78,14 @@ def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None) -> np.ndar
             f"Atlas shape: {atlas_img.shape}, PET shape: {pet_img.shape}"
         )
 
-    # Check whether the atlas and PET files share the same affine — equal shapes
-    # with different affines means the images are not in the same space, so ROI
-    # means would be computed over misaligned voxels.
+    # Check whether the atlas and PET files share the same affine 
     if not np.allclose(atlas_img.affine, pet_img.affine, atol=1e-3):
         raise ValueError(
             f"Atlas and PET images must have the same affine. "
             f"Atlas affine:\n{atlas_img.affine}\nPET affine:\n{pet_img.affine}"
         )
 
-    # Optionally restrict atlas to a specific set of labels
+    # Optionally restrict atlas to a specific set of ROIs
     if labels_to_keep is not None:
         atlas_data = atlas_img.get_fdata().astype(np.int32)
         atlas_data[~np.isin(atlas_data, list(labels_to_keep))] = 0
@@ -107,7 +106,6 @@ def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None) -> np.ndar
         pet_img = nib.Nifti1Image(pet_data, pet_img.affine, pet_img.header)
 
     # Use NiftiLabelsMasker to extract mean SUVR per ROI
-    # PET images are 3D; fit_transform returns (1, n_rois) which we squeeze to (n_rois,)
     masker = NiftiLabelsMasker(labels_img=atlas_img, standardize=False)
 
     print("Extracting SUVR...")
@@ -119,9 +117,6 @@ def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None) -> np.ndar
 
 def process_subject_session(args) -> Tuple[str, int, str, str]:
     """Processes a single subject session. Extracts SUVR per ROI and saves it.
-
-    Errors are caught and returned as a status tuple rather than raised, so one
-    bad session does not halt the batch.
 
     Args:
         subject (str): Subject ID.
@@ -228,18 +223,15 @@ def main(cohort: str, atlas: str, output_dir: Union[str, Path], multi: bool = Fa
     """
     output_dir = Path(output_dir)
 
-    # Ensure output directory exists
-    output_dir.mkdir(parents=True, exist_ok=True)
-
     sessions = get_sessions_to_process(output_dir, cohort, atlas)
 
     if multi:
-        with Pool(8) as pool:
+        with Pool(N_JOBS) as pool:
             results = pool.map(process_subject_session, sessions)
     else:
         results = [process_subject_session(args) for args in sessions]
 
-    print("Done.")
+    print("Done!")
     return results
 
 
@@ -260,7 +252,7 @@ if __name__ == "__main__":
             )
         )
 
-    # Summarise outcomes so silent failures are visible and exit non-zero if any.
+    # Summarise outcomes so silent failures are visible and exit non-zero if any
     failures = [r for r in all_results if r[2] != "ok"]
     n_ok = len(all_results) - len(failures)
     print(f"\n{n_ok} session(s) succeeded, {len(failures)} failed.")
