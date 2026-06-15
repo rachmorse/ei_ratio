@@ -11,8 +11,9 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "schaefer400"            # Options: "schaefer100", "schaefer400", "desikan_killiany"
-MULTI    = True                     # True enables parallel processing
+ATLAS    = "desikan_killiany"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
+MULTI    = True                      # True enables parallel processing
+TEST_SUBJECT = None                  # Set to a subject ID to process only that subject or put None
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
@@ -66,7 +67,7 @@ BOLD_UNSCRUBBED_TEMPLATES = {
         "2": "{root}/{subject}/ses-0{ses}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space.nii.gz",
     },
     "adni": {
-        "1": "{root}/{subject}/rest_1/d4D_wcrADNI{subject}.nii",
+        "1": "{root}/{subject}/rest_1/ds4D_wcrADNI{subject}.nii",
     },
     "bacs": {
         "1": "{root}/ds84D_wcraf{subject}.nii",
@@ -75,12 +76,12 @@ BOLD_UNSCRUBBED_TEMPLATES = {
 
 # Used to discover subjects for cohorts without a CSV by globbing the root directory
 BOLD_GLOB_PATTERNS = {
-    "adni": "*/rest_1/d4D_wcrADNI*.nii",
+    "adni": "*/rest_1/ds4D_wcrADNI*.nii",
     "bacs": "ds84D_wcraf*.nii",
 }
 
 BOLD_SUBJECT_PREFIXES = {
-    "adni": "d4D_wcrADNI",
+    "adni": "ds4D_wcrADNI",
     "bacs": "ds84D_wcraf",
 }
 
@@ -174,6 +175,32 @@ def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None) -> 
         return None
 
 
+def resolve_bold_path(subject: str, ses: str, cohort: str) -> Path:
+    """Builds the BOLD file path for a subject, preferring scrubbed data if available.
+
+    Args:
+        subject (str): Subject ID.
+        ses (str): Timepoint.
+        cohort (str): Cohort name (e.g., 'bbhi', 'bbhi senior', 'adni', 'bacs').
+
+    Returns:
+        Path: Path to the subject's BOLD file.
+    """
+    root_directory = ROOT_DIRECTORIES[cohort][ses]
+
+    if cohort in COHORTS_WITH_SCRUBBING:
+        scrubbed_tmpl = BOLD_SCRUBBED_TEMPLATES[cohort][ses]
+        unscrubbed_tmpl = BOLD_UNSCRUBBED_TEMPLATES[cohort][ses]
+        bold_path = Path(scrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
+        if not bold_path.exists():
+            bold_path = Path(unscrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
+    else:
+        unscrubbed_tmpl = BOLD_UNSCRUBBED_TEMPLATES[cohort][ses]
+        bold_path = Path(unscrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
+
+    return bold_path
+
+
 def process_subject_extract(args):
     """Processes a single subject. Extracts timeseries and saves it.
 
@@ -192,18 +219,7 @@ def process_subject_extract(args):
         output_dir,
     ) = args
 
-    root_directory = ROOT_DIRECTORIES[cohort][ses]
-
-    if cohort in COHORTS_WITH_SCRUBBING:
-        scrubbed_tmpl = BOLD_SCRUBBED_TEMPLATES[cohort][ses]
-        unscrubbed_tmpl = BOLD_UNSCRUBBED_TEMPLATES[cohort][ses]
-        bold_path = Path(scrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-        if not bold_path.exists():
-            bold_path = Path(unscrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-    else:
-        unscrubbed_tmpl = BOLD_UNSCRUBBED_TEMPLATES[cohort][ses]
-        bold_path = Path(unscrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-
+    bold_path = resolve_bold_path(subject, ses, cohort)
     atlas_file = Path(ATLAS_TEMPLATES[atlas])
 
     print(f"--- Processing subject: {subject} ---")
@@ -307,7 +323,7 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
         # Add sub- prefix to subject IDs
         subjects_df["id_rewritten"] = [f"sub-{subject}" for subject in subjects_df["id"].tolist()]
 
-        # Include subjects who were older than 60 at baseline (w1_age), regardless of session
+        # Include subjects who were older than 60 at baseline (only for BBHI), regardless of timepoint
         subjects = subjects_df.loc[subjects_df["w1_age"] > 60, "id_rewritten"].tolist()
 
     for subject in subjects:
@@ -400,7 +416,15 @@ def main(
     # Ensure output directory exists
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    subjects = get_subjects_to_process(output_dir, ses, cohort, atlas)
+    if TEST_SUBJECT is not None:
+        if not resolve_bold_path(TEST_SUBJECT, ses, cohort).exists():
+            print(f"Test subject {TEST_SUBJECT} has no BOLD file for {cohort} ses-0{ses}; skipping.")
+            return
+        print(f"TEST MODE: processing only {TEST_SUBJECT}.")
+        subjects = [TEST_SUBJECT]
+        multi = False
+    else:
+        subjects = get_subjects_to_process(output_dir, ses, cohort, atlas)
 
     args = [
         (subject, ses, cohort, atlas, output_dir)
@@ -408,7 +432,7 @@ def main(
     ]
 
     if multi:
-        with Pool(8) as pool:
+        with Pool(4) as pool:
             pool.map(process_subject_extract, args)
     else:
         for arg in args:
