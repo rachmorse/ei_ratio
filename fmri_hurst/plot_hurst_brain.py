@@ -13,11 +13,11 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS    = "schaefer100"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
-COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+ATLAS    = "schaefer400"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
+COHORTS  = ["bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-VMIN     = 0.55                      # Set to None to use data min
-VMAX     = 1.3                       # Set to None to use data max
+VMIN     = None                      # Set to None to use data min
+VMAX     = None                       # Set to None to use data max
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
@@ -180,7 +180,6 @@ def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
     return np.mean(all_H, axis=0)
 
 
-# Main plot function
 def plot_hurst_surface(
     hurst_dir,
     output_dir,

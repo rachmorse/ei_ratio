@@ -8,15 +8,13 @@ from pathlib import Path
 # Configure
 COHORTS         = ["bacs"]   # Options: "bacs" (rs_fMRI data for the CONN re-run)
 SESSIONS        = ["1"]      # rest_1 only
-FWHM            = 8          # smoothing kernel FWHM in mm (lab smooth_MNI_rest.m used 4)
-MATCH_THRESHOLD = 90         # days: matched PET<->fMRI window (matches pet_suvr pipeline)
-TEST_SUBJECT    = None      # Set to a subject ID to smooth one test subject only, or None
+FWHM            = 8          # smoothing kernel FWHM in mm 
+MATCH_THRESHOLD = 90         # days: matched PET to fMRI window (matches pet_suvr pipeline)
+TEST_SUBJECT    = None       # Set to a subject ID to smooth one test subject only or None
 MULTI           = True
 N_WORKERS       = 6
 
-BBHI_ROOT  = "/home/rachel/Desktop/"
-OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
-ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
+ROOT = "/home/jagust/rmorse/Desktop/"
 
 # New folder in this repo's data dir for the smoothed fMRI output
 OUTPUT_DIR = Path(ROOT) / "hurst_exponent" / "data" / "fmri" / f"smoothed_{FWHM}mm"
@@ -60,14 +58,14 @@ def get_subjects(cohort: str, ses: str) -> list:
 
 
 def process_subject(args):
-    """Smooth one subject's 4D image to FWHM mm with SPM, saving to OUTPUT_DIR.
+    """Smooth one subject's image to FWHM mm with SPM, saving to OUTPUT_DIR.
 
     Args:
         args (tuple): Contains:
             subject (str): Subject ID.
             ses (str): Session number (e.g., '1').
             cohort (str): Cohort name (e.g., 'bacs').
-            output_dir (Path): Directory where the smoothed EPI is written.
+            output_dir (Path): Directory where the smoothed image is written.
     """
     subject, ses, cohort, output_dir = args
 
@@ -86,8 +84,8 @@ def process_subject(args):
 
     print(f"  Processing {subject}...")
 
-    # SPM writes the smoothed file beside its input, and the source dir is read-only, so
-    # copy the 4D EPI into the writable output dir first and smooth there.
+    # SPM writes the smoothed file beside its input so copy 
+    # the 4D EPI into the writable output dir first and smooth there
     shutil.copyfile(src, work_file)
 
     fwhm = str(FWHM)
@@ -137,7 +135,7 @@ def main():
                 for arg in args:
                     process_subject(arg)
 
-    # Count subjects with a non-empty smoothed output (done this run or previously).
+    # Count subjects with a non-empty smoothed output (done this run or previously)
     done = sum(
         1 for f in OUTPUT_DIR.glob(f"s{FWHM}4D_wcraf*.nii") if f.stat().st_size > 0
     )
