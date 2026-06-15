@@ -316,7 +316,7 @@ def main():
     FIG_DIR.mkdir(parents=True, exist_ok=True)
 
     df = pd.read_csv(DATASET)
-    df = df[df["session"] == SESSION]
+    df = df[df["timepoint"] == SESSION]
     df = apply_filters(df, FILTERS)
     label = filter_label(FILTERS)
     print(f"Session-{SESSION} rows after filters={label}: {len(df)} "
