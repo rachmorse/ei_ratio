@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 import os
 os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
+import sys
 import numpy as np
-import nibabel as nib
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 from matplotlib.colors import Normalize
@@ -10,6 +10,16 @@ from matplotlib.image import imread
 from pathlib import Path
 import yabplot as yab
 import shutil
+
+# Reuse shared config and helpers from the fMRI Hurst plotting script.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fmri_hurst"))
+from plot_hurst_brain import (
+    ATLAS_YABPLOT,
+    dk_roi_names,
+    _trim_whitespace,
+    _crop_colorbar,
+    _matches_cohort,
+)
 
 # Configure
 ATLAS    = "desikan_killiany"   # Options: "schaefer400", "desikan_killiany"
@@ -25,102 +35,8 @@ ROOT = "/home/jagust/rmorse/Desktop/"
 SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/suvr/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
 
-ATLAS_YABPLOT = {
-    "schaefer400":      "schaefer400",
-    "desikan_killiany": "aparc",
-}
-
-# DK atlas used by extract_suvr.py — defines the ROI order of the per-subject CSVs.
+# DK atlas used by extract_suvr.py (1mm); same cortical ROI order as the Hurst atlas.
 DK_ATLAS_FILE = ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg_1mm.nii"
-
-# DK cortical label offset -> region name (LH = 1000+offset, RH = 2000+offset).
-DK_LABEL_NAMES = {
-    1: "bankssts",                 2: "caudalanteriorcingulate", 3: "caudalmiddlefrontal",
-    4: "corpuscallosum",           5: "cuneus",                  6: "entorhinal",
-    7: "fusiform",                 8: "inferiorparietal",        9: "inferiortemporal",
-    10: "isthmuscingulate",        11: "lateraloccipital",       12: "lateralorbitofrontal",
-    13: "lingual",                 14: "medialorbitofrontal",    15: "middletemporal",
-    16: "parahippocampal",         17: "paracentral",            18: "parsopercularis",
-    19: "parsorbitalis",           20: "parstriangularis",       21: "pericalcarine",
-    22: "postcentral",             23: "posteriorcingulate",     24: "precentral",
-    25: "precuneus",               26: "rostralanteriorcingulate", 27: "rostralmiddlefrontal",
-    28: "superiorfrontal",         29: "superiorparietal",       30: "superiortemporal",
-    31: "supramarginal",           32: "frontalpole",            33: "temporalpole",
-    34: "transversetemporal",      35: "insula",
-}
-
-
-def dk_roi_names():
-    """DK cortical ROI names ('L_bankssts', ...) in atlas-label order.
-
-    Matches the per-ROI order of the per-subject SUVR/change CSVs. Corpuscallosum
-    is absent from the atlas, so 68 names are returned.
-    """
-    atlas = nib.load(DK_ATLAS_FILE).get_fdata().astype(int)
-    names = []
-    for lab in sorted(set(np.unique(atlas).tolist())):
-        if 1001 <= lab <= 1035:
-            names.append(f"L_{DK_LABEL_NAMES[lab - 1000]}")
-        elif 2001 <= lab <= 2035:
-            names.append(f"R_{DK_LABEL_NAMES[lab - 2000]}")
-    return names
-
-
-# =============================================================================
-# Helpers
-
-
-def _trim_whitespace(img):
-    """Crop whitespace from edges of a rendered brain image."""
-    threshold = 250 if img.dtype == np.uint8 else 0.98
-    if img.ndim == 3 and img.shape[2] == 4:
-        alpha_mask = img[:, :, 3] > 0
-        color_mask = ~np.all(img[:, :, :3] >= threshold, axis=2)
-        mask = alpha_mask & color_mask
-    else:
-        mask = ~np.all(img[:, :, :3] >= threshold, axis=2)
-    rows = np.any(mask, axis=1)
-    cols = np.any(mask, axis=0)
-    if not rows.any() or not cols.any():
-        return img
-    rmin, rmax = np.where(rows)[0][[0, -1]]
-    cmin, cmax = np.where(cols)[0][[0, -1]]
-    return img[rmin:rmax + 1, cmin:cmax + 1]
-
-
-def _crop_colorbar(img):
-    """Remove the colorbar and tick labels from the bottom of the image."""
-    threshold = 250 if img.dtype == np.uint8 else 0.98
-    while True:
-        row_is_white = np.mean(np.all(img[:, :, :3] >= threshold, axis=2), axis=1) > 0.9
-        state = "tail"
-        cut = None
-        for r in range(img.shape[0] - 1, img.shape[0] // 2, -1):
-            if state == "tail" and not row_is_white[r]:
-                state = "colorbar"
-            elif state == "colorbar" and row_is_white[r]:
-                state = "gap"
-            elif state == "gap" and not row_is_white[r]:
-                cut = r + 1
-                break
-        if cut is None or cut >= img.shape[0]:
-            break
-        img = img[:cut]
-    return img
-
-
-def _matches_cohort(filepath, cohort):
-    """Determine which cohort a given filepath belongs to."""
-    name = Path(filepath).name
-    if cohort == "adni":
-        return "-S-" in name or "_S_" in name
-    elif cohort == "bacs":
-        return name.startswith("B")
-    return False
-
-
-# =============================================================================
-# Data loaders
 
 
 def load_and_average_change(suvr_dir, atlas, cohorts):
@@ -153,11 +69,11 @@ def load_and_average_change(suvr_dir, atlas, cohorts):
     if len(lengths) > 1:
         raise ValueError(f"Change files have inconsistent ROI counts: {lengths}")
 
-    # Use nanmean — individual change CSVs may have NaN for ROIs where the
-    # petcore CSV had missing values at one or more timepoints
-    mean_change = np.nanmean(all_change, axis=0)
+    # Plain mean: extract_suvr.py produces finite SUVR, so change CSVs have no
+    # NaN. A NaN here signals a data problem and should surface, not be hidden.
+    mean_change = np.mean(all_change, axis=0)
     print(f"  Averaging annual change across {len(all_change)} subjects ({', '.join(cohorts)}).")
-    print(f"  Mean change: {np.nanmean(mean_change):.4f}/yr, range: {np.nanmin(mean_change):.4f}–{np.nanmax(mean_change):.4f}/yr")
+    print(f"  Mean change: {mean_change.mean():.4f}/yr, range: {mean_change.min():.4f}–{mean_change.max():.4f}/yr")
     return mean_change
 
 
@@ -200,10 +116,6 @@ def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None):
     return mean_suvr
 
 
-# =============================================================================
-# Plot
-
-
 def plot_suvr_surface(
     output_dir,
     cohorts,
@@ -236,10 +148,8 @@ def plot_suvr_surface(
     suvr_dir        = Path(str(SUVR_BASE_DIR).format(atlas=atlas))
     change_dir      = suvr_dir / "change"
 
-    # ROI names must match the per-subject CSV order: DK uses atlas-label order,
-    # Schaefer uses yabplot region order.
     if atlas == "desikan_killiany":
-        roi_names = dk_roi_names()
+        roi_names = dk_roi_names(DK_ATLAS_FILE)
     else:
         roi_names = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
 
@@ -252,7 +162,7 @@ def plot_suvr_surface(
     colormap = plt.colormaps[cmap]
 
     if change:
-        # Clip negatives to 0 — negative tau change is noise, not biology.
+        # Clip negatives to 0 
         mean_suvr = np.clip(mean_suvr, 0, None)
         vmin      = 0
         if vmax is None:
