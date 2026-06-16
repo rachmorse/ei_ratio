@@ -2,6 +2,7 @@
 import os
 os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
 import numpy as np
+import nibabel as nib
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
@@ -14,7 +15,7 @@ import shutil
 
 # Configure paths
 ATLAS    = "schaefer400"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
-COHORTS  = ["bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 VMIN     = None                      # Set to None to use data min
 VMAX     = None                       # Set to None to use data max
@@ -26,6 +27,9 @@ ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/hurst_exponent/".format(atlas=ATLAS))
 OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
+# DK atlas used by extract_timeseries.py — defines the ROI order of the CSVs
+DK_ATLAS_FILE = ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg.nii"
+
 # Maps config atlas names to yabplot atlas identifiers
 ATLAS_YABPLOT = {
     "schaefer100":      "schaefer100",
@@ -33,36 +37,57 @@ ATLAS_YABPLOT = {
     "desikan_killiany": "aparc",
 }
 
-# ROI names in the order NiftiLabelsMasker extracts them for the DK atlas
-# used to match the values to yabplot's order
-DK_ROI_ORDER = [
-    "Left-Thalamus", "Left-Caudate", "Left-Putamen", "Left-Pallidum",
-    "Left-Hippocampus", "Left-Amygdala", "Left-Accumbens-area",
-    "Right-Thalamus", "Right-Caudate", "Right-Putamen", "Right-Pallidum",
-    "Right-Hippocampus", "Right-Amygdala", "Right-Accumbens-area",
-    "L_bankssts", "L_caudalanteriorcingulate", "L_caudalmiddlefrontal",
-    "L_cuneus", "L_entorhinal", "L_fusiform",
-    "L_inferiorparietal", "L_inferiortemporal", "L_isthmuscingulate",
-    "L_lateraloccipital", "L_lateralorbitofrontal", "L_lingual",
-    "L_medialorbitofrontal", "L_middletemporal", "L_parahippocampal",
-    "L_paracentral", "L_parsopercularis", "L_parsorbitalis",
-    "L_parstriangularis", "L_pericalcarine", "L_postcentral",
-    "L_posteriorcingulate", "L_precentral", "L_precuneus",
-    "L_rostralanteriorcingulate", "L_rostralmiddlefrontal", "L_superiorfrontal",
-    "L_superiorparietal", "L_superiortemporal", "L_supramarginal",
-    "L_frontalpole", "L_temporalpole", "L_transversetemporal", "L_insula",
-    "R_bankssts", "R_caudalanteriorcingulate", "R_caudalmiddlefrontal",
-    "R_cuneus", "R_entorhinal", "R_fusiform",
-    "R_inferiorparietal", "R_inferiortemporal", "R_isthmuscingulate",
-    "R_lateraloccipital", "R_lateralorbitofrontal", "R_lingual",
-    "R_medialorbitofrontal", "R_middletemporal", "R_parahippocampal",
-    "R_paracentral", "R_parsopercularis", "R_parsorbitalis",
-    "R_parstriangularis", "R_pericalcarine", "R_postcentral",
-    "R_posteriorcingulate", "R_precentral", "R_precuneus",
-    "R_rostralanteriorcingulate", "R_rostralmiddlefrontal", "R_superiorfrontal",
-    "R_superiorparietal", "R_superiortemporal", "R_supramarginal",
-    "R_frontalpole", "R_temporalpole", "R_transversetemporal", "R_insula",
-]
+# DK cortical label offset - region name (LH = 1000+offset, RH = 2000+offset).
+DK_LABEL_NAMES = {
+    1: "bankssts",                 2: "caudalanteriorcingulate", 3: "caudalmiddlefrontal",
+    4: "corpuscallosum",           5: "cuneus",                  6: "entorhinal",
+    7: "fusiform",                 8: "inferiorparietal",        9: "inferiortemporal",
+    10: "isthmuscingulate",        11: "lateraloccipital",       12: "lateralorbitofrontal",
+    13: "lingual",                 14: "medialorbitofrontal",    15: "middletemporal",
+    16: "parahippocampal",         17: "paracentral",            18: "parsopercularis",
+    19: "parsorbitalis",           20: "parstriangularis",       21: "pericalcarine",
+    22: "postcentral",             23: "posteriorcingulate",     24: "precentral",
+    25: "precuneus",               26: "rostralanteriorcingulate", 27: "rostralmiddlefrontal",
+    28: "superiorfrontal",         29: "superiorparietal",       30: "superiortemporal",
+    31: "supramarginal",           32: "frontalpole",            33: "temporalpole",
+    34: "transversetemporal",      35: "insula",
+}
+
+# aseg subcortical label: yabplot 'aseg' region name. These are the 14
+# grey-matter ROIs extract_timeseries.py keeps alongside the cortical labels
+DK_SUBCORTICAL_NAMES = {
+    10: "Left-Thalamus",   11: "Left-Caudate",   12: "Left-Putamen",   13: "Left-Pallidum",
+    17: "Left-Hippocampus", 18: "Left-Amygdala", 26: "Left-Accumbens-area",
+    49: "Right-Thalamus",  50: "Right-Caudate",  51: "Right-Putamen",  52: "Right-Pallidum",
+    53: "Right-Hippocampus", 54: "Right-Amygdala", 58: "Right-Accumbens-area",
+}
+
+
+def dk_roi_names(atlas_file=DK_ATLAS_FILE, include_subcortical=False):
+    """DK ROI names in NiftiLabelsMasker (ascending-label) order.
+
+    Reads the atlas so the returned names match the per-subject CSV column order.
+    Corpus callosum is absent from the atlas, so 68 cortical names are returned.
+    With include_subcortical, the 14 aseg grey-matter ROIs precede them in
+    ascending-label order (labels 10-58 < cortical 1001+), giving 82 names.
+
+    Args:
+        atlas_file:          Path to the DK aparc+aseg atlas NIfTI.
+        include_subcortical: If True, prepend the 14 aseg subcortical ROIs.
+
+    Returns:
+        List of ROI names in CSV order.
+    """
+    atlas = nib.load(atlas_file).get_fdata().astype(int)
+    names = []
+    for lab in sorted(set(np.unique(atlas).tolist())):
+        if include_subcortical and lab in DK_SUBCORTICAL_NAMES:
+            names.append(DK_SUBCORTICAL_NAMES[lab])
+        elif 1001 <= lab <= 1035:
+            names.append(f"L_{DK_LABEL_NAMES[lab - 1000]}")
+        elif 2001 <= lab <= 2035:
+            names.append(f"R_{DK_LABEL_NAMES[lab - 2000]}")
+    return names
 
 
 # Helpers
@@ -134,7 +159,7 @@ def _matches_cohort(filepath, cohort):
     """
     name = Path(filepath).name
     if cohort == "adni":
-        return "_S_" in name
+        return "_S_" in name or "-S-" in name
     elif cohort == "bacs":
         return name.startswith("B")
     elif cohort in ("bbhi", "bbhi senior"):
@@ -218,7 +243,7 @@ def plot_hurst_surface(
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
 
     mean_H    = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions)
-    roi_names = DK_ROI_ORDER if include_subcortical else yab_cortical_regions
+    roi_names = dk_roi_names(include_subcortical=True) if include_subcortical else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 
     if vmin is None:
