@@ -1,32 +1,32 @@
 #!/usr/bin/env python3
 """TEST script to build native-space DK SUVR per-subject CSVs that mirror the
 MNI-space files in data/desikan_killiany/mni_space/suvr/, then compute annual
-SUVR change in BOTH spaces over the same subjects/sessions and render each on
-the cortical surface — so native-space change can be compared to MNI-space
+SUVR change in BOTH spaces over the same subjects/sessions and plot each on
+the cortical surface, so native-space change can be compared to MNI-space
 change. Runs for BACS and ADNI and prints a comparison summary at the end.
 
 Pipeline (per cohort):
-  1. extract_native_suvr()   — for each existing MNI per-subject DK file, find
+  1. extract_native_suvr() — for each existing MNI per-subject DK file, find
      that subject+session's PET scan date (via the same
      get_subjects_with_pet_sessions() extract_suvr.py uses, so session numbers
      line up) and pull that scan's row from the native petcore CSV, written in
      ascending DK-label order (the NiftiLabelsMasker order the MNI files use).
-  2. compute_matched_change()— OLS slope of SUVR ~ time per ROI per subject, for
+  2. compute_matched_change() — OLS slope of SUVR ~ time per ROI per subject, for
      native AND MNI over the *same* sessions (logic from compute_suvr_change.py).
-  3. collect_timepoint_one_suvr() — gather session-1 (timepoint one) SUVR for
-     native AND MNI over the same subjects (the PET scan closest to the fMRI).
-  4. plot_surface()          — average across subjects and plot each space on the
-     surface, for BOTH annual change and timepoint-one SUVR (logic from
+  3. collect_timepoint_one_suvr() — gather timepoint one SUVR for native AND MNI 
+     within the same subjects (the PET scan closest to the fMRI).
+  4. plot_surface() — average across subjects and plot each space on the
+     surface, for BOTH annual change and session 1 SUVR (logic from
      plot_suvr_brain.py).
 
 Both metrics print a native-vs-MNI summary table at the end.
 
-All outputs go under tmp/native_dk_suvr/ (nothing is written to data/ or figures/):
+All outputs go under tmp/native_dk_suvr/:
   ses-0N/<subject>_ses-0N_desikan_killiany_suvr.csv          — per-session native SUVR
   change/<subject>_desikan_killiany_suvr_change.csv          — native annual change
-  change_mni/<subject>_desikan_killiany_suvr_change.csv      — MNI annual change (matched)
-  change_surface_desikan_killiany_<cohort>_<space>.png       — change brain per cohort/space
-  suvr_surface_desikan_killiany_<cohort>_<space>.png         — timepoint-one SUVR brain per cohort/space
+  change_mni/<subject>_desikan_killiany_suvr_change.csv      — MNI annual change (matched in subs and ses)
+  change_surface_desikan_killiany_<cohort>_<space>.png       — change surface plot per cohort/space
+  suvr_surface_desikan_killiany_<cohort>_<space>.png         — session 1 surface plot per cohort/space
 """
 
 import os
@@ -46,17 +46,19 @@ import shutil
 import yabplot as yab
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fmri_hurst"))
 from find_paired_subjects import get_subjects_with_pet_sessions
-# Pull reusable pieces straight from the existing scripts
 from compute_suvr_change import _compute_annual_change
-from plot_suvr_brain import _trim_whitespace, _crop_colorbar
+from plot_hurst_brain import DK_LABEL_NAMES, _trim_whitespace, _crop_colorbar
 
 # Configure
 COHORTS        = ["bacs", "adni"]
-PLOT           = True        # render brain surfaces; disable with --no-plot for a fast run
+PLOT           = True        # plot brain surfaces, disable with --no-plot for a fast run
 THRESHOLD_DAYS = 90          # must match extract_suvr.py MATCH_THRESHOLD so sessions align
 ATLAS_NAME     = "desikan_killiany"
 CORTICAL_ATLAS = "aparc"     # yabplot surface atlas name
+CHANGE_CMAP    = "coolwarm"    # colormap for annual SUVR change surfaces
+TP1_CMAP       = "Spectral_r"   # colormap for timepoint 1 SUVR surfaces
 
 ROOT         = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
 ATLAS_FILE   = ROOT / "atlases" / "MNI152_DesikanKilliany_aparc+aseg_1mm.nii"
@@ -65,28 +67,12 @@ OUT_DIR      = ROOT / "tmp" / "native_dk_suvr"
 CHANGE_DIRS  = {"native": OUT_DIR / "change", "mni": OUT_DIR / "change_mni"}
 SUVR_DIRS    = {"native": OUT_DIR, "mni": MNI_SUVR_DIR}
 
-# Same petcore directories + file selection (sorted glob [-1]) as plot_suvr_brain.
-# BACS uses FTP, ADNI uses TAU (both are the tau tracer).
+# BACS uses FTP, ADNI uses TAU
 PETCORE_DIRS = {
     "bacs": Path("/home/jagust/petcore/squid_data_aggregator/bacs/csv_tracer_formatted/FTP"),
     "adni": Path("/home/jagust/petcore/squid_data_aggregator/adni/csv_tracer_formatted/TAU"),
 }
 SUBJECT_COL = {"bacs": "LBLID", "adni": "PTID"}
-
-DK_LABEL_NAMES = {
-    1: "bankssts",                 2: "caudalanteriorcingulate", 3: "caudalmiddlefrontal",
-    4: "corpuscallosum",           5: "cuneus",                  6: "entorhinal",
-    7: "fusiform",                 8: "inferiorparietal",        9: "inferiortemporal",
-    10: "isthmuscingulate",        11: "lateraloccipital",       12: "lateralorbitofrontal",
-    13: "lingual",                 14: "medialorbitofrontal",    15: "middletemporal",
-    16: "parahippocampal",         17: "paracentral",            18: "parsopercularis",
-    19: "parsorbitalis",           20: "parstriangularis",       21: "pericalcarine",
-    22: "postcentral",             23: "posteriorcingulate",     24: "precentral",
-    25: "precuneus",               26: "rostralanteriorcingulate", 27: "rostralmiddlefrontal",
-    28: "superiorfrontal",         29: "superiorparietal",       30: "superiortemporal",
-    31: "supramarginal",           32: "frontalpole",            33: "temporalpole",
-    34: "transversetemporal",      35: "insula",
-}
 
 
 def _cohort_of(subject_or_name):
@@ -100,13 +86,25 @@ def _cohort_of(subject_or_name):
 
 
 def _suvr_path(space, subject, ses_num):
-    """Returns the path to a SUVR CSV file for a given space, subject, and session."""
+    """Returns the path to a SUVR CSV file for a given space, subject, and session.
+    
+    Args:
+        space: The space of the SUVR file (e.g., 'native', 'mni').
+        subject: The subject ID.
+        ses_num: The session number.
+
+    Returns:
+        The path to the SUVR CSV file.
+    """
     return SUVR_DIRS[space] / f"ses-0{ses_num}" / f"{subject}_ses-0{ses_num}_{ATLAS_NAME}_suvr.csv"
 
 
 def dk_label_order():
     """Returns parallel lists (labels, petcore_columns, roi_names) in masker order.
     To resolve different label orders between the native and MNI spaces.
+    
+    Returns:
+        A tuple of three lists: (labels, petcore_columns, roi_names).
     """
     atlas = nib.load(ATLAS_FILE).get_fdata().astype(int)
     present = set(np.unique(atlas).tolist())
@@ -122,11 +120,22 @@ def dk_label_order():
         labels.append(lab)
         columns.append(f"CTX_{hemi}_{name.upper()}_SUVR")
         roi_names.append(f"{side}_{name}")
+
+    print(f"  DK label order ({len(labels)} ROIs, showing first 5):")
+    for lab, col, roi in zip(labels[:5], columns[:5], roi_names[:5]):
+        print(f"    {lab:>5}  {col:<40}  {roi}")
+
     return labels, columns, roi_names
 
 
 def load_native_csv(cohort):
     """Loads a cohort's native petcore CSV with a normalized 'SUBJ' id column.
+    
+    Args:
+        cohort: The cohort name (e.g., 'adni', 'bacs').
+
+    Returns:
+        A pandas DataFrame with the native petcore data.
     """
     csv_dir = PETCORE_DIRS[cohort]
     csvs = sorted(csv_dir.glob("*.csv"))
@@ -136,6 +145,8 @@ def load_native_csv(cohort):
     print(f"  Native petcore CSV ({cohort}): {csv_path.name}")
     df = pd.read_csv(csv_path)
 
+    print(f"    Rows in raw CSV: {len(df)}")
+
     subj = df[SUBJECT_COL[cohort]].astype(str)
     if cohort == "bacs":
         df = df[subj.str.startswith("B", na=False)].copy()
@@ -144,7 +155,12 @@ def load_native_csv(cohort):
         df = df[subj.str.contains("-S-|_S_", na=False, regex=True)].copy()
         df["SUBJ"] = df[SUBJECT_COL[cohort]].astype(str).str.replace("-", "_", regex=False)
 
+    print(f"    Rows after {cohort} subject filter: {len(df)} "
+          f"({df['SUBJ'].nunique()} unique subjects)")
+
     df["SCANDATE"] = pd.to_datetime(df["SCANDATE"], errors="coerce").dt.strftime("%Y-%m-%d")
+    print(f"    Sample SUBJ/SCANDATE: "
+          f"{list(df[['SUBJ', 'SCANDATE']].head(3).itertuples(index=False, name=None))}")
     return df
 
 
@@ -221,12 +237,15 @@ def compute_matched_change(cohort):
         cohort: Cohort name (e.g., 'adni', 'bacs').
 
     Returns:
-        dict {space: {subject: change_vector}}.
+        tuple (changes, followup_years):
+          changes        — dict {space: {subject: change_vector}}.
+          followup_years — dict {subject: years from baseline to last session}.
     """
     for d in CHANGE_DIRS.values():
         d.mkdir(parents=True, exist_ok=True)
 
     changes = {"native": {}, "mni": {}}
+    followup_years = {}
     for subject, sessions in get_subjects_with_pet_sessions(cohort, THRESHOLD_DAYS):
         baseline_date = sessions[0][1]
         incl = [(s, d) for s, d, _ in sessions if _suvr_path("native", subject, s).exists()]
@@ -234,6 +253,7 @@ def compute_matched_change(cohort):
             continue
 
         times = np.array([(d - baseline_date).days / 365.25 for _, d in incl])
+        followup_years[subject] = float(times.max())
         for space in ("native", "mni"):
             suvr = np.array([np.loadtxt(_suvr_path(space, subject, s), delimiter=",").flatten()
                              for s, _ in incl])
@@ -244,20 +264,27 @@ def compute_matched_change(cohort):
 
     print(f"  Computed matched change for {len(changes['native'])} {cohort} subjects "
           f"(>=2 sessions, native+MNI).")
-    return changes
+    return changes, followup_years
 
 
 def average_change(change_dict):
-    """nanmean per ROI across subjects; returns (mean_vector, n_subjects)."""
+    """Compute nanmean per ROI across subjects.
+    
+    Args:
+        change_dict: A dictionary mapping space names to dictionaries of subject changes.
+
+    Returns:
+        A tuple of (mean_vector, n_subjects).
+    """
     stack = np.vstack(list(change_dict.values()))
     return np.nanmean(stack, axis=0), len(change_dict)
 
 
 def collect_timepoint_one_suvr(cohort):
-    """Collects timepoint-one (session 1) SUVR for native + MNI over matched subjects.
+    """Collects session 1 SUVR for native + MNI over matched subjects.
 
     Session 1 is the PET scan closest to the fMRI date. A subject is included
-    only if BOTH the native and MNI session-1 SUVR files exist, so native vs MNI
+    only if BOTH the native and MNI session 1 SUVR files exist, so native vs MNI
     is a like-for-like comparison on the same scans.
 
     Args:
@@ -275,13 +302,13 @@ def collect_timepoint_one_suvr(cohort):
         for space, path in paths.items():
             suvr[space][subject] = np.loadtxt(path, delimiter=",").flatten()
 
-    print(f"  Collected timepoint-one SUVR for {len(suvr['native'])} {cohort} subjects "
+    print(f"  Collected session 1 SUVR for {len(suvr['native'])} {cohort} subjects "
           f"(native+MNI session 1).")
     return suvr
 
 
 def summarize_spaces(cohort, data, roi_names, metric, value_label, cmap,
-                     clip_for_scale=False, files_native=None):
+                     clip_for_scale=False, files_native=None, followup_years=None):
     """Averages each space, plots both, and returns native-vs-MNI summary rows.
 
     Args:
@@ -291,14 +318,17 @@ def summarize_spaces(cohort, data, roi_names, metric, value_label, cmap,
         metric:         Short tag for filenames ('change' or 'suvr').
         value_label:    Colorbar label base.
         cmap:           Colormap name.
-        clip_for_scale: If True, derive the shared color scale from clipped values
-                        (change: negatives→0 floor, positives→ceiling).
+        clip_for_scale: If True, derive the shared color scale from clipped values.
         files_native:   Optional override for the native 'Files' count.
+        followup_years: Optional {subject: follow-up years}; its mean is added to
+                        each row as 'followup' (e.g. for the annual change table).
 
     Returns:
         List of summary row dicts (one per space).
     """
     means = {sp: average_change(data[sp]) for sp in ("native", "mni")}
+    mean_followup = (float(np.mean(list(followup_years.values())))
+                     if followup_years else None)
 
     # Shared color scale across spaces so the two brains are visually comparable
     if clip_for_scale:
@@ -328,6 +358,7 @@ def summarize_spaces(cohort, data, roi_names, metric, value_label, cmap,
             "files": files_native if (space == "native" and files_native is not None)
                      else len(data[space]),
             "subjects": n_subj,
+            "followup": mean_followup,
             "mean": float(np.nanmean(mean_vals)),
             "min": float(np.nanmin(mean_vals)),
             "max": float(np.nanmax(mean_vals)),
@@ -344,7 +375,7 @@ def summarize_spaces(cohort, data, roi_names, metric, value_label, cmap,
 def plot_surface(cohort, space, roi_names, values, output_dir, metric="change",
                  value_label="Annual SUVR change (/yr)", vmax=None, vmin=None,
                  cmap="RdBu_r", style="matte"):
-    """Plot a mean per-ROI map (annual change or timepoint-one SUVR) on the DK surface.
+    """Plot a mean per-ROI map (annual change or session 1 SUVR) on the DK surface.
 
     Args:
         cohort: Cohort name (e.g., 'adni', 'bacs').
@@ -440,7 +471,9 @@ def print_summary(rows, title, mean_label, unit="", signed=True):
         unit:       Unit suffix appended to the value/range columns (e.g. '/yr').
         signed:     If True, show explicit +/- signs (useful for change values).
     """
-    hdr = (f"{'Cohort':<7} {'Space':<7} {'Files':>6} {'Subjects':>9} {mean_label:>14} "
+    show_followup = any(r.get("followup") is not None for r in rows)
+    fu_hdr = f"{'Follow-up':>10} " if show_followup else ""
+    hdr = (f"{'Cohort':<7} {'Space':<7} {'Files':>6} {'Subjects':>9} {fu_hdr}{mean_label:>14} "
            f"{'Range':>24} {'r(nat,mni)':>11}  Figure")
     width = len(hdr)
     print("\n" + "=" * width)
@@ -455,7 +488,9 @@ def print_summary(rows, title, mean_label, unit="", signed=True):
         else:
             mean_s = f"{r['mean']:.4f}{unit}"
             rng = f"[{r['min']:.4f}, {r['max']:.4f}]{unit}"
-        print(f"{r['cohort']:<7} {r['space']:<7} {r['files']:>6} {r['subjects']:>9} "
+        fu_s = (f"{r['followup']:>9.2f}y " if show_followup and r.get("followup") is not None
+                else (f"{'':>10} " if show_followup else ""))
+        print(f"{r['cohort']:<7} {r['space']:<7} {r['files']:>6} {r['subjects']:>9} {fu_s}"
               f"{mean_s:>14} {rng:>24} {r['r']:>11.3f}  {r['figure']}")
     print("=" * width)
 
@@ -475,25 +510,26 @@ def main():
             continue
 
         print("=== 2. Compute matched change (native + MNI) ===")
-        changes = compute_matched_change(cohort)
+        changes, followup_years = compute_matched_change(cohort)
         if changes["native"]:
             print(f"=== 3. {'Render change surfaces' if PLOT else 'Summarize change (plotting skipped)'} ===")
             change_summary += summarize_spaces(
                 cohort, changes, roi_names, metric="change",
-                value_label="Annual SUVR change (/yr)", cmap="RdBu_r",
-                clip_for_scale=True, files_native=n_native)
+                value_label="Annual SUVR change (/yr)", cmap=CHANGE_CMAP,
+                clip_for_scale=True, files_native=n_native,
+                followup_years=followup_years)
         else:
             print(f"  No {cohort} subjects with >=2 sessions; skipping change plots.")
 
-        print("=== 4. Collect timepoint-one SUVR (native + MNI) ===")
+        print("=== 4. Collect session 1 SUVR (native + MNI) ===")
         tp1 = collect_timepoint_one_suvr(cohort)
         if tp1["native"]:
-            print(f"=== 5. {'Render timepoint-one surfaces' if PLOT else 'Summarize timepoint-one SUVR (plotting skipped)'} ===")
+            print(f"=== 5. {'Render session 1 surfaces' if PLOT else 'Summarize session 1 SUVR (plotting skipped)'} ===")
             tp1_summary += summarize_spaces(
                 cohort, tp1, roi_names, metric="suvr",
-                value_label="FTP SUVR (timepoint 1)", cmap="OrRd")
+                value_label="FTP SUVR (timepoint 1)", cmap=TP1_CMAP)
         else:
-            print(f"  No {cohort} subjects with timepoint-one SUVR; skipping SUVR plots.")
+            print(f"  No {cohort} subjects with session 1 SUVR; skipping SUVR plots.")
         print()
 
     print_summary(
@@ -502,7 +538,7 @@ def main():
         mean_label="Mean change", unit="/yr", signed=True)
     print_summary(
         tp1_summary,
-        title="Summary — timepoint-one DK SUVR, native vs MNI space (matched subjects, session 1)",
+        title="Summary — session 1 DK SUVR, native vs MNI space (matched subjects, session 1)",
         mean_label="Mean SUVR", unit="", signed=False)
 
 
