@@ -1,42 +1,23 @@
 #!/usr/bin/env python3
-"""
-hurst_suvr_spin_correlation.py
-
-Region-wise correlation between group-mean Hurst exponent (H) and group-mean PET
-SUVR, with spatial-permutation ("spin") significance testing.
+"""Region-wise correlation between group-mean Hurst exponent and group-mean SUVR 
+per region, with spatial-permutation (spin) significance testing.
 
 Subjects from both cohorts (adni, bacs) are pooled. For each atlas x SUVR-measure
-the pipeline:
-    1. Takes session-1 rows, then keeps only subjects that have Hurst values for the
-       atlas (so H and SUVR are averaged over the same real subjects).
-    2. Averages across those subjects to get one value per region for H and for the
-       SUVR measure (group-mean brain maps).
+(e.g., suvr, suvr_change), the pipeline:
+    1. Takes session 1 rows, then keeps only subjects that have Hurst values for the
+       atlas (so H and SUVR are averaged over the same subjects).
+    2. Averages across those subjects to get one value per region for H and for
+       SUVR (group-mean brain maps).
     3. Computes a two-tailed Spearman rho between the H map and the SUVR map.
     4. Builds a null distribution by spatially rotating the H map N_PERM times with
-       neuromaps.nulls.alexander_bloch (Alexander-Bloch 2018) and recomputing
+       neuromaps.nulls.alexander_bloch (Alexander-Bloch 2018) recomputing
        Spearman each time.
-    5. Reports the spin p-value:
-           p_spin = (1 + #{|rho_null| >= |rho_obs|}) / (1 + n_perm)
+    5. Reports the spin p-value. The spin preserves the spatial autocorrelation of 
+       the H map under the null, so p_spin.
 
-The spin preserves the spatial autocorrelation of the H map under the null, so
-p_spin is not inflated the way a naive parametric Spearman p-value would be.
-
-Analyses run: pooled x {schaefer400, desikan_killiany} x {suvr, suvr_change}.
-
-Inputs:
-    data/compiled_dataset.csv          one row per subject x session
-    atlases/{lh,rh}.Schaefer2018_400Parcels_7Networks_order.annot
-    atlases/{lh,rh}.aparc.annot        Desikan-Killiany (see DK note below)
-
-Outputs (<grp> = subgroup label, e.g. "all", "dx-CN", "amy-pos", "sex-F"):
-    data/spin_correlations/spin_correlation_results_<grp>.csv   one row per analysis
-    figures/spin_correlation_pooled_<grp>.png                   all panels, one figure
-
-DK note:
-    The spin test operates on the cortical surface, so the Desikan-Killiany
-    analysis uses the 68 cortical regions only. It requires fsaverage
-    lh.aparc.annot / rh.aparc.annot. If those files are absent the DK atlas is
-    skipped (with a message) and Schaefer still runs.
+Note:
+    The spin test operates on the cortical surface, so requires fsaverage
+    .annot files. 
 """
 
 import os
@@ -54,8 +35,6 @@ from scipy.stats import spearmanr
 
 from neuromaps import images, nulls
 
-# ── Config ──────────────────────────────────────────────────────────────────
-
 ROOT = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
 
 DATASET   = ROOT / "data" / "compiled_dataset.csv"
@@ -63,11 +42,11 @@ ATLAS_DIR = ROOT / "atlases"
 OUT_DIR   = ROOT / "data" / "spin_correlations"
 FIG_DIR   = ROOT / "figures"
 
-SESSION  = 1          # baseline PET / fMRI timepoint ("tp1")
+SESSION  = 1          
 
 # Subgroup filters applied to the subjects entering both the Hurst and SUVR
-# averages. Set a value (str or list) to restrict to that subgroup, or None to keep
-# everyone on that variable. Multiple active filters are combined (AND).
+# averages. Set a value to restrict to that subgroup, or None to keep
+# everyone. Multiple active filters are combined with AND.
 FILTERS = {
     "diagnosis":      None,   # "CN", "MCI", "AD"
     "amyloid_status": None,   # 1 = amyloid positive, 0 = amyloid negative
@@ -78,13 +57,10 @@ N_PERM   = 10000      # spatial permutations
 SEED     = 1234       # reproducible spins
 DENSITY  = "164k"     # fsaverage density matching the .annot files
 
-# SUVR measures to correlate H against (column prefix per atlas set below).
+# SUVR measures to correlate H against 
 MEASURES = ["suvr", "suvr_change"]
 
 # Per-atlas configuration.
-#   hurst_cols / suvr_cols / change_cols are the dataset columns for each atlas.
-#   DK Hurst has 82 columns (14 subcortical first, then 68 cortical); we keep the
-#   cortical 15..82 to align with the 68-region cortical-only SUVR columns.
 ATLASES = {
     "schaefer400": {
         "label":       "Schaefer 400",
@@ -109,8 +85,6 @@ ATLASES = {
 }
 
 
-# ── Parcellation ──────────────────────────────────────────────────────────────
-
 def build_parcellation(atlas_key, cfg):
     """Loads the atlas surface parcellation for spinning.
 
@@ -130,8 +104,6 @@ def build_parcellation(atlas_key, cfg):
     return images.annot_to_gifti((str(lh), str(rh)))
 
 
-# ── Group-mean maps ─────────────────────────────────────────────────────────
-
 def group_mean_map(df, cols):
     """Averages the given columns across subjects, ignoring NaNs.
 
@@ -140,14 +112,39 @@ def group_mean_map(df, cols):
         cols: Column names defining the region values to average.
 
     Returns:
-        1D numpy array of length len(cols); all-NaN if no data are present.
+        Tuple of (values, n_subjects):
+          values:     1D array of length len(cols); all-NaN if no data present.
+          n_subjects: subjects contributing ≥1 finite value to the map. This can
+                      be < len(df) when a measure is missing for some subjects
+                      (e.g. suvr_change needs ≥2 PET sessions).
     """
     sub = df[cols].to_numpy(dtype=float)
+    n_subjects = int(np.isfinite(sub).any(axis=1).sum())
     with np.errstate(all="ignore"):
-        return np.nanmean(sub, axis=0)
+        return np.nanmean(sub, axis=0), n_subjects
 
 
-# ── Spin test ─────────────────────────────────────────────────────────────────
+def make_spin_null(h_map, parc):
+    """Builds the spatial-permutation (spin) null distribution for the H map.
+
+    Rotates the H map across the fsaverage cortical surface N_PERM times using
+    the Alexander-Bloch (2018) method, which preserves the map's spatial
+    autocorrelation. These rotated maps are the null that spin_correlation()
+    tests the observed H-vs-SUVR correlation against.
+
+    Args:
+        h_map: 1D array of group-mean Hurst values, one per region.
+        parc:  (left, right) GIFTI parcellation from build_parcellation().
+
+    Returns:
+        (n_regions, N_PERM) array of spun H maps.
+    """
+    print(f"  spinning H map {N_PERM}x (Alexander-Bloch)…")
+    return nulls.alexander_bloch(
+        h_map, atlas="fsaverage", density=DENSITY,
+        parcellation=parc, n_perm=N_PERM, seed=SEED,
+    )
+
 
 def spin_correlation(h_map, other_map, null_h):
     """Runs a two-tailed Spearman correlation with a spin-based p-value.
@@ -173,12 +170,10 @@ def spin_correlation(h_map, other_map, null_h):
         m = base & np.isfinite(spun)
         null[i], _ = spearmanr(spun[m], other_map[m])
 
-    # +1 in numerator and denominator: the observed map is itself a valid sample.
+    # +1 in numerator and denominator
     p_spin = (1 + np.sum(np.abs(null) >= np.abs(rho_obs))) / (1 + n_perm)
     return rho_obs, p_spin, p_param, int(base.sum())
 
-
-# ── Plot ──────────────────────────────────────────────────────────────────────
 
 def _format_p(p_spin):
     """Formats a spin p-value as mathtext, using scientific notation when small.
@@ -201,15 +196,10 @@ def _format_p(p_spin):
 def _joint_panel(h_map, other_map, atlas_label, measure, rho, p_spin, n_subjects):
     """Renders one regression jointplot to an image array.
 
-    The jointplot is a scatter with a linear regression line and confidence band,
-    marginal histograms with KDE, and a corner box reporting Spearman rho and
-    p_spin. It is drawn off-screen and returned as pixels so several panels can be
-    assembled into one figure.
-
     Args:
         h_map:       1D array of group-mean Hurst values.
         other_map:   1D array of the comparison map.
-        atlas_label: Human-readable atlas name for the panel title.
+        atlas_label: Readable atlas name for the panel title.
         measure:     Comparison measure name ("suvr" or "suvr_change").
         rho:         Observed Spearman correlation.
         p_spin:      Spin-based p-value.
@@ -266,9 +256,7 @@ def save_panel_figure(panels, out_path, suptitle):
     print(f"\nSaved figure -> {out_path}")
 
 
-# ── Subgroup filters ──────────────────────────────────────────────────────────
-
-# Short, filename-safe tokens for filter values that aren't already readable.
+# Subgroup filters 
 _VALUE_TOKENS = {("amyloid_status", 1): "pos", ("amyloid_status", 0): "neg"}
 
 
@@ -309,8 +297,6 @@ def filter_label(filters):
     return "_".join(parts) if parts else "all"
 
 
-# ── Main ──────────────────────────────────────────────────────────────────────
-
 def main():
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     FIG_DIR.mkdir(parents=True, exist_ok=True)
@@ -330,7 +316,7 @@ def main():
             continue
 
         # Keep only subjects that actually have Hurst values for this atlas, so the H
-        # and SUVR maps are averaged over the same real subjects (not all session-1 rows).
+        # and SUVR maps are averaged over the same real subjects (not all session 1 rows).
         dfh = df[df[cfg["hurst_cols"]].notna().any(axis=1)]
         n_subjects = len(dfh)
         if n_subjects == 0:
@@ -338,30 +324,28 @@ def main():
             continue
         print(f"  {n_subjects} subjects with Hurst data")
 
-        h_map = group_mean_map(dfh, cfg["hurst_cols"])
+        h_map, _ = group_mean_map(dfh, cfg["hurst_cols"])
 
-        print(f"  spinning H map {N_PERM}x (Alexander-Bloch)…")
-        null_h = nulls.alexander_bloch(h_map, atlas="fsaverage", density=DENSITY,
-                                       parcellation=parc, n_perm=N_PERM, seed=SEED)
+        null_h = make_spin_null(h_map, parc)
 
         for measure in MEASURES:
             cols  = cfg["suvr_cols"] if measure == "suvr" else cfg["change_cols"]
-            other = group_mean_map(dfh, cols)
+            other, n_measure = group_mean_map(dfh, cols)
             if not np.isfinite(other).any():
                 print(f"  [{measure}] no data — skipping")
                 continue
 
             rho, p_spin, p_param, n = spin_correlation(h_map, other, null_h)
             print(f"  [{measure}] ρ={rho:+.3f}  p_spin={p_spin:.4f}  "
-                  f"p_param={p_param:.4f}  n={n}")
+                  f"p_param={p_param:.4f}  n_regions={n}  n_subjects={n_measure}")
 
-            panels.append(_joint_panel(h_map, other, cfg["label"], measure, rho, p_spin, n_subjects))
+            panels.append(_joint_panel(h_map, other, cfg["label"], measure, rho, p_spin, n_measure))
 
             results.append({
                 "atlas":        atlas_key,
                 "group":        "pooled",
                 "measure":      measure,
-                "n_subjects":   n_subjects,
+                "n_subjects":   n_measure,
                 "n_regions":    n,
                 "spearman_rho": round(rho, 4),
                 "p_spin":       round(p_spin, 4),
@@ -376,7 +360,7 @@ def main():
         save_panel_figure(panels, FIG_DIR / f"spin_correlation_pooled_{label}.png",
                           suptitle=f"Pooled — {label} (per-atlas n in panel titles)")
     else:
-        print("\nNo results produced (Hurst data not populated yet, or atlases skipped).")
+        print("\nNo results produced.")
 
 
 if __name__ == "__main__":
