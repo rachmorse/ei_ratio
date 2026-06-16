@@ -8,3 +8,4 @@ data/
 atlases/
 nohup*
 conn_setup/
+tmp/
