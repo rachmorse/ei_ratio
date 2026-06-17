@@ -54,7 +54,7 @@ from plot_hurst_brain import DK_LABEL_NAMES, _trim_whitespace, _crop_colorbar
 # Configure
 COHORTS        = ["bacs", "adni"]
 PLOT           = True        # plot brain surfaces, disable with --no-plot for a fast run
-THRESHOLD_DAYS = 90          # must match extract_suvr.py MATCH_THRESHOLD so sessions align
+THRESHOLD_DAYS = 180         # must match extract_suvr.py MATCH_THRESHOLD so sessions align
 ATLAS_NAME     = "desikan_killiany"
 CORTICAL_ATLAS = "aparc"     # yabplot surface atlas name
 CHANGE_CMAP    = "coolwarm"    # colormap for annual SUVR change surfaces

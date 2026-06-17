@@ -9,7 +9,7 @@ from pathlib import Path
 COHORTS         = ["bacs"]   # Options: "bacs" (rs_fMRI data for the CONN re-run)
 SESSIONS        = ["1"]      # rest_1 only
 FWHM            = 8          # smoothing kernel FWHM in mm 
-MATCH_THRESHOLD = 90         # days: matched PET to fMRI window (matches pet_suvr pipeline)
+MATCH_THRESHOLD = 180        # days: matched PET to fMRI window (matches pet_suvr pipeline)
 TEST_SUBJECT    = None       # Set to a subject ID to smooth one test subject only or None
 MULTI           = True
 N_WORKERS       = 6

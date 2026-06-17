@@ -20,7 +20,7 @@ COHORTS         = ["adni", "bacs"]
 ATLAS           = "schaefer400"
 MULTI           = True
 N_JOBS          = 10
-MATCH_THRESHOLD = 90                    # days: max allowed gap between fMRI and PET
+MATCH_THRESHOLD = 180                   # days: max allowed gap between fMRI and PET
 TEST_SUBJECT    = None             # Set to a subject ID to run on one test subject only; None to run all
 
 # For QC - the minimum fraction of Schaefer voxels that must fall inside the

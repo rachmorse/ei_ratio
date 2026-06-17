@@ -16,7 +16,7 @@ COHORTS         = ["adni", "bacs"]         # Options: "adni", "bacs"
 ATLAS           = "schaefer400"       # Options: "schaefer400", "desikan_killiany"
 MULTI           = True                     # True enables parallel processing
 N_JOBS          = 8                        # Number of parallel worker processes when MULTI is True
-MATCH_THRESHOLD = 90                       # days: max allowed gap between fMRI and matched (session 1) PET scan
+MATCH_THRESHOLD = 180                      # days: max allowed gap between fMRI and matched (session 1) PET scan
 TEST_SUBJECT    = None                     # Set to a subject ID to run on one test sub only or None
 
 ROOT = "/home/jagust/rmorse/Desktop/"

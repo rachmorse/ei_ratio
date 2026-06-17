@@ -12,7 +12,7 @@ from find_paired_subjects import get_subjects_with_pet_sessions
 # Configure
 COHORTS         = ["adni", "bacs"]
 ATLAS           = "desikan_killiany"         # schaefer400 or desikan_killiany
-MATCH_THRESHOLD = 90                    # days: must match extract_suvr.py
+MATCH_THRESHOLD = 180                   # days: must match extract_suvr.py
 N_DETAIL_CHECKS = 2                     # subjects per cohort to print detailed verification for
 
 ROOT = "/home/jagust/rmorse/Desktop/"
