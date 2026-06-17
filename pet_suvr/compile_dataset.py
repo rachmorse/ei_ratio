@@ -9,7 +9,7 @@ from find_paired_subjects import get_subjects_with_pet_sessions, parse_fmri_date
 
 # Configure
 COHORTS         = ["adni", "bacs"]
-MATCH_THRESHOLD = 90    # days — must match extract_suvr.py / compute_suvr_change.py
+MATCH_THRESHOLD = 180   # days — must match extract_suvr.py / compute_suvr_change.py
 
 ROOT     = "/home/jagust/rmorse/Desktop/"
 DATA_DIR = Path(ROOT + "hurst_exponent/data/")
@@ -61,8 +61,11 @@ def load_multistudy(path: Path) -> pd.DataFrame:
     cols = (
         ["SUBJECT", "Study", "TAU_LBLID_1", "TAU_PTID_1",
          "Sex", "date_of_birth", "Edu_yrs", "APOE_Genotype_E4nonE4"] +
-        [f"AMYLOID_EXAMDATE_{i}"       for i in range(1, N_AMYLOID_SCANS + 1)] +
-        [f"AMYLOID_AMYLOID_STATUS_{i}" for i in range(1, N_AMYLOID_SCANS + 1)]
+        [f"AMYLOID_EXAMDATE_{i}"                  for i in range(1, N_AMYLOID_SCANS + 1)] +
+        [f"AMYLOID_AMYLOID_STATUS_{i}"            for i in range(1, N_AMYLOID_SCANS + 1)] +
+        [f"AMYLOID_CENTILOIDS_{i}"                for i in range(1, N_AMYLOID_SCANS + 1)] +
+        [f"AMYLOID_AMYLOID_STATUS_COMPOSITE_REF_{i}" for i in range(1, N_AMYLOID_SCANS + 1)] +
+        [f"AMYLOID_CENTILOIDS_COMPOSITE_REF_{i}"  for i in range(1, N_AMYLOID_SCANS + 1)]
     )
     df = pd.read_csv(path, low_memory=False, usecols=cols)
     for i in range(1, N_AMYLOID_SCANS + 1):
@@ -112,30 +115,44 @@ def load_adni_fmri_meta(path: Path) -> pd.DataFrame:
 
 
 def amyloid_at_fmri(demo_row: pd.Series, fmri_date) -> tuple:
-    """Finds amyloid status from the scan closest to the fMRI date.
+    """Finds amyloid status and centiloids from the scan closest to the fMRI date.
+
+    Reports both the default (whole-cerebellum reference) and composite-reference
+    status/centiloid values for the single selected scan, so all returned values
+    come from the same PET session.
 
     Args:
         demo_row (pd.Series): Row from the MULTISTUDY CSV for this subject.
         fmri_date: fMRI scan date (datetime or date).
 
     Returns:
-        tuple: (amyloid_status, days_from_fmri) — both NaN if no amyloid scans available.
+        tuple: (amyloid_status, centiloids, status_composite_ref,
+            centiloids_composite_ref, days_from_fmri) — all NaN if no amyloid
+            scans available.
     """
     fmri_ts = pd.Timestamp(fmri_date)
-    best_status, best_days = np.nan, np.inf
+    best_status, best_centiloids = np.nan, np.nan
+    best_status_cref, best_centiloids_cref = np.nan, np.nan
+    best_days = np.inf
     for i in range(1, N_AMYLOID_SCANS + 1):
         exam_date = demo_row.get(f"AMYLOID_EXAMDATE_{i}")
         # Coerce status to numeric (0/1) so downstream comparisons are reliable
-        status    = pd.to_numeric(demo_row.get(f"AMYLOID_AMYLOID_STATUS_{i}"), errors="coerce")
+        status     = pd.to_numeric(demo_row.get(f"AMYLOID_AMYLOID_STATUS_{i}"), errors="coerce")
+        centiloids = pd.to_numeric(demo_row.get(f"AMYLOID_CENTILOIDS_{i}"), errors="coerce")
+        status_cref     = pd.to_numeric(demo_row.get(f"AMYLOID_AMYLOID_STATUS_COMPOSITE_REF_{i}"), errors="coerce")
+        centiloids_cref = pd.to_numeric(demo_row.get(f"AMYLOID_CENTILOIDS_COMPOSITE_REF_{i}"), errors="coerce")
         if pd.isna(exam_date) or pd.isna(status):
             continue
         days = abs((exam_date - fmri_ts).days)
         if days < best_days:
-            best_days   = days
-            best_status = status
+            best_days            = days
+            best_status          = status
+            best_centiloids      = centiloids
+            best_status_cref     = status_cref
+            best_centiloids_cref = centiloids_cref
     if best_days == np.inf or best_days > AMYLOID_MAX_DAYS:
-        return np.nan, np.nan
-    return best_status, best_days
+        return np.nan, np.nan, np.nan, np.nan, np.nan
+    return best_status, best_centiloids, best_status_cref, best_centiloids_cref, best_days
 
 
 def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
@@ -220,9 +237,10 @@ def compile_dataset() -> pd.DataFrame:
                 sex       = demo_row.get("Sex", np.nan)
                 diagnosis = "CN"
 
-            amyloid_status, amyloid_days = (
+            (amyloid_status, amyloid_centiloids,
+             amyloid_status_cref, amyloid_centiloids_cref, amyloid_days) = (
                 amyloid_at_fmri(demo_row, fmri_date)
-                if fmri_date else (np.nan, np.nan)
+                if fmri_date else (np.nan, np.nan, np.nan, np.nan, np.nan)
             )
 
             # SUVR change is per-subject (one file, repeated across sessions)
@@ -290,6 +308,9 @@ def compile_dataset() -> pd.DataFrame:
                     "apoe_e4":               apoe,
                     "diagnosis":             diagnosis,
                     "amyloid_status":        amyloid_status,
+                    "amyloid_centiloids":    amyloid_centiloids,
+                    "amyloid_status_composite_ref":     amyloid_status_cref,
+                    "amyloid_centiloids_composite_ref": amyloid_centiloids_cref,
                     "amyloid_days_from_fmri": amyloid_days,
                 }
 
