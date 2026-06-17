@@ -211,6 +211,30 @@ def get_pet_dates(subject: str, cohort: str) -> List[Tuple[datetime, str]]:
     return dates
 
 
+def _passes_age_filter(subject: str, cohort: str) -> bool:
+    """Returns True if the subject is at least MIN_AGE_AT_FMRI at their fMRI scan.
+
+    Used as the step-1 inclusion gate so young controls are excluded from every
+    downstream count (summary table and compiled dataset). Subjects whose fMRI
+    date or date_of_birth cannot be resolved pass through here and are dropped
+    later by the usual missing-data handling.
+
+    Args:
+        subject: Subject ID.
+        cohort: Cohort name (e.g., 'bacs', 'adni').
+
+    Returns:
+        True to keep the subject, False to exclude as a young control.
+    """
+    fmri_date = parse_fmri_date(subject, cohort)
+    if fmri_date is None:
+        return True
+    dob = _load_dob_lookup().get(subject)
+    if dob is None:
+        return True
+    return (pd.Timestamp(fmri_date) - dob).days / 365.25 >= MIN_AGE_AT_FMRI
+
+
 def get_subjects_with_fmri(cohort: str) -> List[str]:
     """Discovers all subjects that have fMRI data in the fMRI root.
 
@@ -219,6 +243,10 @@ def get_subjects_with_fmri(cohort: str) -> List[str]:
     dashes (000-S-0001) to match the PET directory format.
 
     BACS: globs for arda_MRI_dir_path.csv files.
+
+    Subjects under MIN_AGE_AT_FMRI at their fMRI scan (e.g. young controls) are
+    excluded here, at discovery, so the exclusion propagates to every downstream
+    count.
 
     Args:
         cohort: Cohort name (e.g., 'bacs', 'adni').
@@ -244,12 +272,13 @@ def get_subjects_with_fmri(cohort: str) -> List[str]:
             if m and m.group(1) in lookup:
                 folder = p.relative_to(fmri_root).parts[0]
                 subjects.add(folder)
-        return sorted(subjects)
+    else:
+        subjects = {
+            p.relative_to(fmri_root).parts[0]
+            for p in fmri_root.glob(glob_pattern)
+        }
 
-    return sorted(
-        p.relative_to(fmri_root).parts[0]
-        for p in fmri_root.glob(glob_pattern)
-    )
+    return sorted(s for s in subjects if _passes_age_filter(s, cohort))
 
 
 def find_longitudinal_subjects(
@@ -309,11 +338,6 @@ def get_subjects_with_pet_sessions(
     for subject in subjects:
         fmri_date = parse_fmri_date(subject, cohort)
         if fmri_date is None:
-            continue
-
-        # Exclude subjects under MIN_AGE_AT_FMRI (e.g. young controls)
-        dob = _load_dob_lookup().get(subject)
-        if dob is not None and (pd.Timestamp(fmri_date) - dob).days / 365.25 < MIN_AGE_AT_FMRI:
             continue
 
         all_pet = get_pet_dates(subject, cohort)
