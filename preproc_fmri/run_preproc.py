@@ -1,5 +1,7 @@
+import shutil
 import subprocess
 import sys
+import tarfile
 from pathlib import Path
 
 import pandas as pd
@@ -47,27 +49,65 @@ def matlab_call(call: str) -> None:
 def stage_raw(row: pd.Series, rest_dir: Path) -> None:
     """Extract raw EPI frames into rest_dir as ``<raw_prefix>*.nii``.
 
-    BACS: ``source_path`` is the arda MRI session (SAG ``.tgz`` -> 'f*' frames).
-    ADNI: ``source_path`` is Jacob's ``ADNI<SID>_all.tgz`` -> 'ADNI*' frames.
-    Not yet implemented: needs the tarball layout confirmed on a real subject.
+    Branches on the ``source`` column from build_subject_list:
+      jacob      untar ADNI<SID>_all.tgz       -> ADNI*.nii
+      adni3fmri  copy func/tmp/ADNI_*_I*.nii   -> ADNI*.nii
+      arda       untar the SAG resting tgz     -> f*.nii (BACS)
 
     Args:
         row (pd.Series): Subject row from SUBS_CSV.
         rest_dir (Path): Destination rest folder.
     """
-    raise NotImplementedError("stage_raw: implement against a real subject's tarball")
+    source = row["source"]
+    src = Path(row["source_path"])
+
+    if source == "jacob":
+        with tarfile.open(src) as tar:
+            for m in tar.getmembers():
+                if m.isfile() and m.name.endswith(".nii"):
+                    m.name = Path(m.name).name  # flatten any internal dirs
+                    tar.extract(m, rest_dir)
+
+    elif source == "adni3fmri":
+        for f in sorted(src.glob("ADNI_*_I*.nii")):
+            shutil.copy(f, rest_dir / f.name)
+
+    elif source == "arda":
+        tgz = next((f for f in src.iterdir()
+                    if BACS_REST_RE.search(f.name) and "sbref" not in f.name.lower()),
+                   None)
+        if tgz is None:
+            raise FileNotFoundError(f"no SAG resting tgz in {src}")
+        with tarfile.open(tgz) as tar:
+            members = [m for m in tar.getmembers() if m.isfile()]
+            if any(m.name.lower().endswith((".dcm", ".ima")) for m in members):
+                raise NotImplementedError(
+                    f"{tgz.name} holds DICOMs; add dcm2niix conversion -> f*.nii")
+            for m in members:
+                if m.name.endswith(".nii"):
+                    m.name = Path(m.name).name  # flatten; assumes frames named f*
+                    tar.extract(m, rest_dir)
+
+    else:
+        raise ValueError(f"unknown source: {source}")
 
 
 def stage_struct(row: pd.Series, struct_dir: Path) -> None:
-    """Convert the FS 7.1 recon into ``<subject>_rnu.nii`` + ``raparc+aseg.nii``.
+    """Copy the precomputed FS 7.1 native T1 + parcellation into struct_dir.
 
-    Not yet implemented: needs the lab's FreeSurfer->native conversion recipe.
+    Both files already exist in the recon dir (no conversion needed):
+      rnu.nii          -> <subject>_rnu.nii          (native T1; coreg/segment input)
+      raparc+aseg.nii  -> <subject>_raparc+aseg.nii  (aligned to rnu; resliced to
+                          functional space later by reslice_aparcaseg)
 
     Args:
         row (pd.Series): Subject row from SUBS_CSV (has recon_path).
         struct_dir (Path): Destination struct folder.
     """
-    raise NotImplementedError("stage_struct: implement with the FS conversion recipe")
+    subject = row["id"]
+    recon = Path(row["recon_path"])
+    shutil.copy(recon / "rnu.nii",         struct_dir / f"{subject}_rnu.nii")
+    shutil.copy(recon / "raparc+aseg.nii", struct_dir / f"{subject}_raparc+aseg.nii")
 
 
 def process_subject(row: pd.Series) -> None:
