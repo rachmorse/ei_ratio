@@ -16,9 +16,9 @@ matlabbatch{1}.spm.spatial.preproc.channel.biasreg  = 0.001;
 matlabbatch{1}.spm.spatial.preproc.channel.biasfwhm = 60;
 matlabbatch{1}.spm.spatial.preproc.channel.write    = [0 0];
 
-% GM/WM kept native (+ DARTEL import); CSF native only; classes 4-6 none
+% GM/WM/CSF kept native only (no DARTEL import; native pipeline); classes 4-6 none
 ngaus  = [1 1 2 3 4 2];
-native = {[1 1], [1 1], [1 0], [0 0], [0 0], [0 0]};
+native = {[1 0], [1 0], [1 0], [0 0], [0 0], [0 0]};
 for k = 1:6
     matlabbatch{1}.spm.spatial.preproc.tissue(k).tpm    = {[tpm_path, ',', num2str(k)]};
     matlabbatch{1}.spm.spatial.preproc.tissue(k).ngaus  = ngaus(k);
