@@ -5,12 +5,28 @@ Computes and visualises the Hurst exponent (H) per brain region using resting-st
 ## Table of Contents
 
 - [Folders](#folders)
+  - [preproc_fmri](#preproc_fmri)
   - [fmri_hurst](#fmri_hurst)
   - [pet_suvr](#pet_suvr)
 - [Top-level scripts](#top-level-scripts)
 - [Dependencies](#dependencies)
 
 ## Folders
+
+### preproc_fmri
+Native-space rsfMRI preprocessing with SPM12 for the BACS and ADNI cohorts.
+- **Scripts:**
+    - `find_subjects_to_preprocess.py`: Scans the BACS and ADNI sources, applies inclusion filters (age, FTP PET within 180 days, recon-all 7.1), keeps each subject's earliest qualifying session, and writes `subjects_to_preprocess.csv`.
+    - `run_preproc.py`: Runs the per-subject SPM pipeline (the `pipeline_scripts/` steps below) for the subjects in `subjects_to_preprocess.csv`.
+    - `smooth_fmri.py`: Applies an 8mm FWHM smoothing with SPM.
+- **Pipeline scripts** (`pipeline_scripts/`, the MATLAB/SPM steps called by `run_preproc.py`):
+    - `stc_multiband.m`: Slice-time correction (BACS only; ADNI skips it given its low TR).
+    - `realign.m`: Motion-corrects the EPI frames to each other.
+    - `coregister_to_t1.m`: Aligns the EPI to the subject's native T1.
+    - `make_4d.m`: Merges the corrected frames into one 4D NIfTI.
+    - `segment_t1.m`: Tissue-segments the T1 with SPM priors.
+    - `reslice_aparcaseg.m`: Resamples the aparc+aseg parcellation into BOLD space.
+- **`submit_preproc.sbatch`**: SLURM submission script that runs one cohort's preprocessing as a single job.
 
 ### fmri_hurst
 - **Scripts:**
