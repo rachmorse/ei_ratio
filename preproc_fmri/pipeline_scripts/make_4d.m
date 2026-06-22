@@ -1,12 +1,13 @@
-function make_4d(rest_dir, subject, coreg_prefix, n_epis)
+function make_4d(rest_dir, subject, coreg_prefix, n_epis, raw_prefix)
 % Merge native coregistered EPIs into a 4D file, rename the motion params,
 % and clean up intermediate files.
 %
 % Args:
 %   rest_dir      char, subject rest folder
 %   subject       char, subject ID
-%   coreg_prefix  char, coregistered EPI prefix ('craf' / 'crADNI')
+%   coreg_prefix  char, coregistered EPI prefix ('craf' / 'crf')
 %   n_epis        double, expected EPI count (sanity check)
+%   raw_prefix    char, raw EPI prefix ('f'); STC files are ['a' raw_prefix]
 
 cd(rest_dir);
 out = ['4D_', coreg_prefix, subject];
@@ -28,15 +29,15 @@ if ~isempty(rp)
              fullfile(rest_dir, ['rp_4D_', coreg_prefix, subject, '.txt']));
 end
 
-% Delete STC files
-system(['rm af', subject, '*.nii']);
+% Delete STC files (BACS only; -f so it is a no-op when STC was skipped)
+system(['rm -f a', raw_prefix, subject, '*.nii']);
 
-% Tar original f files, then delete them
-[~, ~, Nifties] = dirr(rest_dir, '\<f.*nii\>', 'name');
+% Tar original raw files, then delete them
+[~, ~, Nifties] = dirr(rest_dir, ['\<', raw_prefix, '.*nii\>'], 'name');
 if length(Nifties) ~= n_epis
     error([subject, ' has wrong number of EPIs: ', num2str(length(Nifties))]);
 end
-tar([rest_dir, 'f', subject, '_all.tgz'], Nifties);
+tar(fullfile(rest_dir, [raw_prefix, subject, '_all.tgz']), Nifties);
 for N = 1:length(Nifties)
     delete(Nifties{N});
 end
@@ -46,7 +47,7 @@ end
 if length(Coreg) ~= n_epis
     error([subject, ' has wrong number of EPIs: ', num2str(length(Coreg))]);
 end
-tar([rest_dir, coreg_prefix, subject, '_all.tgz'], Coreg);
+tar(fullfile(rest_dir, [coreg_prefix, subject, '_all.tgz']), Coreg);
 for N = 1:length(Coreg)
     delete(Coreg{N});
 end
