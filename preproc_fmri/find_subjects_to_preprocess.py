@@ -1,17 +1,14 @@
-"""Builds a list of subjects (BACS + ADNI) to (re)run fMRI preprocessing on.
+"""Builds a list of subjects (BACS + ADNI) to run fMRI preprocessing on.
 
-Each subject contributes their earliest qualifying fMRI session (the session
-that will actually be processed). A later session is used only when the earliest
-does not pass the filters, which recovers subjects whose baseline fMRI has no PET
-within the window but a follow-up does.
+Each subject contributes their earliest qualifying fMRI session. A later 
+session is used only when the earliest does not pass the filters (e.g. has no
+qualifying PET scan).
 
 BACS  raw source: /home/jagust-readonly/arda/lblid/<subj>/MRI*_3T_<date>/
       qualifying scan = the 2.6 mm iso SAG baseline resting run
       (<subj>mb_bold_mb4_2p6mmiso_SAG[_pre][_rest1]_*.tgz; excludes SBRef and the
       post-drug / second runs _post and rest2), matching the lab's BACS_rsdata.py.
-      Matches the hard-coded STC_multiband.m params (TR 1.067 s, 60 slices, 300
-      vols). Raw comes from arda (squid SCANS has unpacked-.nii gaps); the FS 7.1
-      recon used for filtering comes from squid (arda only has older FS runs).
+      Raw data come from arda. The FS 7.1 recon used for filtering comes from squid.
 
 ADNI  raw source (hybrid): primary = Jacob's tarballs
       (.../ADNI/<SID>/rest_1/ADNI<SID>_all.tgz). Fallback = the ADNI3_fMRI
@@ -37,7 +34,7 @@ from pathlib import Path
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "pet_suvr"))
-from find_paired_subjects import (  # noqa: E402
+from find_paired_subjects import (  
     MIN_AGE_AT_FMRI,
     PET_ROOT_DIRECTORIES,
     _load_dob_lookup,
@@ -49,26 +46,23 @@ from find_paired_subjects import (  # noqa: E402
 BACS_ARDA = Path("/home/jagust-readonly/arda/lblid")
 ADNI_JACOB = Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI")
 ADNI_FMRI3 = Path("/home/jagust/ADNI3_fMRI/data")
-ADNI_USEABLE_CSV = (
-    Path(__file__).parent.parent / "data" / "ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv"
-)
-OUTPUT = Path(__file__).parent.parent / "data" / "subjects_to_preprocess.csv"
+OUTPUT = Path(__file__).parent / "subjects_to_preprocess.csv"
 
 PET_THRESHOLD_DAYS = 180
 
 REQUIRED_RECON_VERSION = "7.1"
 
-# BACS: subject dirs look like B00-001; skip the freesurfer_<N> recon dirs
+# BACS e.g. B00-001
 BACS_SUBJECT_RE = re.compile(r"^B\d{2}-\d{3}$")
-# BACS: 3T MRI session folders, e.g. MRI_3T_2015-04-20 or MRI2_3T_2016-08-01
+# BACS e.g. MRI_3T_2015-04-20 
 BACS_SESSION_RE = re.compile(r"^MRI\d*_3T_(\d{4}-\d{2}-\d{2})$")
 BACS_REST_RE = re.compile(
     r"mb_bold_mb4_2p6mmiso_SAG(_pre)?(_rest)?1?_\d+\.tgz$", re.IGNORECASE
 )
 
-# ADNI: subject dir name, e.g. 000_S_0001
+# ADNI e.g. 000_S_0001
 ADNI_SUBJECT_RE = re.compile(r"^\d{3}_S_\d+$")
-# ADNI3_fMRI session dir name, e.g. 000_S_0001_1900-01-01 -> (SID, date)
+# ADNI3_fMRI e.g. 000_S_0001_1900-01-01
 ADNI_FMRI3_SESSION_RE = re.compile(r"^(\d{3}_S_\d+)_(\d{4}-\d{2}-\d{2})$")
 
 
@@ -96,26 +90,14 @@ def find_bacs() -> list:
     return sessions
 
 
-def find_adni(useable_sids: set | None = None) -> list:
-    """Returns hybrid ADNI candidate sessions (one dict per session).
-
-    Primary: Jacob's raw tarball per subject (rest_1/ADNI<SID>_all.tgz), date from
-    the meanADNI Image Data ID via parse_fmri_date; tagged source 'jacob'.
-    Fallback: ADNI3_fMRI sessions whose func/tmp still holds raw volumes, tagged
-    source 'adni3fmri' -- added for every (subject, date) not already covered by
-    Jacob's exact scan, so subjects/sessions Jacob lacks can still be selected.
-
-    select_and_filter prefers the 'jacob' candidate when it passes the filters.
-    If useable_sids is given, subjects are restricted to that set.
-    """
+def find_adni() -> list:
+    """Returns hybrid ADNI candidate sessions (one dict per session)."""
     sessions = []
-    jacob_scan = {}  # sid -> Jacob's scan date (to dedupe against ADNI3_fMRI)
+    jacob_scan = {}  # sid -> Jacob's scan date (to prevent duplicates in ADNI3_fMRI)
 
     for subj_dir in sorted(ADNI_JACOB.iterdir()):
         sid = subj_dir.name
         if not (subj_dir.is_dir() and ADNI_SUBJECT_RE.match(sid)):
-            continue
-        if useable_sids is not None and sid not in useable_sids:
             continue
         tarball = subj_dir / "rest_1" / f"ADNI{sid}_all.tgz"
         if not tarball.exists():
@@ -135,10 +117,8 @@ def find_adni(useable_sids: set | None = None) -> list:
         if not (m and sess_dir.is_dir()):
             continue
         sid, ds = m.group(1), m.group(2)
-        if useable_sids is not None and sid not in useable_sids:
-            continue
         if jacob_scan.get(sid) == ds:
-            continue  # Jacob's authoritative tarball already covers this scan
+            continue  # Jacob's tarball already covers this scan
         tmp = sess_dir / "func" / "tmp"
         if not any(tmp.glob("ADNI_*_I*.nii")):
             continue  # raw was cleaned from this temp dir; unusable
@@ -152,9 +132,9 @@ def find_adni(useable_sids: set | None = None) -> list:
 def find_recon71(subject: str, cohort: str, fmri_date: str) -> str:
     """Returns the path to a completed recon-all 7.1 for the fMRI timepoint, else "".
 
-    Looks under the subject's squid directory for an MRI session dated to
-    fmri_date and checks each freesurfer* recon for the required version
-    (scripts/build-stamp.txt) and completion (scripts/recon-all.done).
+    Checks each freesurfer* recon for the required version (build-stamp.txt),
+    completion (recon-all.done), and the rnu.nii / raparc+aseg.nii that
+    fMRI preproc needs.
 
     Args:
         subject: Subject ID (ADNI underscores are converted to dashes for squid).
@@ -179,7 +159,9 @@ def find_recon71(subject: str, cohort: str, fmri_date: str) -> str:
             try:
                 if not (stamp.exists() and done.exists()):
                     continue
-                if REQUIRED_RECON_VERSION in stamp.read_text(errors="ignore"):
+                if REQUIRED_RECON_VERSION not in stamp.read_text(errors="ignore"):
+                    continue
+                if (fs / "rnu.nii").exists() and (fs / "raparc+aseg.nii").exists():
                     return str(fs)
             except OSError:
                 # Unreadable recon dir (e.g. permissions) — treat as not available
@@ -190,7 +172,7 @@ def find_recon71(subject: str, cohort: str, fmri_date: str) -> str:
 def select_and_filter(sessions: list) -> pd.DataFrame:
     """Filters sessions and keeps, per subject, the earliest qualifying one.
 
-    For every session the age / PET-window / recon-7.1 filters are applied; among
+    For every session the age / PET-window / recon-7.1 filters are applied. Among
     the sessions that pass for a subject, the earliest is kept. PET dates and DOB
     are looked up once per subject.
 
@@ -236,9 +218,6 @@ def select_and_filter(sessions: list) -> pd.DataFrame:
 
         if not candidates:
             continue
-        # Prefer the authoritative 'jacob' source when it qualifies, then earliest
-        # qualifying session (a later one / fallback source is used only if the
-        # preferred earlier ones failed the filters and were dropped above).
         best = min(candidates,
                    key=lambda c: (0 if c.get("source") == "jacob" else 1,
                                   c["fmri_date"]))
