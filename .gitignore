@@ -9,3 +9,8 @@ atlases/
 nohup*
 conn_setup/
 tmp/
+preproc_fmri/bacs/
+preproc_fmri/adni/
+preproc_fmri/utilities/
+preproc_fmri/logs/
+*.csv
