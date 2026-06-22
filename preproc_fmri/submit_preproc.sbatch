@@ -3,7 +3,7 @@
 #SBATCH --partition=neuro_q
 #SBATCH --nodes=1                   # all workers share one node
 #SBATCH --cpus-per-task=20          # cores = parallel subjects (20 fits every node; 24 limits to nc1/nc2)
-#SBATCH --mem-per-cpu=4G            # 4G per core, so total RAM scales with --cpus-per-task
+#SBATCH --mem-per-cpu=8G            # ~6G observed peak per subject
 #SBATCH --time=48:00:00
 #SBATCH --output=preproc_fmri/logs/%x_%j.log   # %x=job name (cohort), %j=job id; stderr folded in
 #SBATCH --error=preproc_fmri/logs/%x_%j.log
