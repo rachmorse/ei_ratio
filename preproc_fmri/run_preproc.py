@@ -395,7 +395,8 @@ def main() -> None:
     else:
         results = [process_subject(row) for row in rows]
 
-    write_dataset_description(df, WORK_DIR)
+    ok_ids = [r[0] for r in results if r[2] == "ok"]
+    write_dataset_description(df[df["id"].isin(ok_ids)], WORK_DIR)
 
     # Summarise outcomes so silent failures are visible, exit non-zero if any
     failures = [r for r in results if r[2] != "ok"]
