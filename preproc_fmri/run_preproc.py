@@ -258,17 +258,22 @@ def process_subject(row: pd.Series) -> tuple:
         matlab_call(f"reslice_aparcaseg('{struct_dir}','{subject}',"
                     f"'{mean_func}','{aparc_file}','{LUT_PATH}')")
 
-        _cleanup(rest_dir, struct_dir, subject, realign_in, coreg_prefix)
+        # Only count as success if the final outputs exist and cleanup ran.
+        if not _cleanup(rest_dir, struct_dir, subject, realign_in, coreg_prefix):
+            raise RuntimeError(
+                f"incomplete: missing 4D_{coreg_prefix}{subject}.nii.gz or "
+                f"reslicedtorest_{subject}_raparc+aseg.nii (cleanup skipped)"
+            )
     except Exception as e:
         print(f"=== {subject} FAILED: {e!s} ===")
         return (subject, cohort, "failed", str(e))
 
-    print(f"=== {subject} done (native 4D: 4D_{coreg_prefix}{subject}.nii) ===")
-    return (subject, cohort, "ok", f"4D_{coreg_prefix}{subject}.nii")
+    print(f"=== {subject} done (native 4D: 4D_{coreg_prefix}{subject}.nii.gz) ===")
+    return (subject, cohort, "ok", f"4D_{coreg_prefix}{subject}.nii.gz")
 
 
 def _cleanup(rest_dir: Path, struct_dir: Path, subject: str,
-             realign_in: str, coreg_prefix: str) -> None:
+             realign_in: str, coreg_prefix: str) -> bool:
     """Delete intermediates. Removes: T1-space aparc+aseg copy, the realign
     mean (meanFunc supersedes it), and the make_4d frame archives (raw f-frames).
 
@@ -278,11 +283,15 @@ def _cleanup(rest_dir: Path, struct_dir: Path, subject: str,
         subject (str): Subject ID.
         realign_in (str): Realign input prefix ('af' BACS, 'f' ADNI).
         coreg_prefix (str): Coregistered prefix ('craf'/'crf').
+
+    Returns:
+        bool: True if the final outputs exist and intermediates were deleted;
+            False if the run is incomplete (cleanup skipped so a rerun resumes).
     """
     resliced = struct_dir / f"reslicedtorest_{subject}_raparc+aseg.nii"
-    four_d   = rest_dir / f"4D_{coreg_prefix}{subject}.nii"
+    four_d   = rest_dir / f"4D_{coreg_prefix}{subject}.nii.gz"
     if not (resliced.exists() and four_d.exists()):
-        return  # incomplete run: keep everything so a rerun can resume
+        return False  # incomplete run: keep everything so a rerun can resume
 
     dead = [
         struct_dir / f"{subject}_raparc+aseg.nii",
@@ -292,6 +301,7 @@ def _cleanup(rest_dir: Path, struct_dir: Path, subject: str,
     ]
     for f in dead:
         f.unlink(missing_ok=True)
+    return True
 
 
 def _spm_version() -> str:
