@@ -1,4 +1,7 @@
+import gzip
+import shutil
 import subprocess
+import tempfile
 from collections import Counter
 from multiprocessing import Pool
 from pathlib import Path
@@ -19,8 +22,8 @@ SPM_PATH = Path("/home/jagust/ziontzja/matlab/spm12")
 # Native 4D preprocessed images from run_preproc.py (BACS craf / ADNI crf).
 # Smoothed output ('s{FWHM}' prefix) is written beside each source in its rest_1 folder.
 SOURCE_TEMPLATES = {
-    "bacs": ROOT + "hurst_exponent/data/fmri/preproc/bacs/{subject}/rest_1/4D_craf{subject}.nii",
-    "adni": ROOT + "hurst_exponent/data/fmri/preproc/adni/{subject}/rest_1/4D_crf{subject}.nii",
+    "bacs": ROOT + "hurst_exponent/data/fmri/preproc/bacs/{subject}/rest_1/4D_craf{subject}.nii.gz",
+    "adni": ROOT + "hurst_exponent/data/fmri/preproc/adni/{subject}/rest_1/4D_crf{subject}.nii.gz",
 }
 
 
@@ -37,7 +40,7 @@ def get_subjects(cohort: str) -> list:
     head, _, tail = SOURCE_TEMPLATES[cohort].partition("{subject}")
     prefix = tail.split("{subject}")[0]                 # e.g. '/rest_1/4D_craf'
     subjects = sorted(
-        f.parents[1].name for f in Path(head).glob("*" + prefix + "*.nii")
+        f.parents[1].name for f in Path(head).glob("*" + prefix + "*.nii.gz")
     )
     if TEST_SUBJECT is not None:
         subjects = [s for s in subjects if s == TEST_SUBJECT]
@@ -45,8 +48,12 @@ def get_subjects(cohort: str) -> list:
 
 
 def process_subject(args):
-    """Smooth one subject's 4D to FWHM mm with SPM, writing 's{FWHM}...' beside
-    the source in its rest_1 folder.
+    """Smooth one subject's 4D to FWHM mm with SPM, writing 's{FWHM}...nii.gz'
+    beside the source in its rest_1 folder.
+
+    The 4D is gzipped but SPM can't read .gz, so it is unzipped to node-local
+    $TMPDIR (a ~2GB .nii write to /home/jagust/ fails). SPM smooths there
+    and only the recompressed result is written back to /home/jagust/.
 
     Args:
         args (tuple): (subject, ses, cohort).
@@ -54,7 +61,7 @@ def process_subject(args):
     subject, ses, cohort = args
 
     src      = Path(SOURCE_TEMPLATES[cohort].format(subject=subject, ses=ses))
-    out_file = src.parent / f"s{FWHM}{src.name}"   # SPM prepends 's{FWHM}', written beside src
+    out_file = src.parent / f"s{FWHM}{src.name}"   # s{FWHM}...nii.gz, beside src on /home/jagust/
 
     # Skip if already smoothed
     if out_file.exists() and out_file.stat().st_size > 0:
@@ -66,27 +73,31 @@ def process_subject(args):
         return "error"
 
     print(f"  Processing {subject}...")
-
-    # SPM writes the smoothed file beside its input; the source lives in rest_1,
-    # so smooth it in place (the source 4D is untouched, a new s{FWHM} file is made)
     fwhm = str(FWHM)
-    matlab_cmd = (
-        "addpath('" + str(SPM_PATH) + "'); "
-        "spm('defaults','fmri'); spm_jobman('initcfg'); "
-        "frames = cellstr(spm_select('expand','" + str(src) + "')); "
-        "matlabbatch{1}.spm.spatial.smooth.data = frames; "
-        "matlabbatch{1}.spm.spatial.smooth.fwhm = [" + fwhm + " " + fwhm + " " + fwhm + "]; "
-        "matlabbatch{1}.spm.spatial.smooth.dtype = 0; "
-        "matlabbatch{1}.spm.spatial.smooth.im = 0; "
-        "matlabbatch{1}.spm.spatial.smooth.prefix = 's" + fwhm + "'; "
-        "spm_jobman('run',matlabbatch);"
-    )
+    with tempfile.TemporaryDirectory() as tmp:         # node-local scratch ($TMPDIR)
+        local_src = Path(tmp) / src.name[:-3]          # strip '.gz' -> 4D_...nii
+        local_out = local_src.parent / f"s{fwhm}{local_src.name}"   # SPM writes beside input
+        with gzip.open(src, "rb") as fi, open(local_src, "wb") as fo:
+            shutil.copyfileobj(fi, fo)                 # unzip .gz -> local .nii
 
-    result = subprocess.run(['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd])
+        matlab_cmd = (
+            "addpath('" + str(SPM_PATH) + "'); "
+            "spm('defaults','fmri'); spm_jobman('initcfg'); "
+            "frames = cellstr(spm_select('expand','" + str(local_src) + "')); "
+            "matlabbatch{1}.spm.spatial.smooth.data = frames; "
+            "matlabbatch{1}.spm.spatial.smooth.fwhm = [" + fwhm + " " + fwhm + " " + fwhm + "]; "
+            "matlabbatch{1}.spm.spatial.smooth.dtype = 0; "
+            "matlabbatch{1}.spm.spatial.smooth.im = 0; "
+            "matlabbatch{1}.spm.spatial.smooth.prefix = 's" + fwhm + "'; "
+            "spm_jobman('run',matlabbatch);"
+        )
+        result = subprocess.run(['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd])
 
-    if result.returncode != 0 or not out_file.exists():
-        print(f"  ERROR for {subject} (see output above)")
-        return "error"
+        if result.returncode != 0 or not local_out.exists():
+            print(f"  ERROR for {subject} (see output above)")
+            return "error"
+        with open(local_out, "rb") as fi, gzip.open(out_file, "wb") as fo:
+            shutil.copyfileobj(fi, fo)                 # recompress -> NFS .gz
     print(f"  Saved {out_file}")
     return "smoothed"
 
