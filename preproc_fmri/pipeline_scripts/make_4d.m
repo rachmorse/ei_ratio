@@ -12,17 +12,13 @@ function make_4d(rest_dir, subject, coreg_prefix, n_epis, raw_prefix)
 cd(rest_dir);
 out = ['4D_', coreg_prefix, subject];
 
-if isfile([out, '.nii'])
+if isfile([out, '.nii.gz'])
     disp('4D already done');
     return;
 end
 
+% Keep the 4D gz. smooth_fmri.py then unzips to local scratch (because ADNI 2GB /home/jagust/ write fails).
 system(['fslmerge -t ', out, '.nii ', coreg_prefix, '*.nii']);
-if isfile([out, '.nii.gz'])
-    if system(['gunzip -f ', out, '.nii.gz']) ~= 0   % retry once on transient NFS error
-        system(['gunzip -f ', out, '.nii.gz']);
-    end
-end
 
 % Rename the realignment-parameter file to match the 4D
 rp = dir(fullfile(rest_dir, 'rp_*.txt'));
