@@ -20,6 +20,7 @@ if ~isempty(done)
     return;
 end
 
+% Check for correct number of realigned EPIs before coregistration
 [~, ~, Nifties] = dirr(rest_dir, ['\<', in_prefix, '.*.nii\>'], 'name');
 if length(Nifties) ~= n_epis
     error([num2str(length(Nifties)), ': wrong EPI count, expected ', num2str(n_epis)]);
