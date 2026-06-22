@@ -19,7 +19,9 @@ end
 
 system(['fslmerge -t ', out, '.nii ', coreg_prefix, '*.nii']);
 if isfile([out, '.nii.gz'])
-    system(['gunzip -f ', out, '.nii.gz']);
+    if system(['gunzip -f ', out, '.nii.gz']) ~= 0   % retry once on transient NFS error
+        system(['gunzip -f ', out, '.nii.gz']);
+    end
 end
 
 % Rename the realignment-parameter file to match the 4D
