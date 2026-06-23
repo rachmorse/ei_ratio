@@ -1,5 +1,4 @@
 import os
-import re
 import subprocess
 import sys
 from datetime import datetime
@@ -9,67 +8,48 @@ from typing import NamedTuple
 
 import nibabel as nib
 import numpy as np
+import pandas as pd
 from nilearn.image import resample_to_img
 from scipy.ndimage import distance_transform_edt
 
-# Pull function to get subs to process
+# subjects_to_preprocess.csv (written by preproc_fmri/find_subjects_to_preprocess.py)
+# contains all subjects which find_paired_subjects used to find each subject's matched 
+# PET sessions 
 sys.path.insert(0, str(Path(__file__).parent.parent / "pet_suvr"))
-from find_paired_subjects import (
-    get_subjects_with_pet_sessions,
-    get_subjects_with_fmri,
-    parse_fmri_date,
-)
+from find_paired_subjects import get_subjects_with_pet_sessions
 
 
 # Configure
-SPACE           = "fmri"                # options: "pet" (atlas in PET/rnu space), "fmri" (atlas in resting-state space)
-COHORTS         = ["bacs"]
+SPACE           = "both"                # "pet", "fmri", or "both" (which masks to build)
+COHORTS         = ["bacs", "adni"]
 ATLAS           = "schaefer400"
 MULTI           = False
 N_JOBS          = 10
-MATCH_THRESHOLD = 180                   # days: max allowed gap between fMRI and PET
-TEST_SUBJECT    = "B00-001"        # Set to a subject ID to run on one test subject only; None to run all
+MATCH_THRESHOLD = 180                   # days: max allowed gap between fMRI and PET (PET branch)
+TEST_SUBJECT    = None             # Set to a subject ID to run on one test subject only; None to run all
 
 # For QC - the minimum fraction of Schaefer voxels that must fall inside the
 # raparc+aseg cortical ribbon. Below this, the registration is flagged as suspect.
 QC_CORTEX_FRAC_MIN = 0.95
 
-ROOT = Path("/home/jagust/rmorse/Desktop")
+ROOT = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
 
-# fsaverage Schaefer 400 annotation files 
+# fsaverage Schaefer 400 annotation files
 ANNOT_FILES = {
-    "lh": ROOT / "hurst_exponent" / "atlases" / "lh.Schaefer2018_400Parcels_7Networks_order.annot",
-    "rh": ROOT / "hurst_exponent" / "atlases" / "rh.Schaefer2018_400Parcels_7Networks_order.annot",
+    "lh": ROOT / "atlases" / "lh.Schaefer2018_400Parcels_7Networks_order.annot",
+    "rh": ROOT / "atlases" / "rh.Schaefer2018_400Parcels_7Networks_order.annot",
 }
 
 FREESURFER_HOME = "/usr/local/freesurfer_x86_64-8.1.0"
 
-# fMRI-space inputs 
-FMRI_ROOT = {
-    "adni": Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI"),
-    "bacs": Path("/home/jagust/rs_fMRI/data"),
-}
-FMRI_RNU_TMPL  = {"adni": "ADNI_{subject}_rnu.nii",           "bacs": "{subject}_rnu.nii"}
-FMRI_DK_TMPL   = {"adni": "{subject}_raparc+aseg.nii",        "bacs": "{subject}_raparc+aseg.nii"}
-FMRI_MEAN_TMPL = {"adni": "crADNI{subject}_meanFunc_rest.nii", "bacs": "craf{subject}_meanFunc_rest.nii"}
-# xnat root holding the 7.1 FreeSurfer recons (MRI_<date>_<field>*/freesurfer_*).
-# Used for ADNI (and the prior BACS behavior).
-RECON_ROOT = {
-    "adni": Path("/home/jagust/xnat/squid/adni"),
-    "bacs": Path("/home/jagust/xnat/squid/bacs"),
-}
-
-# arda root holding the original FreeSurfer 5.3 recons (freesurfer_<N>/<subject>/).
-# BACS fMRI is now resolved here so the surfaces/ribbon match the 5.3 rnu the BOLD
-# was coregistered to (see find_arda_recon).
-ARDA_RECON_ROOT = Path("/home/jagust-readonly/arda/lblid")
-
-# Optional per-subject recon override (testing only): {subject: recon_dir}. When set,
-# the fMRI branch uses this recon instead of the default resolution -- used to compare
-# FreeSurfer versions head-to-head on the same BOLD. Leave empty for normal runs.
-FMRI_RECON_OVERRIDE = {
-    "B00-001": "/home/jagust/xnat/squid/bacs/B00-001/MRI_1900-01-01_3T_UCB/freesurfer_1900-01-01",
-}
+# fMRI-space inputs, produced by preproc_fmri/run_preproc.py. Both cohorts are now
+# preprocessed against their FreeSurfer 7.1 recon (the recon_path in SUBS_CSV) and the
+# BOLD is coregistered to that recon's rnu, so the native-space atlas is built from the
+# same 7.1 surfaces/ribbon the BOLD is anchored to.
+SUBS_CSV     = ROOT / "preproc_fmri" / "subjects_to_preprocess.csv"
+PREPROC_ROOT = ROOT / "data" / "fmri" / "preproc"
+# SPM coregistered-functional prefix per cohort (BACS has slice-time correction -> 'a').
+COREG_PREFIX = {"bacs": "craf", "adni": "crf"}
 
 
 class SessionArgs(NamedTuple):
@@ -363,37 +343,6 @@ def _process_subject_session(args: SessionArgs) -> bool:
     return True
 
 
-def find_arda_recon(subject: str, mri_session: str) -> "Path | None":
-    """Finds the arda FreeSurfer 5.3 recon built from a given MRI session.
-
-    BACS subjects have several recons (one per MRI timepoint) spread across arda's
-    freesurfer_<N> directories. Each recon's meta.csv records the source MRI .tgz path;
-    the correct recon is the one whose source lies under mri_session -- the MRI session
-    directory (from arda_MRI_dir_path.csv) that produced the fMRI's rnu. Picking the
-    recon this way keeps the surfaces/ribbon version-consistent with the 5.3 BOLD anchor.
-
-    Args:
-        subject: Subject ID (e.g. 'B00-001').
-        mri_session: Absolute arda MRI session dir, e.g.
-            '/home/jagust/arda/lblid/B00-001/MRI_3T_1900-01-01'.
-
-    Returns:
-        The recon directory, or None if no usable match is found.
-    """
-    session_prefix = mri_session.rstrip("/") + "/"
-    for meta in sorted(ARDA_RECON_ROOT.glob(f"freesurfer_*/{subject}/meta.csv")):
-        try:
-            text = meta.read_text()
-        except OSError:
-            continue
-        if session_prefix not in text:
-            continue
-        recon = meta.parent
-        if (recon / "mri" / "T1.mgz").exists() and (recon / "surf" / "lh.sphere.reg").exists():
-            return recon
-    return None
-
-
 def process_fmri_subject(args) -> bool:
     """Warps Schaefer to one subject's resting-state space. Pool-worker safe wrapper."""
     try:
@@ -406,19 +355,19 @@ def process_fmri_subject(args) -> bool:
 def _process_fmri_subject(args) -> bool:
     """Warps Schaefer to one subject's resting-state (rnu/BOLD) space.
 
-    Resolves the recon behind struct_1 from the fMRI date, projects fsaverage Schaefer
-    onto that recon's T1, registers struct_1/rnu to T1.mgz and resamples the atlas into
-    that rnu space, then nearest-neighbour resamples Schaefer and the existing DK
-    raparc+aseg (also rnu space) onto the mean-functional grid. QC checks Schaefer-on-DK
-    overlap on the BOLD grid.
+    Uses the FreeSurfer 7.1 recon (recon_path from SUBS_CSV) the BOLD was preprocessed
+    against, projects fsaverage Schaefer onto that recon's T1, registers struct_1/rnu to
+    T1.mgz and resamples the atlas into that rnu space, then nearest-neighbour resamples
+    Schaefer onto the mean-functional grid. The DK atlas in BOLD space is reused directly
+    from preproc (reslicedtorest_*). QC checks Schaefer-on-DK overlap on the BOLD grid.
 
     Args:
-        args: (subject, cohort, output_dir, subjects_dir).
+        args: (subject, cohort, recon_path, output_dir, subjects_dir).
 
     Returns:
         True on success, False on any failure.
     """
-    subject, cohort, output_dir, subjects_dir = args
+    subject, cohort, recon_path, output_dir, subjects_dir = args
 
     print(f"\n--- Processing {subject} ({cohort}) [fMRI] ---")
 
@@ -427,55 +376,26 @@ def _process_fmri_subject(args) -> bool:
             print(f"Atlas annotation file not found: {annot}")
             return False
 
-    if subject in FMRI_RECON_OVERRIDE:
-        # Testing hook: force a specific recon (e.g. to compare FreeSurfer versions).
-        freesurfer_dir = Path(FMRI_RECON_OVERRIDE[subject])
-        print(f"{subject}: fMRI recon OVERRIDE -> {freesurfer_dir}")
-    elif cohort == "bacs":
-        # Use the arda FreeSurfer 5.3 recon the fMRI's rnu was generated from, so the
-        # surfaces/ribbon are version-consistent with the BOLD's 5.3 anchor (rather than
-        # the 7.1 xnat recon, whose surfaces differ from the 5.3-anchored BOLD).
-        arda_csv = FMRI_ROOT[cohort] / subject / "rest_1" / "arda_MRI_dir_path.csv"
-        mri_session = arda_csv.read_text().strip() if arda_csv.exists() else ""
-        if not mri_session:
-            print(f"No arda MRI session path for {subject}")
-            return False
-        freesurfer_dir = find_arda_recon(subject, mri_session)
-        if freesurfer_dir is None:
-            print(f"No matching arda 5.3 recon for {subject} ({mri_session})")
-            return False
-        print(f"{subject}: fMRI rnu from {mri_session} -> {freesurfer_dir}")
-    else:
-        # ADNI: 7.1 xnat recon matched by fMRI date + field strength (rest is 3T).
-        fmri_date = parse_fmri_date(subject, cohort)
-        if fmri_date is None:
-            print(f"No fMRI date for {subject} ({cohort})")
-            return False
-        field = "3T"
-        subj_dir = subject.replace("_", "-")
-        recons = sorted((RECON_ROOT[cohort] / subj_dir).glob(
-            f"MRI_{fmri_date:%Y-%m-%d}_{field}*/freesurfer_*"))
-        freesurfer_dir = next(
-            (r for r in recons
-             if (r / "mri" / "T1.mgz").exists() and (r / "surf" / "lh.white").exists()),
-            None,
-        )
-        if freesurfer_dir is None:
-            print(f"No recon for {subject} at {fmri_date:%Y-%m-%d} ({field})")
-            return False
-        print(f"{subject}: fMRI {fmri_date:%Y-%m-%d} -> {freesurfer_dir.parent.name}")
-
-    # struct_1 holds the rnu the BOLD is registered to, the DK atlas, and the mean functional.
-    struct_dir = FMRI_ROOT[cohort] / subject / "struct_1"
-    rnu_path  = struct_dir / FMRI_RNU_TMPL[cohort].format(subject=subject)
-    dk_path   = struct_dir / FMRI_DK_TMPL[cohort].format(subject=subject)
-    mean_path = struct_dir / FMRI_MEAN_TMPL[cohort].format(subject=subject)
-    for p in (rnu_path, dk_path, mean_path):
-        if not p.exists():
-            print(f"Required fMRI input not found for {subject}: {p}")
-            return False
-
+    # The recon the BOLD was preprocessed against (FS 7.1, from SUBS_CSV); its rnu was
+    # copied into struct_1 and the BOLD coregistered to it, so its surfaces/ribbon match.
+    freesurfer_dir = Path(recon_path)
     subject_t1 = freesurfer_dir / "mri" / "T1.mgz"
+    if not subject_t1.exists():
+        print(f"recon T1.mgz not found for {subject}: {subject_t1}")
+        return False
+    print(f"{subject}: fMRI recon (FS 7.1) -> {freesurfer_dir}")
+
+    # run_preproc.py outputs: struct_1 holds the rnu the BOLD is coregistered to, the
+    # mean functional (its grid), and the DK atlas already resliced to that BOLD grid.
+    struct_dir = PREPROC_ROOT / cohort / subject / "struct_1"
+    rnu_path  = struct_dir / f"{subject}_rnu.nii"
+    mean_path = struct_dir / f"{COREG_PREFIX[cohort]}{subject}_meanFunc_rest.nii"
+    dk_bold   = struct_dir / f"reslicedtorest_{subject}_raparc+aseg.nii"
+    for p in (rnu_path, mean_path, dk_bold):
+        if not p.exists():
+            print(f"Required preproc output not found for {subject}: {p}")
+            return False
+
     ses_out_dir = output_dir / cohort / "ses-01" / subject
     ses_out_dir.mkdir(parents=True, exist_ok=True)
 
@@ -597,17 +517,20 @@ def _process_fmri_subject(args) -> bool:
         t1_out.unlink(missing_ok=True)
         return False
 
-    # Step 6: nearest-neighbour resample Schaefer (rnu space) and the DK raparc+aseg onto
-    # the mean-functional (BOLD) grid; rnu and the BOLD share world coordinates.
+    # Step 6: nearest-neighbour resample Schaefer (rnu space) onto the mean-functional
+    # (BOLD) grid; rnu and the BOLD share world coordinates. The DK atlas in BOLD space
+    # is reused straight from preproc (already resliced to this grid).
     mean_img  = nib.load(mean_path)
     fmri_out  = ses_out_dir / f"{subject}_ses-01_{ATLAS}_fmrispace.nii.gz"
     dk_out    = ses_out_dir / f"{subject}_ses-01_DK_fmrispace.nii.gz"
     nib.save(resample_to_img(nib.load(rnu_out), mean_img, interpolation="nearest"), fmri_out)
-    nib.save(resample_to_img(nib.load(dk_path),  mean_img, interpolation="nearest"), dk_out)
+    nib.save(nib.load(dk_bold), dk_out)  # re-save (.nii -> .nii.gz); data/grid unchanged
 
-    # Step 7: QC: fraction of Schaefer voxels inside the DK cortical ribbon (both on BOLD grid).
-    atlas_mask = nib.load(fmri_out).get_fdata() > 0
-    dk_data    = nib.load(dk_out).get_fdata()
+    # Step 7: QC: fraction of Schaefer voxels inside the DK cortical ribbon. Resample the
+    # DK onto the Schaefer grid first so the overlap is computed voxel-for-voxel.
+    atlas_img  = nib.load(fmri_out)
+    atlas_mask = atlas_img.get_fdata() > 0
+    dk_data    = resample_to_img(nib.load(dk_out), atlas_img, interpolation="nearest").get_fdata()
     cortex     = (dk_data >= 1000) & (dk_data < 3000)
     frac = (atlas_mask & cortex).sum() / atlas_mask.sum() if atlas_mask.any() else 0.0
     if frac < QC_CORTEX_FRAC_MIN:
@@ -628,12 +551,33 @@ def _process_fmri_subject(args) -> bool:
     return True
 
 
+def load_preproc_subjects(cohort: str) -> pd.DataFrame:
+    """Returns the preproc CSV rows for one cohort (the canonical subject list).
+
+    subjects_to_preprocess.csv (from find_subjects_to_preprocess.py) drives both
+    branches: the fMRI branch reads recon_path from it, and the PET branch uses its
+    `id` column to restrict the matched PET sessions to these subjects.
+
+    Args:
+        cohort: Cohort name ('bacs' or 'adni').
+
+    Returns:
+        DataFrame of CSV rows for the cohort (filtered to TEST_SUBJECT when set).
+    """
+    df = pd.read_csv(SUBS_CSV)
+    df = df[df["cohort"] == cohort]
+    if TEST_SUBJECT is not None:
+        df = df[df["id"] == TEST_SUBJECT]
+    return df
+
+
 def get_sessions_to_process(
     output_dir: Path, cohort: str, subjects_dir: Path
 ) -> list[SessionArgs]:
-    """Returns SessionArgs tuples for sessions not yet processed.
+    """Returns SessionArgs tuples for PET sessions not yet processed.
 
-    Skips sessions where the final PET-space output file already exists.
+    Enumerates each subject's matched PET sessions, restricted to the subjects in the
+    preproc CSV, and skips sessions whose PET-space output already exists.
 
     Args:
         output_dir: Root output directory.
@@ -643,10 +587,11 @@ def get_sessions_to_process(
     Returns:
         List of SessionArgs ready to pass to process_subject_session.
     """
-    all_sessions = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
-
-    if TEST_SUBJECT is not None:
-        all_sessions = [(s, sess) for s, sess in all_sessions if s == TEST_SUBJECT]
+    keep = set(load_preproc_subjects(cohort)["id"])
+    all_sessions = [
+        (s, sess) for s, sess in get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
+        if s in keep
+    ]
 
     to_process = []
     skipped    = 0
@@ -670,21 +615,20 @@ def get_sessions_to_process(
 def get_fmri_subjects_to_process(
     output_dir: Path, cohort: str, subjects_dir: Path
 ) -> list:
-    """Returns (subject, cohort, output_dir, subjects_dir) tuples for fMRI subjects
-    whose resting-state Schaefer output does not yet exist.
+    """Returns (subject, cohort, recon_path, output_dir, subjects_dir) tuples for the
+    cohort's preproc-CSV subjects whose fMRI-space Schaefer output does not yet exist.
     """
-    subjects = get_subjects_with_fmri(cohort)
-    if TEST_SUBJECT is not None:
-        subjects = [s for s in subjects if s == TEST_SUBJECT]
+    df = load_preproc_subjects(cohort)
 
     to_process = []
     skipped    = 0
-    for subject in subjects:
+    for _, row in df.iterrows():
+        subject = row["id"]
         out = output_dir / cohort / "ses-01" / subject / f"{subject}_ses-01_{ATLAS}_fmrispace.nii.gz"
         if out.exists():
             skipped += 1
         else:
-            to_process.append((subject, cohort, output_dir, subjects_dir))
+            to_process.append((subject, cohort, row["recon_path"], output_dir, subjects_dir))
 
     print(f"Number of fMRI subjects to process: {len(to_process)}")
     print(f"Number of fMRI subjects already done: {skipped}")
@@ -693,10 +637,10 @@ def get_fmri_subjects_to_process(
 
 def main():
     print("-" * 60)
-    print("Running fsaverage_t1_pet.py")
+    print(f"Running fsaverage_t1_pet_fmri.py (SPACE={SPACE})")
     print("-" * 60)
 
-    output_dir = ROOT / "hurst_exponent" / "data" / ATLAS / "t1_masks"
+    output_dir = ROOT / "data" / ATLAS / "t1_masks"
 
     # Shared subjects env directory containing the fsaverage symlink (SUBJECTS_DIR).
     subjects_dir = output_dir / "_subjects_env"
@@ -706,32 +650,36 @@ def main():
         os.symlink(f"{FREESURFER_HOME}/subjects/fsaverage", str(fsaverage_link))
     os.environ['SUBJECTS_DIR'] = str(subjects_dir)
 
+    # "both" builds the PET-space and fMRI-space masks in one run.
+    spaces = ["pet", "fmri"] if SPACE == "both" else [SPACE]
+
     for cohort in COHORTS:
-        print("\n" + "-" * 40)
-        print(f"Processing {cohort}")
-        print("-" * 40)
+        for space in spaces:
+            print("\n" + "-" * 40)
+            print(f"Processing {cohort} [{space}]")
+            print("-" * 40)
 
-        if SPACE == "fmri":
-            sessions = get_fmri_subjects_to_process(output_dir, cohort, subjects_dir)
-            worker   = process_fmri_subject
-        else:
-            sessions = get_sessions_to_process(output_dir, cohort, subjects_dir)
-            worker   = process_subject_session
+            if space == "fmri":
+                sessions = get_fmri_subjects_to_process(output_dir, cohort, subjects_dir)
+                worker   = process_fmri_subject
+            else:
+                sessions = get_sessions_to_process(output_dir, cohort, subjects_dir)
+                worker   = process_subject_session
 
-        if not sessions:
-            print(f"No sessions to process for {cohort}.")
-            continue
+            if not sessions:
+                print(f"No {space} sessions to process for {cohort}.")
+                continue
 
-        if MULTI:
-            n_jobs = min(N_JOBS, os.cpu_count() or 1)
-            with Pool(n_jobs) as pool:
-                results = pool.map(worker, sessions)
-        else:
-            results = [worker(args) for args in sessions]
+            if MULTI:
+                n_jobs = min(N_JOBS, os.cpu_count() or 1)
+                with Pool(n_jobs) as pool:
+                    results = pool.map(worker, sessions)
+            else:
+                results = [worker(args) for args in sessions]
 
-        n_ok = sum(results)
-        print(f"\n{cohort}: {n_ok}/{len(sessions)} succeeded, "
-              f"{len(sessions) - n_ok} failed.")
+            n_ok = sum(results)
+            print(f"\n{cohort} [{space}]: {n_ok}/{len(sessions)} succeeded, "
+                  f"{len(sessions) - n_ok} failed.")
 
     print("\nDone.")
 
