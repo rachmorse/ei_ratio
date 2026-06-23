@@ -6,9 +6,9 @@ import numpy as np
 import nibabel as nib
 from nilearn.maskers import NiftiLabelsMasker
 
-# Import function from find_paired_subjects.py 
-sys.path.insert(0, str(Path(__file__).parent))
-from find_paired_subjects import get_subjects_with_pet_sessions
+# Import function from find_subjects_to_process.py
+sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
+from find_subjects_to_process import get_subjects_with_pet_sessions
 
 
 # Configure

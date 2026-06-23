@@ -5,8 +5,8 @@ from typing import Union
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent))
-from find_paired_subjects import get_subjects_with_pet_sessions
+sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
+from find_subjects_to_process import get_subjects_with_pet_sessions
 
 
 # Configure

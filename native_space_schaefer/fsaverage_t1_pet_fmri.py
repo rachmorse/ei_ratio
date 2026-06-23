@@ -12,11 +12,11 @@ import pandas as pd
 from nilearn.image import resample_to_img
 from scipy.ndimage import distance_transform_edt
 
-# subjects_to_preprocess.csv (written by preproc_fmri/find_subjects_to_preprocess.py)
-# contains all subjects which find_paired_subjects used to find each subject's matched 
-# PET sessions 
-sys.path.insert(0, str(Path(__file__).parent.parent / "pet_suvr"))
-from find_paired_subjects import get_subjects_with_pet_sessions
+# subjects_to_process.csv (written by preproc_fmri/find_subjects_to_process.py)
+# contains all subjects which find_subjects_to_process uses to find each subject's matched
+# PET sessions
+sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
+from find_subjects_to_process import get_subjects_with_pet_sessions
 
 
 # Configure
@@ -26,7 +26,7 @@ ATLAS           = "schaefer400"
 MULTI           = False
 N_JOBS          = 10
 MATCH_THRESHOLD = 180                   # days: max allowed gap between fMRI and PET (PET branch)
-TEST_SUBJECT    = None             # Set to a subject ID to run on one test subject only; None to run all
+TEST_SUBJECT    = None                  # Set to a subject ID to run on one test subject only; None to run all
 
 # For QC - the minimum fraction of Schaefer voxels that must fall inside the
 # raparc+aseg cortical ribbon. Below this, the registration is flagged as suspect.
@@ -46,7 +46,7 @@ FREESURFER_HOME = "/usr/local/freesurfer_x86_64-8.1.0"
 # preprocessed against their FreeSurfer 7.1 recon (the recon_path in SUBS_CSV) and the
 # BOLD is coregistered to that recon's rnu, so the native-space atlas is built from the
 # same 7.1 surfaces/ribbon the BOLD is anchored to.
-SUBS_CSV     = ROOT / "preproc_fmri" / "subjects_to_preprocess.csv"
+SUBS_CSV     = ROOT / "preproc_fmri" / "subjects_to_process.csv"
 PREPROC_ROOT = ROOT / "data" / "fmri" / "preproc"
 # SPM coregistered-functional prefix per cohort (BACS has slice-time correction -> 'a').
 COREG_PREFIX = {"bacs": "craf", "adni": "crf"}
@@ -554,7 +554,7 @@ def _process_fmri_subject(args) -> bool:
 def load_preproc_subjects(cohort: str) -> pd.DataFrame:
     """Returns the preproc CSV rows for one cohort (the canonical subject list).
 
-    subjects_to_preprocess.csv (from find_subjects_to_preprocess.py) drives both
+    subjects_to_process.csv (from find_subjects_to_process.py) drives both
     branches: the fMRI branch reads recon_path from it, and the PET branch uses its
     `id` column to restrict the matched PET sessions to these subjects.
 

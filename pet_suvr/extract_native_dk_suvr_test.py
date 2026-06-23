@@ -47,7 +47,8 @@ import yabplot as yab
 
 sys.path.insert(0, str(Path(__file__).parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fmri_hurst"))
-from find_paired_subjects import get_subjects_with_pet_sessions
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "preproc_fmri"))
+from find_subjects_to_process import get_subjects_with_pet_sessions
 from compute_suvr_change import _compute_annual_change
 from plot_hurst_brain import DK_LABEL_NAMES, _trim_whitespace, _crop_colorbar
 

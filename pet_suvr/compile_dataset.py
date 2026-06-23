@@ -3,8 +3,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent))
-from find_paired_subjects import get_subjects_with_pet_sessions, parse_fmri_date
+sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
+from find_subjects_to_process import get_subjects_with_pet_sessions, get_fmri_date
 
 
 # Configure
@@ -186,7 +186,7 @@ def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
 def compile_dataset() -> pd.DataFrame:
     """Builds a long-format CSV with one row per subject per PET session.
 
-    Pulls session backbone from find_paired_subjects, demographics from the
+    Pulls session backbone from find_subjects_to_process, demographics from the
     MULTISTUDY CSV, ADNI diagnosis from the ADNI fMRI CSV, amyloid status from
     the longitudinal MULTISTUDY amyloid records (closest scan to fMRI date),
     and per-ROI Hurst / SUVR / SUVR-change values from the data directory.
@@ -208,7 +208,7 @@ def compile_dataset() -> pd.DataFrame:
         sessions_list = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
 
         for subject, sessions in sessions_list:
-            fmri_date    = parse_fmri_date(subject, cohort)
+            fmri_date    = get_fmri_date(subject, cohort)
             baseline_pet = sessions[0][1]
 
             demo_row = demo_lookup.get(subject)

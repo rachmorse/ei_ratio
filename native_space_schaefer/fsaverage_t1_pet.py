@@ -11,8 +11,8 @@ import numpy as np
 from scipy.ndimage import distance_transform_edt
 
 # Pull function to get subs to process
-sys.path.insert(0, str(Path(__file__).parent.parent / "pet_suvr"))
-from find_paired_subjects import get_subjects_with_pet_sessions
+sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
+from find_subjects_to_process import get_subjects_with_pet_sessions
 
 
 # Configure
