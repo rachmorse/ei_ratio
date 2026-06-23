@@ -2,7 +2,7 @@
 #SBATCH --job-name=preproc          # overridden below per cohort
 #SBATCH --partition=neuro_q
 #SBATCH --nodes=1                   # all workers share one node
-#SBATCH --cpus-per-task=20          # cores = parallel subjects (20 fits every node; 24 limits to nc1/nc2)
+#SBATCH --cpus-per-task=8           # cores = parallel subjects; 8 fits partial/busy nodes so it starts sooner
 #SBATCH --mem-per-cpu=8G            # ~6G observed peak per subject
 #SBATCH --time=48:00:00
 #SBATCH --output=preproc_fmri/logs/%x_%j.log   # %x=job name (cohort), %j=job id; stderr folded in
