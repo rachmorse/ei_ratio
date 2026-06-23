@@ -53,6 +53,7 @@ from pathlib import Path
 import nibabel as nib
 from nibabel.funcs import four_to_three
 
+import numpy as np
 import pandas as pd
 
 # Configure
@@ -73,6 +74,9 @@ RAW_PREFIX = "f"   # harmonized raw EPI prefix for both cohorts (frames: f<subje
 MULTI     = True
 N_WORKERS = int(os.environ.get("N_WORKERS", 3))   # allow override from SLURM submit script
 
+# True lets MATLAB use all cores (pair with N_WORKERS=1). False keeps it single-threaded.
+MATLAB_MULTITHREAD = False
+
 # BACS slice times (ms), .mat holds variable `slice_time`. ADNI skips STC (low TR).
 BACS_SLICE_TIMES = Path(
     "/home/jagust/rs_fMRI/scripts/subfunctions/Dicoms_for_STC/slicetimes_from_Dicom.mat"
@@ -88,6 +92,10 @@ COHORTS = {
 BACS_REST_RE = re.compile(
     r"mb_bold_mb4_2p6mmiso_SAG(_pre)?(_rest)?1?_\d+\.tgz$", re.IGNORECASE
 )
+
+# QC thresholds 
+MIN_PARC_LABELS   = 100  # check aparc+aseg reslice has at least this many unique labels 
+EXPECTED_CORTICAL = 68   # 34 Desikan-Killiany cortical ROIs per hemisphere
 
 # Make FSL tools visible to the MATLAB system() calls
 os.environ["FSLDIR"] = str(FSLDIR)
@@ -107,8 +115,11 @@ def matlab_call(call: str) -> None:
         RuntimeError: If MATLAB exits non-zero.
     """
     cmd = f"addpath('{SPM_PATH}'); addpath('{PIPELINE}'); addpath('{UTILS}'); " + call
-    if subprocess.run([MATLAB, "-nodisplay", "-nosplash", "-singleCompThread",
-                       "-batch", cmd]).returncode != 0:
+    args = [MATLAB, "-nodisplay", "-nosplash"]
+    if not MATLAB_MULTITHREAD:
+        args.append("-singleCompThread")
+    args += ["-batch", cmd]
+    if subprocess.run(args).returncode != 0:
         raise RuntimeError(f"MATLAB step failed: {call}")
 
 
@@ -185,7 +196,8 @@ def stage_raw(row: pd.Series, rest_dir: Path) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with tarfile.open(tgz) as tar:
                 tar.extractall(tmp)
-            subprocess.run(["dcm2niix", "-o", tmp, "-f", "raw4d", "-z", "n", tmp],
+            # -d 9 because some BACS tarballs nest DICOMs deeper than dcm2niix's default 5.
+            subprocess.run(["dcm2niix", "-o", tmp, "-f", "raw4d", "-z", "n", "-d", "9", tmp],
                            check=True)
             four_d = next(Path(tmp).glob("raw4d*.nii"))
             _write_frames_from_4d(four_d, rest_dir, subject)
@@ -207,6 +219,94 @@ def stage_struct(row: pd.Series, struct_dir: Path) -> None:
     shutil.copy(recon / "raparc+aseg.nii", struct_dir / f"{subject}_raparc+aseg.nii")
 
 
+def is_done(row: pd.Series) -> bool:
+    """True only if a subject is fully and cleanly processed. False wipes 
+    the subject and reruns it. Subs need:
+      - final 4D BOLD with the expected number of volumes
+      - resliced aseg+aparc parcellation on 4D grid with expected labels
+      - realignment params (rp_4D_*.txt) with one row per volume
+      - T1 segmentation (c1/c2/c3)
+      - completed cleanup (staged aparc copy deleted, no leftover EPI frames)
+    Cortical ROI coverage is checked separately to flag subjects for manual 
+    follow-up who have fewer than 68 cortical ROIs.
+    """
+    subject, cohort = row["id"], row["cohort"]
+    p = COHORTS[cohort]
+    rest_dir   = WORK_DIR / cohort / subject / "rest_1"
+    struct_dir = WORK_DIR / cohort / subject / "struct_1"
+    coreg_prefix = "cr" + ("a" + RAW_PREFIX if p["do_stc"] else RAW_PREFIX)
+    four_d   = rest_dir / f"4D_{coreg_prefix}{subject}.nii.gz"
+    resliced = struct_dir / f"reslicedtorest_{subject}_raparc+aseg.nii"
+    rp       = rest_dir / f"rp_4D_{coreg_prefix}{subject}.txt"
+
+    if not (four_d.exists() and resliced.exists() and rp.exists()):
+        return False
+    if (struct_dir / f"{subject}_raparc+aseg.nii").exists():
+        return False  # staged aparc copy still present: cleanup didn't run
+    if any(rest_dir.glob(f"*{subject}_[0-9][0-9][0-9][0-9].nii")):
+        return False  # leftover EPI frames: a step crashed before cleanup
+    if not all((struct_dir / f"c{i}{subject}_rnu.nii").exists() for i in (1, 2, 3)):
+        return False  # missing GM/WM/CSF segmentation
+    try:
+        bold = nib.load(str(four_d))
+        if bold.ndim != 4 or bold.shape[3] != p["n_vols"]:
+            return False  # 4D missing volumes
+        aparc = nib.load(str(resliced))
+        if aparc.shape != bold.shape[:3] or not np.allclose(aparc.affine, bold.affine, atol=1e-3):
+            return False  # aparc not on the BOLD grid
+        if np.unique(np.asarray(aparc.dataobj)).size < MIN_PARC_LABELS:
+            return False  # aparc missing too many labels (reslice failed)
+        if sum(1 for line in open(rp) if line.strip()) != p["n_vols"]:
+            return False  # motion params wrong length
+    except Exception:
+        return False
+    return True
+
+
+def _cortical_labels(parc_file: Path) -> set:
+    """Checks if all DK cortical labels are present in a resliced aparc+aseg file."""
+    lab = np.unique(np.asarray(nib.load(str(parc_file)).dataobj).astype(int))
+    return {int(x) for x in lab if 1000 < x < 3000 and x not in (1000, 2000)}
+
+
+def _label_names(codes: set) -> str:
+    """Returns names for DK label codes."""
+    names = {}
+    try:
+        with open(LUT_PATH) as f:
+            for line in f:
+                parts = line.split()
+                if len(parts) >= 2 and parts[0].isdigit():
+                    names[int(parts[0])] = parts[1]
+    except Exception:
+        pass
+    return ", ".join(names.get(c, str(c)) for c in sorted(codes))
+
+
+def report_cortical_coverage(rows: list) -> None:
+    """Print done subjects whose resliced aparc is missing DK cortical ROIs for 
+    manual follow-up.
+    """
+    cov = {}
+    for row in rows:
+        if not is_done(row):
+            continue
+        s, c = row["id"], row["cohort"]
+        cov[(s, c)] = _cortical_labels(
+            WORK_DIR / c / s / "struct_1" / f"reslicedtorest_{s}_raparc+aseg.nii")
+    if not cov:
+        return
+    full = set().union(*cov.values())  # all cortical ROIs seen across the cohort
+    flagged = {k: full - v for k, v in cov.items() if len(v) < EXPECTED_CORTICAL}
+    if not flagged:
+        return
+    print(f"\nQC WARNING: {len(flagged)} subject(s) missing cortical ROIs "
+          "(lost at reslice; not fixed by rerun -- exclude or NaN these ROIs):")
+    for (s, c), missing in sorted(flagged.items()):
+        print(f"  {s} ({c}): {EXPECTED_CORTICAL - len(missing)}/{EXPECTED_CORTICAL} "
+              f"cortical; missing {_label_names(missing)}")
+
+
 def process_subject(row: pd.Series) -> tuple:
     """Stage inputs and run the native SPM pipeline for one subject.
 
@@ -223,19 +323,27 @@ def process_subject(row: pd.Series) -> tuple:
     p = COHORTS[cohort]
     print(f"\n=== {subject} ({cohort}) ===")
 
+    rest_dir   = WORK_DIR / cohort / subject / "rest_1"
+    struct_dir = WORK_DIR / cohort / subject / "struct_1"
+    coreg_prefix = "cr" + ("a" + RAW_PREFIX if p["do_stc"] else RAW_PREFIX)
+
+    # Safety net for reruns 
+    if is_done(row):
+        print(f"=== {subject} already done, skipping ===")
+        return (subject, cohort, "ok", f"4D_{coreg_prefix}{subject}.nii.gz")
+
     try:
-        rest_dir   = WORK_DIR / cohort / subject / "rest_1"
-        struct_dir = WORK_DIR / cohort / subject / "struct_1"
+        # Not done: wipe partial state and rebuild
+        subj_dir = WORK_DIR / cohort / subject
+        if subj_dir.exists():
+            shutil.rmtree(subj_dir)
         rest_dir.mkdir(parents=True, exist_ok=True)
         struct_dir.mkdir(parents=True, exist_ok=True)
 
-        # Stage inputs (skip if already present)
-        if not list(rest_dir.glob(f"{RAW_PREFIX}{subject}_*.nii")):
-            stage_raw(row, rest_dir)
+        stage_raw(row, rest_dir)
         t1_file    = struct_dir / f"{subject}_rnu.nii"
         aparc_file = struct_dir / f"{subject}_raparc+aseg.nii"
-        if not t1_file.exists():
-            stage_struct(row, struct_dir)
+        stage_struct(row, struct_dir)
 
         # STC (BACS) prepends 'a', so the realign input prefix differs by cohort
         if p["do_stc"]:
@@ -396,9 +504,13 @@ def main() -> None:
         else:                        # otherwise treat the arg as a single subject id
             df = df[df["id"] == arg]
     WORK_DIR.mkdir(parents=True, exist_ok=True)
-    print(f"Subjects: {len(df)}  |  WORK_DIR: {WORK_DIR}")
 
-    rows = [row for _, row in df.iterrows()]
+    # Pre-filter already-done subjects so the count reflects what will actually run
+    all_rows = [row for _, row in df.iterrows()]
+    rows     = [row for row in all_rows if not is_done(row)]
+    print(f"Subjects: {len(all_rows)} total | {len(all_rows) - len(rows)} already done | "
+          f"{len(rows)} to process  |  WORK_DIR: {WORK_DIR}")
+
     if MULTI:
         with Pool(N_WORKERS) as pool:
             results = pool.map(process_subject, rows)
@@ -407,6 +519,9 @@ def main() -> None:
 
     ok_ids = [r[0] for r in results if r[2] == "ok"]
     write_dataset_description(df[df["id"].isin(ok_ids)], WORK_DIR)
+
+    # Flag done subjects missing cortical ROIs 
+    report_cortical_coverage(all_rows)
 
     # Summarise outcomes so silent failures are visible, exit non-zero if any
     failures = [r for r in results if r[2] != "ok"]
