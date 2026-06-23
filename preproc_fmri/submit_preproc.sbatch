@@ -25,7 +25,8 @@ cd /home/jagust/rmorse/Desktop/hurst_exponent
 COHORT="${1:?pass a cohort: adni or bacs}"
 
 source venv/bin/activate
-export N_WORKERS="${SLURM_CPUS_PER_TASK}"   # workers auto-match the cores SLURM has allocated
+export N_WORKERS=21                          # one subject at a time (set MATLAB_MULTITHREAD=True)
+export PYTHONUNBUFFERED=1                    # flush prints live so progress/skips show in the log
 
 echo "Running cohort '${COHORT}' on $(hostname) with N_WORKERS=${N_WORKERS}"
 python preproc_fmri/run_preproc.py "$COHORT"
