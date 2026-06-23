@@ -22,32 +22,67 @@ Inclusion filters (evaluated per session at the session's fMRI date):
   - at least one same-cohort FTP PET scan within PET_THRESHOLD_DAYS of fMRI
   - a completed recon-all REQUIRED_RECON_VERSION in squid for the timepoint
 
-Output: data/subjects_to_preprocess.csv with one row per subject:
+Output: data/subjects_to_process.csv with one row per subject:
     id, cohort, fmri_date, n_sessions, source, source_path, age_at_fmri,
     nearest_pet_days, recon_path
 """
 
 import re
-import sys
+from datetime import datetime
 from pathlib import Path
+from typing import Dict, List, Optional, Tuple
 
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "pet_suvr"))
-from find_paired_subjects import (  
-    MIN_AGE_AT_FMRI,
-    PET_ROOT_DIRECTORIES,
-    _load_dob_lookup,
-    get_pet_dates,
-    parse_fmri_date,
+# PET tracer for file lookup
+PET_TRACERS = {
+    "adni": ["FTP"],
+    "bacs": ["FTP"],
+}
+
+# Root directories for PET data
+PET_ROOT_DIRECTORIES = {
+    "adni": Path("/home/jagust/xnat/squid/adni"),
+    "bacs": Path("/home/jagust/xnat/squid/bacs"),
+}
+
+# Root directories for fMRI subject folders
+# Note: ADNI fMRI folders use underscores (000_S_0001), PET folders use dashes (000-S-0001)
+FMRI_ROOT_DIRECTORIES = {
+    "adni": Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI"),
+    "bacs": Path("/home/jagust/rs_fMRI/data"),
+}
+
+# Path to ADNI fMRI metadata CSV
+ADNI_FMRI_CSV = Path("/home/jagust/rmorse/Desktop/hurst_exponent/data/ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv")
+
+# MULTISTUDY CSV — source of date_of_birth for the age filter
+MULTISTUDY_CSV = Path(
+    "/home/jagust/petcore/projects/MULTISTUDY_BIGCSV/output/2026-04-16/"
+    "MULTISTUDY_CSV_FORMAT-1_withSCAN_MRI-DEP_ALL_n9416_2026-04-16.csv"
 )
 
-# Configure
+# Minimum age (years) at fMRI for inclusion. Excludes young controls
+MIN_AGE_AT_FMRI = 50
+
+# Regex to extract the scan date from the path stored inside the fMRI CSV (BACS only)
+FMRI_DATE_PATTERNS = {
+    "bacs": re.compile(r"(\d{4}-\d{2}-\d{2})\s*$"),
+}
+
+# Regex to extract the date from a PET directory name (e.g., PET_2025-10-21_FTP)
+PET_DIR_DATE_PATTERN = re.compile(r"^PET_(\d{4}-\d{2}-\d{2})_([A-Za-z0-9]+)$")
+
+# Regex to extract Image Data ID from a meanADNI filename (e.g., meanADNI_..._I1270025.nii)
+ADNI_IMG_ID_RE = re.compile(r"_(I\d+)\.nii$", re.IGNORECASE)
+
+# Raw fMRI sources for subject discovery
 BACS_ARDA = Path("/home/jagust-readonly/arda/lblid")
 ADNI_JACOB = Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI")
 ADNI_FMRI3 = Path("/home/jagust/ADNI3_fMRI/data")
-OUTPUT = Path(__file__).parent / "subjects_to_preprocess.csv"
+OUTPUT = Path(__file__).parent / "subjects_to_process.csv"
 
+# Max days between fMRI and PET
 PET_THRESHOLD_DAYS = 180
 
 REQUIRED_RECON_VERSION = "7.1"
@@ -64,6 +99,159 @@ BACS_REST_RE = re.compile(
 ADNI_SUBJECT_RE = re.compile(r"^\d{3}_S_\d+$")
 # ADNI3_fMRI e.g. 000_S_0001_1900-01-01
 ADNI_FMRI3_SESSION_RE = re.compile(r"^(\d{3}_S_\d+)_(\d{4}-\d{2}-\d{2})$")
+
+
+# Cached ADNI lookup with Image Data ID to acq_date
+_ADNI_FMRI_LOOKUP: Optional[Dict[str, datetime]] = None
+
+
+def _load_adni_fmri_lookup() -> Dict[str, datetime]:
+    """Reads ADNI_FMRI_CSV and returns {image_id: acq_date} for fMRI_useable == 1 rows.
+
+    Cached after first load.
+    """
+    global _ADNI_FMRI_LOOKUP
+    if _ADNI_FMRI_LOOKUP is not None:
+        return _ADNI_FMRI_LOOKUP
+    if not ADNI_FMRI_CSV.exists():
+        print(f"  ADNI fMRI CSV not found: {ADNI_FMRI_CSV}")
+        _ADNI_FMRI_LOOKUP = {}
+        return _ADNI_FMRI_LOOKUP
+    df = pd.read_csv(ADNI_FMRI_CSV)
+    lookup = {}
+    for _, row in df.iterrows():
+        img_id = str(row["Image Data ID"]).strip()
+        try:
+            lookup[img_id] = datetime.strptime(str(row["Acq Date"]).strip(), "%m/%d/%y")
+        except ValueError:
+            pass
+    _ADNI_FMRI_LOOKUP = lookup
+    return lookup
+
+
+# Cached subject ID - date_of_birth lookup
+_DOB_LOOKUP: Optional[Dict[str, pd.Timestamp]] = None
+
+
+def _load_dob_lookup() -> Dict[str, pd.Timestamp]:
+    """Reads MULTISTUDY_CSV and returns {subject_id: date_of_birth}.
+
+    Keys on both TAU_LBLID_1 (BACS e.g. 'B00-001') and TAU_PTID_1 (ADNI
+    e.g. '000_S_0001') so a single lookup includes all cohorts. Cached after
+    first load.
+    """
+    global _DOB_LOOKUP
+    if _DOB_LOOKUP is not None:
+        return _DOB_LOOKUP
+    if not MULTISTUDY_CSV.exists():
+        print(f"  MULTISTUDY CSV not found: {MULTISTUDY_CSV}")
+        _DOB_LOOKUP = {}
+        return _DOB_LOOKUP
+    df = pd.read_csv(
+        MULTISTUDY_CSV, low_memory=False,
+        usecols=["TAU_LBLID_1", "TAU_PTID_1", "date_of_birth"],
+    )
+    df["date_of_birth"] = pd.to_datetime(df["date_of_birth"], errors="coerce")
+    lookup = {}
+    for _, row in df.iterrows():
+        dob = row["date_of_birth"]
+        if pd.isna(dob):
+            continue
+        for key in (row["TAU_LBLID_1"], row["TAU_PTID_1"]):
+            if pd.notna(key):
+                lookup[str(key).strip()] = dob
+    _DOB_LOOKUP = lookup
+    return lookup
+
+
+def parse_fmri_date(subject: str, cohort: str) -> Optional[datetime]:
+    """Returns the fMRI scan date for a subject.
+
+    ADNI: finds the meanADNI file in rest_1, extracts the Image Data ID from
+    the filename, and looks it up in ADNI_FMRI_CSV.
+    BACS: reads the date from arda_MRI_dir_path.csv in the subject folder.
+
+    Args:
+        subject: Subject ID (dashes for ADNI, e.g. '000-S-0001').
+        cohort: Cohort name (e.g. 'bacs', 'adni').
+
+    Returns:
+        Parsed fMRI scan date, or None if not found.
+    """
+    if cohort == "adni":
+        fmri_root = FMRI_ROOT_DIRECTORIES["adni"]
+        if fmri_root is None:
+            return None
+        folder = subject
+        rest1 = fmri_root / folder / "rest_1"
+        if not rest1.exists():
+            return None
+        mean_files = list(rest1.glob("meanADNI_*_I*.nii"))
+        if not mean_files:
+            return None
+        m = ADNI_IMG_ID_RE.search(mean_files[0].name)
+        if not m:
+            return None
+        return _load_adni_fmri_lookup().get(m.group(1))
+
+    fmri_root = FMRI_ROOT_DIRECTORIES.get(cohort)
+    pattern   = FMRI_DATE_PATTERNS.get(cohort)
+    if fmri_root is None or pattern is None:
+        return None
+
+    csv_path = fmri_root / subject / "rest_1" / "arda_MRI_dir_path.csv"
+    if not csv_path.exists():
+        return None
+
+    try:
+        content = csv_path.read_text().strip()
+        match = pattern.search(content)
+        if not match:
+            print(f"  No date found in fMRI CSV for {subject}: {csv_path}")
+            return None
+        return datetime.strptime(match.group(1), "%Y-%m-%d")
+    except Exception as e:
+        print(f"  Error reading fMRI CSV for {subject}: {e}")
+        return None
+
+
+def get_pet_dates(subject: str, cohort: str) -> List[Tuple[datetime, str]]:
+    """Finds all PET scan dates for a subject by scanning their PET directory.
+
+    Args:
+        subject: Subject ID.
+        cohort: Cohort name (e.g. 'bacs', 'adni').
+
+    Returns:
+        List of (scan_date, tracer) tuples found for the subject.
+    """
+    pet_root = PET_ROOT_DIRECTORIES.get(cohort)
+    if pet_root is None:
+        return []
+
+    pet_subject = subject.replace("_", "-") if cohort == "adni" else subject
+    subject_pet_dir = pet_root / pet_subject
+    if not subject_pet_dir.exists():
+        return []
+
+    allowed_tracers = set(PET_TRACERS.get(cohort, []))
+    dates = []
+
+    for entry in sorted(subject_pet_dir.iterdir()):
+        if not entry.is_dir():
+            continue
+        match = PET_DIR_DATE_PATTERN.match(entry.name)
+        if not match:
+            continue
+        date_str, tracer = match.group(1), match.group(2)
+        if tracer not in allowed_tracers:
+            continue
+        try:
+            dates.append((datetime.strptime(date_str, "%Y-%m-%d"), tracer))
+        except ValueError:
+            print(f"  Could not parse PET date from {entry.name} for {subject}")
+
+    return dates
 
 
 def find_bacs() -> list:
@@ -227,6 +415,111 @@ def select_and_filter(sessions: list) -> pd.DataFrame:
     cols = ["id", "cohort", "fmri_date", "n_sessions", "source", "source_path",
             "age_at_fmri", "nearest_pet_days", "recon_path"]
     return pd.DataFrame(kept)[cols].sort_values(["cohort", "id"]).reset_index(drop=True)
+
+
+# Cached {(cohort, subject_id): fmri_date} from the subject list CSV
+_SUBJECT_FMRI_DATES: Optional[Dict[Tuple[str, str], datetime]] = None
+
+
+def _load_subject_fmri_dates() -> Dict[Tuple[str, str], datetime]:
+    """Reads OUTPUT and returns {(cohort, id): fmri_date}.
+
+    The CSV is the canonical subject list written by main(); its fmri_date is
+    each subject's earliest qualifying session. Cached after first load.
+    """
+    global _SUBJECT_FMRI_DATES
+    if _SUBJECT_FMRI_DATES is not None:
+        return _SUBJECT_FMRI_DATES
+    if not OUTPUT.exists():
+        print(f"  Subject list not found: {OUTPUT}. Run this script's main() first.")
+        _SUBJECT_FMRI_DATES = {}
+        return _SUBJECT_FMRI_DATES
+    df = pd.read_csv(OUTPUT, usecols=["id", "cohort", "fmri_date"])
+    lookup = {}
+    for _, row in df.iterrows():
+        lookup[(str(row["cohort"]), str(row["id"]))] = datetime.strptime(
+            str(row["fmri_date"]), "%Y-%m-%d"
+        )
+    _SUBJECT_FMRI_DATES = lookup
+    return lookup
+
+
+def get_fmri_date(subject: str, cohort: str) -> Optional[datetime]:
+    """Returns a subject's earliest qualifying fMRI date from the subject list.
+
+    Args:
+        subject: Subject ID.
+        cohort: Cohort name (e.g. 'bacs', 'adni').
+
+    Returns:
+        The fMRI date selected by main(), or None if the subject is not listed.
+    """
+    return _load_subject_fmri_dates().get((cohort, subject))
+
+
+def get_subjects_with_pet_sessions(
+    cohort: str, threshold_days: int = 180
+) -> List[Tuple[str, List[Tuple[int, datetime, Path]]]]:
+    """Returns subjects with at least one PET scan within threshold_days of fMRI.
+
+    Subjects come from the canonical list written by main(), each with its
+    earliest qualifying fMRI date. Session 1 is the PET scan closest to the fMRI
+    date (within the threshold). Sessions 2, 3, ... are subsequent same-tracer
+    scans in chronological order.
+
+    Args:
+        cohort: Cohort name (e.g. 'bacs', 'adni').
+        threshold_days: Maximum days between fMRI and matched PET scan.
+
+    Returns:
+        List of (subject_id, sessions) where sessions is a list of
+        (session_number, pet_date, pet_path) tuples.
+    """
+    pet_root = PET_ROOT_DIRECTORIES.get(cohort)
+    if pet_root is None:
+        print(f"No PET root configured for cohort '{cohort}'.")
+        return []
+
+    fmri_dates = _load_subject_fmri_dates()
+    subjects = sorted(s for c, s in fmri_dates if c == cohort)
+    if not subjects:
+        print(f"No subjects listed for cohort '{cohort}'.")
+        return []
+
+    result = []
+
+    for subject in subjects:
+        fmri_date = fmri_dates[(cohort, subject)]
+        all_pet = get_pet_dates(subject, cohort)
+
+        close = [
+            (pet_date, tracer) for pet_date, tracer in all_pet
+            if abs((pet_date - fmri_date).days) <= threshold_days
+        ]
+        if not close:
+            continue
+
+        # Take the closest match as session 1
+        baseline_date, tracer = min(close, key=lambda x: abs((x[0] - fmri_date).days))
+
+        followups = sorted(
+            (pet_date, t) for pet_date, t in all_pet
+            if t == tracer and pet_date > baseline_date
+        )
+
+        sessions = []
+        for ses_num, (pet_date, pet_tracer) in enumerate(
+            [(baseline_date, tracer)] + followups, start=1
+        ):
+            date_str = pet_date.strftime("%Y-%m-%d")
+            pet_folder = subject.replace("_", "-") if cohort == "adni" else subject
+            pet_path = pet_root / pet_folder / f"PET_{date_str}_{pet_tracer}" / "analysis" / "wsuvr_cereg.nii"
+            sessions.append((ses_num, pet_date, pet_path))
+
+        result.append((subject, sessions))
+
+    print(f"Cohort '{cohort}': {len(result)} subjects with matched PET sessions.")
+    return result
 
 
 def main() -> None:
