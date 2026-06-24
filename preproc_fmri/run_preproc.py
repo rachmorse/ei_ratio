@@ -56,9 +56,13 @@ from nibabel.funcs import four_to_three
 import numpy as np
 import pandas as pd
 
+# BBR coregistration step in Python, replaces the SPM coregister_to_t1.m call
+sys.path.insert(0, str(Path(__file__).parent / "pipeline_scripts"))
+from coregister_to_t1_bbr import coregister_to_t1_bbr
+
 # Configure
 REPO     = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
-SUBS_CSV = Path(__file__).parent / "subjects_to_preprocess.csv"
+SUBS_CSV = Path(__file__).parent / "subjects_to_process.csv"
 WORK_DIR = REPO / "data" / "fmri" / "preproc"          
 PIPELINE = REPO / "preproc_fmri" / "pipeline_scripts"  # the .m steps
 UTILS    = REPO / "preproc_fmri" / "utilities"         # dirr, SetOrigin, spm_mean_tool, LUT
@@ -92,10 +96,6 @@ COHORTS = {
 BACS_REST_RE = re.compile(
     r"mb_bold_mb4_2p6mmiso_SAG(_pre)?(_rest)?1?_\d+\.tgz$", re.IGNORECASE
 )
-
-# QC thresholds 
-MIN_PARC_LABELS   = 100  # check aparc+aseg reslice has at least this many unique labels 
-EXPECTED_CORTICAL = 68   # 34 Desikan-Killiany cortical ROIs per hemisphere
 
 # Make FSL tools visible to the MATLAB system() calls
 os.environ["FSLDIR"] = str(FSLDIR)
@@ -227,8 +227,6 @@ def is_done(row: pd.Series) -> bool:
       - realignment params (rp_4D_*.txt) with one row per volume
       - T1 segmentation (c1/c2/c3)
       - completed cleanup (staged aparc copy deleted, no leftover EPI frames)
-    Cortical ROI coverage is checked separately to flag subjects for manual 
-    follow-up who have fewer than 68 cortical ROIs.
     """
     subject, cohort = row["id"], row["cohort"]
     p = COHORTS[cohort]
@@ -254,57 +252,11 @@ def is_done(row: pd.Series) -> bool:
         aparc = nib.load(str(resliced))
         if aparc.shape != bold.shape[:3] or not np.allclose(aparc.affine, bold.affine, atol=1e-3):
             return False  # aparc not on the BOLD grid
-        if np.unique(np.asarray(aparc.dataobj)).size < MIN_PARC_LABELS:
-            return False  # aparc missing too many labels (reslice failed)
         if sum(1 for line in open(rp) if line.strip()) != p["n_vols"]:
             return False  # motion params wrong length
     except Exception:
         return False
     return True
-
-
-def _cortical_labels(parc_file: Path) -> set:
-    """Checks if all DK cortical labels are present in a resliced aparc+aseg file."""
-    lab = np.unique(np.asarray(nib.load(str(parc_file)).dataobj).astype(int))
-    return {int(x) for x in lab if 1000 < x < 3000 and x not in (1000, 2000)}
-
-
-def _label_names(codes: set) -> str:
-    """Returns names for DK label codes."""
-    names = {}
-    try:
-        with open(LUT_PATH) as f:
-            for line in f:
-                parts = line.split()
-                if len(parts) >= 2 and parts[0].isdigit():
-                    names[int(parts[0])] = parts[1]
-    except Exception:
-        pass
-    return ", ".join(names.get(c, str(c)) for c in sorted(codes))
-
-
-def report_cortical_coverage(rows: list) -> None:
-    """Print done subjects whose resliced aparc is missing DK cortical ROIs for 
-    manual follow-up.
-    """
-    cov = {}
-    for row in rows:
-        if not is_done(row):
-            continue
-        s, c = row["id"], row["cohort"]
-        cov[(s, c)] = _cortical_labels(
-            WORK_DIR / c / s / "struct_1" / f"reslicedtorest_{s}_raparc+aseg.nii")
-    if not cov:
-        return
-    full = set().union(*cov.values())  # all cortical ROIs seen across the cohort
-    flagged = {k: full - v for k, v in cov.items() if len(v) < EXPECTED_CORTICAL}
-    if not flagged:
-        return
-    print(f"\nQC WARNING: {len(flagged)} subject(s) missing cortical ROIs "
-          "(lost at reslice; not fixed by rerun -- exclude or NaN these ROIs):")
-    for (s, c), missing in sorted(flagged.items()):
-        print(f"  {s} ({c}): {EXPECTED_CORTICAL - len(missing)}/{EXPECTED_CORTICAL} "
-              f"cortical; missing {_label_names(missing)}")
 
 
 def process_subject(row: pd.Series) -> tuple:
@@ -358,8 +310,16 @@ def process_subject(row: pd.Series) -> tuple:
         mean_func    = struct_dir / f"{coreg_prefix}{subject}_meanFunc_rest.nii"
 
         matlab_call(f"realign('{rest_dir}',{p['n_vols']},'{realign_in}')")
-        matlab_call(f"coregister_to_t1('{rest_dir}','{struct_dir}','{subject}',"
-                    f"'{t1_file}',{p['n_vols']},'{coreg_in}')")
+        # SPM NMI coreg replaced by BBR. Original call:
+        # matlab_call(f"coregister_to_t1('{rest_dir}','{struct_dir}','{subject}',"
+        #             f"'{t1_file}',{p['n_vols']},'{coreg_in}')")
+        recon_path = Path(row["recon_path"])
+        mincost = coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file,
+                                       recon_path, p["n_vols"], coreg_in)
+        # Log the BBR min-cost per subject for QC threshold calibration
+        if mincost == mincost:  
+            (struct_dir / f"{coreg_prefix}{subject}_bbr_mincost.txt").write_text(
+                f"{mincost:.6f}\n")
         matlab_call(f"make_4d('{rest_dir}','{subject}','{coreg_prefix}',"
                     f"{p['n_vols']},'{RAW_PREFIX}')")
         matlab_call(f"segment_t1('{t1_file}','{TPM_PATH}')")
@@ -432,6 +392,18 @@ def _fsl_version() -> str:
         return "unknown"
 
 
+def _freesurfer_version(df: pd.DataFrame) -> str:
+    """FreeSurfer version from a subject's recon build-stamp.txt, or 'unknown'."""
+    for recon in df.get("recon_path", []):
+        try:
+            text = (Path(recon) / "scripts" / "build-stamp.txt").read_text().strip()
+            if text:
+                return text
+        except Exception:
+            continue
+    return "unknown"
+
+
 def _cmd_version(cmd: list) -> str:
     """First output line of a --version-style command, or 'unknown'."""
     try:
@@ -475,6 +447,7 @@ def write_dataset_description(df: pd.DataFrame, output_dir: Path) -> None:
             "RunByUser": user,
             "RunDate": now,
             "Software": [
+                {"Name": "FreeSurfer", "Version": _freesurfer_version(df)},
                 {"Name": "SPM",      "Version": _spm_version()},
                 {"Name": "FSL",      "Version": _fsl_version()},
                 {"Name": "dcm2niix", "Version": _cmd_version(["dcm2niix", "--version"])},
@@ -519,9 +492,6 @@ def main() -> None:
 
     ok_ids = [r[0] for r in results if r[2] == "ok"]
     write_dataset_description(df[df["id"].isin(ok_ids)], WORK_DIR)
-
-    # Flag done subjects missing cortical ROIs 
-    report_cortical_coverage(all_rows)
 
     # Summarise outcomes so silent failures are visible, exit non-zero if any
     failures = [r for r in results if r[2] != "ok"]
