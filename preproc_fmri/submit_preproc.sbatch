@@ -20,6 +20,10 @@
 #   sbatch --job-name=testsub --cpus-per-task=2 preproc_fmri/submit_preproc.sbatch 000_S_0001
 
 set -euo pipefail
+
+# Reap MATLAB's lingering background daemon so the job exits cleanly
+trap 'pkill -s 0 -f MathWorksServiceHost 2>/dev/null || true' EXIT
+
 cd /home/jagust/rmorse/Desktop/hurst_exponent
 
 COHORT="${1:?pass a cohort: adni or bacs}"
