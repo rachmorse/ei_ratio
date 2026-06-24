@@ -38,7 +38,7 @@ ANNOT_FILES = {
     "rh": ROOT / "atlases" / "rh.Schaefer2018_400Parcels_7Networks_order.annot",
 }
 
-FREESURFER_HOME = "/usr/local/freesurfer_x86_64-8.1.0"
+FREESURFER_HOME = "/usr/local/freesurfer_x86_64-7.1.1"
 
 # Grab the fMRI preproc data and subs
 SUBS_CSV     = ROOT / "preproc_fmri" / "subjects_to_process.csv"

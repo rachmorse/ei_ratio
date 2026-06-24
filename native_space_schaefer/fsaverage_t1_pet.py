@@ -35,7 +35,7 @@ ANNOT_FILES = {
     "rh": ROOT / "hurst_exponent" / "atlases" / "rh.Schaefer2018_400Parcels_7Networks_order.annot",
 }
 
-FREESURFER_HOME = "/usr/local/freesurfer_x86_64-8.1.0"
+FREESURFER_HOME = "/usr/local/freesurfer_x86_64-7.1.1"
 
 
 class SessionArgs(NamedTuple):
