@@ -2,8 +2,8 @@
 #SBATCH --job-name=preproc          # overridden below per cohort
 #SBATCH --partition=neuro_q
 #SBATCH --nodes=1                   # all workers share one node
-#SBATCH --cpus-per-task=8           # cores = parallel subjects; 8 fits partial/busy nodes so it starts sooner
-#SBATCH --mem-per-cpu=8G            # ~6G observed peak per subject
+#SBATCH --cpus-per-task=20          # one core per worker (matches N_WORKERS=20), no oversubscription
+#SBATCH --mem=160G                  # 8G x 20 workers; guarantees worst-case per-subject peak
 #SBATCH --time=48:00:00
 #SBATCH --output=preproc_fmri/logs/%x_%j.log   # %x=job name (cohort), %j=job id; stderr folded in
 #SBATCH --error=preproc_fmri/logs/%x_%j.log
@@ -29,7 +29,7 @@ cd /home/jagust/rmorse/Desktop/hurst_exponent
 COHORT="${1:?pass a cohort: adni or bacs}"
 
 source venv/bin/activate
-export N_WORKERS=21                          # one subject at a time (set MATLAB_MULTITHREAD=True)
+export N_WORKERS=20                          # subjects processed in parallel (MATLAB single-threaded per subject)
 export PYTHONUNBUFFERED=1                    # flush prints live so progress/skips show in the log
 
 echo "Running cohort '${COHORT}' on $(hostname) with N_WORKERS=${N_WORKERS}"
