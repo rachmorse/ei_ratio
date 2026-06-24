@@ -12,9 +12,7 @@ import pandas as pd
 from nilearn.image import resample_to_img
 from scipy.ndimage import distance_transform_edt
 
-# subjects_to_process.csv (written by preproc_fmri/find_subjects_to_process.py)
-# contains all subjects which find_subjects_to_process uses to find each subject's matched
-# PET sessions
+# Pull the subs to process logic 
 sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
 from find_subjects_to_process import get_subjects_with_pet_sessions
 
@@ -26,7 +24,7 @@ ATLAS           = "schaefer400"
 MULTI           = False
 N_JOBS          = 10
 MATCH_THRESHOLD = 180                   # days: max allowed gap between fMRI and PET (PET branch)
-TEST_SUBJECT    = None                  # Set to a subject ID to run on one test subject only; None to run all
+TEST_SUBJECT    = None                  # Set to a subject ID to run on one test subject only. None to run all
 
 # For QC - the minimum fraction of Schaefer voxels that must fall inside the
 # raparc+aseg cortical ribbon. Below this, the registration is flagged as suspect.
@@ -42,12 +40,10 @@ ANNOT_FILES = {
 
 FREESURFER_HOME = "/usr/local/freesurfer_x86_64-8.1.0"
 
-# fMRI-space inputs, produced by preproc_fmri/run_preproc.py. Both cohorts are now
-# preprocessed against their FreeSurfer 7.1 recon (the recon_path in SUBS_CSV) and the
-# BOLD is coregistered to that recon's rnu, so the native-space atlas is built from the
-# same 7.1 surfaces/ribbon the BOLD is anchored to.
+# Grab the fMRI preproc data and subs
 SUBS_CSV     = ROOT / "preproc_fmri" / "subjects_to_process.csv"
 PREPROC_ROOT = ROOT / "data" / "fmri" / "preproc"
+
 # SPM coregistered-functional prefix per cohort (BACS has slice-time correction -> 'a').
 COREG_PREFIX = {"bacs": "craf", "adni": "crf"}
 
@@ -69,8 +65,7 @@ def fill_ribbon_holes(labels: np.ndarray, ribbon_data: np.ndarray) -> np.ndarray
     cortical ribbon without a Schaefer label, so each parcel under-covers cortex. This
     assigns every such ribbon voxel the label of its nearest already-labeled voxel,
     giving the atlas full ribbon coverage. The fill is done per hemisphere so a label 
-    can never bleed across hemispheres. Voxels outside the ribbon (WM, CSF) are left 
-    untouched.
+    does not cross hemispheres. Voxels outside the ribbon (WM, CSF) are left untouched.
 
     Args:
         labels: Int label volume (0 = unlabeled, 1-200 LH, 201-400 RH).
@@ -95,7 +90,7 @@ def fill_ribbon_holes(labels: np.ndarray, ribbon_data: np.ndarray) -> np.ndarray
 def process_subject_session(args: SessionArgs) -> bool:
     """Warps Schaefer atlas annotations to native T1 space for one subject/session.
 
-    Thin wrapper around _process_subject_session that ensures no exception can
+    Thin wrapper around _process_pet_subject_session that ensures no exception can
     escape a Pool worker, to avoid aborting a batch and discarding results. 
     Any failure is logged and reduced to a False return for the session.
 
@@ -107,14 +102,14 @@ def process_subject_session(args: SessionArgs) -> bool:
         True on success, False on any failure.
     """
     try:
-        return _process_subject_session(args)
+        return _process_pet_subject_session(args)
     except Exception as e:
         print(f"Unhandled error for {args.subject} ses-0{args.ses_num}: {e!r}")
         return False
 
 
-def _process_subject_session(args: SessionArgs) -> bool:
-    """Warps Schaefer atlas annotations to native T1 space for one subject/session.
+def _process_pet_subject_session(args: SessionArgs) -> bool:
+    """Warps Schaefer atlas annotations to native PET space for one subject/session.
 
     Gets the MRI run from the PET analysis folder (the rnu.nii symlink points 
     to the exact MRI the SUVR was generated from), then runs mri_surf2surf to
@@ -142,9 +137,6 @@ def _process_subject_session(args: SessionArgs) -> bool:
             print(f"Atlas annotation file not found: {annot}")
             return False
 
-    # The PET analysis folder symlinks rnu.nii (and raparc+aseg.nii, etc.) to the
-    # exact MRI/FreeSurfer run the SUVR was generated from, so resolve that link to
-    # the FreeSurfer directory instead of guessing the closest MRI session by date.
     analysis_dir = pet_path.parent
     rnu_path = analysis_dir / "rnu.nii"
     if not rnu_path.exists():
@@ -170,9 +162,6 @@ def _process_subject_session(args: SessionArgs) -> bool:
     ses_out_dir = output_dir / cohort / f"ses-0{ses_num}" / subject
     ses_out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Symlink this subject into the shared subjects env directory. An existing link
-    # may be stale (a different MRI session used on a prior run), which would run
-    # FreeSurfer against the wrong anatomical, so repoint it unless it already matches
     subject_env_name = f"{subject}_ses-0{ses_num}"
     subject_link = subjects_dir / subject_env_name
     fs_target = freesurfer_dir
@@ -264,10 +253,7 @@ def _process_subject_session(args: SessionArgs) -> bool:
     )
 
     # Step 4: Register rnu.nii (the T1 in PET/suvr_cereg space) to the FreeSurfer
-    # T1.mgz with mri_robust_register. Both are the same FreeSurfer nu (intensity-
-    # normalized) T1 -- rnu is just resliced into baseline-MRI space -- so this is a
-    # within-modality, same-scan rigid-body alignment. --satit auto-estimates the
-    # outlier sensitivity. The .lta is kept as a record of the transform.
+    # T1.mgz with mri_robust_register. 
     reg_file = ses_out_dir / f"{subject}_ses-0{ses_num}_rnu_to_t1.lta"
     if not reg_file.exists():
         cmd = [
@@ -286,7 +272,6 @@ def _process_subject_session(args: SessionArgs) -> bool:
             return False
 
     # Step 5: Resample combined atlas from T1.mgz to rnu.nii (PET) space.
-    # Deliverable 2: the atlas in PET/rnu space.
     pet_out = ses_out_dir / f"{subject}_ses-0{ses_num}_{ATLAS}_petspace.nii.gz"
     cmd = [
         "mri_vol2vol",
@@ -306,7 +291,7 @@ def _process_subject_session(args: SessionArgs) -> bool:
         return False
 
     # Step 6: QC: compare the atlas to the already generated raparc+aseg atlas
-    # which is correctly in PET space.  Failures are reported but the output 
+    # which is correctly in PET space. Failures are reported but the output 
     # is kept on disk for inspection.
     rap_path = pet_path.parent / "raparc+aseg.nii"
     if not rap_path.exists():
@@ -353,7 +338,7 @@ def process_fmri_subject(args) -> bool:
 
 
 def _process_fmri_subject(args) -> bool:
-    """Warps Schaefer to one subject's resting-state (rnu/BOLD) space.
+    """Warps Schaefer to one subject's resting-state space.
 
     Uses the FreeSurfer 7.1 recon (recon_path from SUBS_CSV) the BOLD was preprocessed
     against, projects fsaverage Schaefer onto that recon's T1, registers struct_1/rnu to
@@ -376,8 +361,7 @@ def _process_fmri_subject(args) -> bool:
             print(f"Atlas annotation file not found: {annot}")
             return False
 
-    # The recon the BOLD was preprocessed against (FS 7.1, from SUBS_CSV); its rnu was
-    # copied into struct_1 and the BOLD coregistered to it, so its surfaces/ribbon match.
+    # The recon the BOLD was preprocessed against (FS 7.1, from SUBS_CSV)
     freesurfer_dir = Path(recon_path)
     subject_t1 = freesurfer_dir / "mri" / "T1.mgz"
     if not subject_t1.exists():
@@ -385,8 +369,6 @@ def _process_fmri_subject(args) -> bool:
         return False
     print(f"{subject}: fMRI recon (FS 7.1) -> {freesurfer_dir}")
 
-    # run_preproc.py outputs: struct_1 holds the rnu the BOLD is coregistered to, the
-    # mean functional (its grid), and the DK atlas already resliced to that BOLD grid.
     struct_dir = PREPROC_ROOT / cohort / subject / "struct_1"
     rnu_path  = struct_dir / f"{subject}_rnu.nii"
     mean_path = struct_dir / f"{COREG_PREFIX[cohort]}{subject}_meanFunc_rest.nii"
@@ -479,9 +461,7 @@ def _process_fmri_subject(args) -> bool:
     t1_out = ses_out_dir / f"{subject}_ses-01_{ATLAS}_t1space.nii.gz"
     nib.save(nib.Nifti1Image(combined_data.astype(np.int32), lh_img.affine), t1_out)
 
-    # Step 4: register struct_1/rnu (the BOLD's coregistration target) to the recon T1.mgz.
-    # Distinct filename + always recompute: the PET branch writes a same-named .lta to this
-    # same path, and the transform must match the *current* recon, so never reuse a cached one.
+    # Step 4: register struct_1/rnu to the recon T1.mgz
     reg_file = ses_out_dir / f"{subject}_ses-01_fmri_rnu_to_t1.lta"
     cmd = [
         "mri_robust_register",
@@ -498,7 +478,7 @@ def _process_fmri_subject(args) -> bool:
         t1_out.unlink(missing_ok=True)
         return False
 
-    # Step 5: resample the atlas from T1.mgz into struct_1's rnu space.
+    # Step 5: resample the atlas from T1.mgz into struct_1's rnu space
     rnu_out = ses_out_dir / f"{subject}_ses-01_{ATLAS}_rnuspace.nii.gz"
     cmd = [
         "mri_vol2vol",
@@ -517,20 +497,15 @@ def _process_fmri_subject(args) -> bool:
         t1_out.unlink(missing_ok=True)
         return False
 
-    # Step 6: nearest-neighbour resample Schaefer (rnu space) onto the mean-functional
-    # (BOLD) grid; rnu and the BOLD share world coordinates. The DK atlas in BOLD space
-    # is reused straight from preproc (already resliced to this grid).
+    # Step 6: nearest-neighbour resample Schaefer (rnu space) onto the mean-functional grid
     mean_img  = nib.load(mean_path)
     fmri_out  = ses_out_dir / f"{subject}_ses-01_{ATLAS}_fmrispace.nii.gz"
-    dk_out    = ses_out_dir / f"{subject}_ses-01_DK_fmrispace.nii.gz"
     nib.save(resample_to_img(nib.load(rnu_out), mean_img, interpolation="nearest"), fmri_out)
-    nib.save(nib.load(dk_bold), dk_out)  # re-save (.nii -> .nii.gz); data/grid unchanged
 
-    # Step 7: QC: fraction of Schaefer voxels inside the DK cortical ribbon. Resample the
-    # DK onto the Schaefer grid first so the overlap is computed voxel-for-voxel.
+    # Step 7: QC: fraction of Schaefer voxels inside the DK cortical ribbon
     atlas_img  = nib.load(fmri_out)
     atlas_mask = atlas_img.get_fdata() > 0
-    dk_data    = resample_to_img(nib.load(dk_out), atlas_img, interpolation="nearest").get_fdata()
+    dk_data    = nib.load(dk_bold).get_fdata()
     cortex     = (dk_data >= 1000) & (dk_data < 3000)
     frac = (atlas_mask & cortex).sum() / atlas_mask.sum() if atlas_mask.any() else 0.0
     if frac < QC_CORTEX_FRAC_MIN:
@@ -540,7 +515,7 @@ def _process_fmri_subject(args) -> bool:
     else:
         print(f"QC OK ({subject}): {frac:.3f} of Schaefer voxels on cortex")
 
-    # Remove intermediates; keep the BOLD-grid Schaefer + DK and the .lta record.
+    # Remove intermediates. Keep the BOLD-grid Schaefer and the .lta record.
     for hemi in ("lh", "rh"):
         (ses_out_dir / f"{subject}_ses-01_{ATLAS}_t1_{hemi}.nii.gz").unlink(missing_ok=True)
         (ses_out_dir / f"{hemi}.Schaefer2018_400Parcels_7Networks_order.annot").unlink(missing_ok=True)
@@ -552,11 +527,7 @@ def _process_fmri_subject(args) -> bool:
 
 
 def load_preproc_subjects(cohort: str) -> pd.DataFrame:
-    """Returns the preproc CSV rows for one cohort (the canonical subject list).
-
-    subjects_to_process.csv (from find_subjects_to_process.py) drives both
-    branches: the fMRI branch reads recon_path from it, and the PET branch uses its
-    `id` column to restrict the matched PET sessions to these subjects.
+    """Returns the preproc CSV rows for one cohort.
 
     Args:
         cohort: Cohort name ('bacs' or 'adni').
@@ -571,7 +542,7 @@ def load_preproc_subjects(cohort: str) -> pd.DataFrame:
     return df
 
 
-def get_sessions_to_process(
+def get_pet_sessions_to_process(
     output_dir: Path, cohort: str, subjects_dir: Path
 ) -> list[SessionArgs]:
     """Returns SessionArgs tuples for PET sessions not yet processed.
@@ -663,7 +634,7 @@ def main():
                 sessions = get_fmri_subjects_to_process(output_dir, cohort, subjects_dir)
                 worker   = process_fmri_subject
             else:
-                sessions = get_sessions_to_process(output_dir, cohort, subjects_dir)
+                sessions = get_pet_sessions_to_process(output_dir, cohort, subjects_dir)
                 worker   = process_subject_session
 
             if not sessions:
