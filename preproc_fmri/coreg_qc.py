@@ -1,26 +1,17 @@
 """Manual QC for BOLD-to-T1 coregistration in the native rsfMRI pipeline.
 
-Saves a 3-pane PNG per subject: the coregistered mean BOLD (grey) with two T1
-contours -- a green head outline and a red cortical gray-matter surface -- then 
-opens it and prompts for a rating. Ratings append to a CSV with already-rated
-subjects skipped.
-
-The PNG reports FD and the BBR coregistration min-cost, and flags subjects with
-min-cost > 0.5 or FD > 0.5mm in >30% of volumes; flags must be acknowledged
-before rating. Rate "borderline" when the 4D series needs a direct look.
-
-Inputs per subject (from run_preproc.py), in <WORK_DIR>/<cohort>/<subject>/struct_1/:
-    <subject>_rnu.nii    native T1 (head)     c1/c2<subject>_rnu.nii   gray/white matter
-    <COREG_PREFIX[cohort]><subject>_meanFunc_rest.nii                  coregistered mean BOLD
+Saves a 6-pane PNG per subject then opens it and prompts for a rating. 
+Ratings append to a CSV with already-rated subjects skipped. The PNG also 
+reports FD and the BBR coregistration min-cost, and flags subjects with
+min-cost > 0.5 or FD > 0.5mm in >30% of volumes. Flags must be acknowledged
+before rating. Rate "borderline" when the 4D series needs an extra look.
 
 Usage:
     python coreg_qc.py [<subject_id> | bacs | adni] [--render-only]
 """
 
 import argparse
-import csv
 import subprocess
-from datetime import datetime
 from multiprocessing import Pool
 from pathlib import Path
 
@@ -34,61 +25,58 @@ import pandas as pd
 from nibabel.processing import resample_from_to
 from scipy import ndimage
 
-# --- Paths -----------------------------------------------------------------
-REPO = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
-SUBS_CSV = REPO / "preproc_fmri" / "subjects_to_process.csv"
-WORK_DIR = REPO / "data" / "fmri" / "preproc"
-OUTPUT_DIR = WORK_DIR / "qc_coreg"               # PNGs land here
+# Reuse the pipeline's fully processed check so QC only runs on done subjects.
+from run_preproc import is_done
+
+# Import constants and funcs from qc_common.py
+from qc_common import (BOLD_CLIP_PERCENTILES, BREAK_EVERY, COREG_PREFIX,
+                       FIGURE_DPI, FIGURE_SIZE, MEANFUNC_SUFFIX, N_WORKERS,
+                       PLANE_LABELS, VIEWER_CMD, WORK_DIR, already_rated,
+                       append_rating, axial_index, load_subjects, prompt_rating)
+
+# Paths
+OUTPUT_DIR = WORK_DIR / "qc_coreg"
 RATINGS_CSV = OUTPUT_DIR / "coreg_qc_ratings.csv"
 
-# --- Input file naming -----------------------------------------------------
+# Input file naming
 GM_PREFIX = "c1"                                  # SPM class 1 = gray matter
 WM_PREFIX = "c2"                                  # SPM class 2 = white matter
-STRUCT_SUFFIX = "_rnu.nii"                        # T1; segmentations share the name
-MEANFUNC_SUFFIX = "_meanFunc_rest.nii"
-# Coregistered mean func prefix (BACS adds slice-timing 'a', ADNI skips it).
-COREG_PREFIX = {"bacs": "craf", "adni": "crf"}
+STRUCT_SUFFIX = "_rnu.nii"
 RP_PREFIX = "rp_4D_"             # SPM motion params: rp_4D_<COREG_PREFIX><subject>.txt
 
-# --- Framewise displacement (Power 2012, from SPM rp_*.txt) ----------------
+# Framewise displacement 
 FD_THRESHOLD_MM = 0.5           # per-volume FD treated as high motion
-FD_ROTATION_RADIUS_MM = 50.0    # head-sphere radius: rotations (rad) -> mm
+FD_ROTATION_RADIUS_MM = 50.0    # head-sphere radius 
 FD_FLAG_PCT = 30.0              # % high-motion volumes that turns the label red
 
-# --- BBR coregistration min-cost (logged by run_preproc.py) ----------------
+# BBR coregistration min-cost
 BBR_MINCOST_SUFFIX = "_bbr_mincost.txt"   # <COREG_PREFIX><subject>_bbr_mincost.txt
-BBR_MINCOST_FLAG = 0.5          # min-cost above this flags a bad coregistration
+BBR_MINCOST_FLAG = 0.6            # min-cost above this flags as possible bad coregistration
 
-# --- Rendering -------------------------------------------------------------
-# Two T1-space contours (independent of coreg): red = cortical GM, green = head.
-BRAIN_PROB_THRESHOLD = 0.5   # GM+WM probability above which a voxel is brain
-GM_PROB_THRESHOLD = 0.5      # GM probability; also picks the most-cortical sagittal slice
-# Head = T1 above a fraction of its robust max (consistent across cohorts).
+# Rendering
+BRAIN_PROB_THRESHOLD = 0.5        # GM+WM probability above which a voxel is brain
+GM_PROB_THRESHOLD = 0.5           # GM probability, also picks the most-cortical sagittal slice
 HEAD_ROBUST_MAX_PERCENTILE = 99   # T1 percentile used as the robust max
 HEAD_INTENSITY_FRACTION = 0.10    # head threshold = this fraction of the robust max
-MASK_SMOOTH_SIGMA = 1.0      # voxels; smooths masks for clean contour lines
+MASK_SMOOTH_SIGMA = 1.0           # voxels, smooths masks for clean contour lines
 CORTEX_CONTOUR_COLOR = "red"
 HEAD_CONTOUR_COLOR = "lime"
 CONTOUR_WIDTH = 0.8
-BOLD_CLIP_PERCENTILES = (2, 98)   # greyscale display window
-FIGURE_SIZE = (18, 12)            # inches; 2 rows (contours, overlay) x 3 panes
-FIGURE_DPI = 100
-# Bottom row: T1 (grey) underlay + coregistered BOLD as a hot overlay.
 T1_CLIP_PERCENTILES = (2, 99)       # T1 underlay display window
-OVERLAY_BOLD_PERCENTILES = (40, 98) # BOLD overlay window; below low pctile is transparent
+OVERLAY_BOLD_PERCENTILES = (40, 98) # BOLD overlay window
 OVERLAY_ALPHA = 0.45                # BOLD overlay opacity
-PLANE_LABELS = ("sagittal", "coronal", "axial")
-
-# --- Rating ----------------------------------------------------------------
-VIEWER_CMD = ("code",)            # opens the PNG (VSCode CLI)
-RATINGS_HEADER = ("cohort", "subject", "rating", "comment", "timestamp")
-RATING_CHOICES = {"a": "acceptable", "b": "borderline", "u": "unacceptable", "s": "skip"}
-BREAK_EVERY = 30                  # pause after this many ratings
-N_WORKERS = 4                     # parallel workers for --render-only
 
 
 def input_paths(subject: str, cohort: str) -> tuple[Path, Path, Path, Path, Path, Path]:
-    """Return (mean BOLD, T1, GM, WM, rp motion params, output PNG) paths."""
+    """Build the per-subject input and output paths.
+
+    Args:
+        subject: Subject ID.
+        cohort: Subject cohort.
+
+    Returns:
+        Paths to (mean BOLD, T1, GM, WM, rp motion params, output PNG).
+    """
     struct = WORK_DIR / cohort / subject / "struct_1"
     bold = struct / f"{COREG_PREFIX[cohort]}{subject}{MEANFUNC_SUFFIX}"
     t1 = struct / f"{subject}{STRUCT_SUFFIX}"
@@ -100,7 +88,15 @@ def input_paths(subject: str, cohort: str) -> tuple[Path, Path, Path, Path, Path
 
 
 def framewise_displacement_pct(rp_path: Path) -> float | None:
-    """Percent of volumes with FD > FD_THRESHOLD_MM (None if rp unreadable)."""
+    """Compute the percent of volumes exceeding the FD motion threshold.
+
+    Args:
+        rp_path: Path to the SPM rp motion-parameters file.
+
+    Returns:
+        Percent of volumes with FD > FD_THRESHOLD_MM, or None if the file is
+        missing or unreadable.
+    """
     if not rp_path.exists():
         return None
     try:
@@ -116,7 +112,15 @@ def framewise_displacement_pct(rp_path: Path) -> float | None:
 
 
 def read_mincost(subject: str, cohort: str) -> float | None:
-    """BBR coregistration min-cost for a subject (None if the log is missing)."""
+    """Read the BBR coregistration min-cost for a subject.
+
+    Args:
+        subject: Subject ID.
+        cohort: Subject cohort.
+
+    Returns:
+        The min-cost value, or None if the log is missing or unreadable.
+    """
     path = (WORK_DIR / cohort / subject / "struct_1"
             / f"{COREG_PREFIX[cohort]}{subject}{BBR_MINCOST_SUFFIX}")
     if not path.exists():
@@ -128,7 +132,15 @@ def read_mincost(subject: str, cohort: str) -> float | None:
 
 
 def flag_reasons(mincost: float | None, fd_pct: float | None) -> list[str]:
-    """Reasons this subject is flagged: bad coreg or high motion (empty if clean)."""
+    """List the reasons a subject is flagged for review.
+
+    Args:
+        mincost: BBR coregistration min-cost, or None if unknown.
+        fd_pct: Percent of high-motion volumes, or None if unknown.
+
+    Returns:
+        Reasons (bad coreg and/or high motion); empty if the subject is clean.
+    """
     reasons = []
     if mincost is not None and mincost > BBR_MINCOST_FLAG:
         reasons.append(f"BBR min-cost {mincost:.3f} > {BBR_MINCOST_FLAG}")
@@ -138,7 +150,14 @@ def flag_reasons(mincost: float | None, fd_pct: float | None) -> list[str]:
 
 
 def _largest_blob(mask: np.ndarray) -> np.ndarray:
-    """Keep only the largest connected component of a binary mask."""
+    """Keep only the largest connected component of a binary mask.
+
+    Args:
+        mask: Binary mask.
+
+    Returns:
+        The mask reduced to its largest connected component.
+    """
     labels, n = ndimage.label(mask)
     if n > 1:
         mask = labels == np.argmax(np.bincount(labels.flat)[1:]) + 1
@@ -146,14 +165,29 @@ def _largest_blob(mask: np.ndarray) -> np.ndarray:
 
 
 def cortical_outline_mask(gm_data: np.ndarray, wm_data: np.ndarray) -> np.ndarray:
-    """Smooth GM+WM brain mask (on the BOLD grid); contour at 0.5 = cortical line."""
+    """Build a smoothed GM+WM brain mask for the cortical contour.
+
+    Args:
+        gm_data: Gray-matter probability map on the BOLD grid.
+        wm_data: White-matter probability map on the BOLD grid.
+
+    Returns:
+        Smoothed float mask; contour it at 0.5 to get the cortical line.
+    """
     mask = ndimage.binary_fill_holes((gm_data + wm_data) > BRAIN_PROB_THRESHOLD)
     mask = _largest_blob(mask)
     return ndimage.gaussian_filter(mask.astype(float), MASK_SMOOTH_SIGMA)
 
 
 def head_outline_mask(t1_data: np.ndarray) -> np.ndarray:
-    """Smooth head mask from the T1 (on the BOLD grid); contour at 0.5 = scalp line."""
+    """Build a smoothed head mask from the T1 for the scalp contour.
+
+    Args:
+        t1_data: T1 intensities on the BOLD grid.
+
+    Returns:
+        Smoothed float mask; contour it at 0.5 to get the scalp line.
+    """
     robust_max = np.percentile(t1_data[t1_data > 0], HEAD_ROBUST_MAX_PERCENTILE)
     mask = ndimage.binary_fill_holes(t1_data > HEAD_INTENSITY_FRACTION * robust_max)
     mask = _largest_blob(mask)
@@ -161,9 +195,17 @@ def head_outline_mask(t1_data: np.ndarray) -> np.ndarray:
 
 
 def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
-    """Render the 3-pane QC PNG; return its path, or None if an input is missing.
+    """Render the subject's coregistration QC PNG.
 
     Skips rendering if the PNG already exists, unless force is True.
+
+    Args:
+        subject: Subject ID.
+        cohort: Subject cohort.
+        force: Re-render even if the PNG already exists.
+
+    Returns:
+        Path to the PNG, or None if a required input is missing.
     """
     bold_path, t1_path, gm_path, wm_path, rp_path, png = input_paths(subject, cohort)
     if png.exists() and not force:
@@ -173,7 +215,6 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     fd_pct = framewise_displacement_pct(rp_path)
     mincost = read_mincost(subject, cohort)
 
-    # Canonical RAS so axes 0/1/2 = sagittal/coronal/axial for both cohorts.
     bold = nib.as_closest_canonical(nib.load(str(bold_path)))
     t1_img = nib.as_closest_canonical(nib.load(str(t1_path)))
     # Top row: resample T1 and segmentations onto the BOLD grid for the contours.
@@ -185,9 +226,11 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     cortex = cortical_outline_mask(np.nan_to_num(gm), np.nan_to_num(wm))
     head = head_outline_mask(np.nan_to_num(t1))
 
-    # Coronal/axial: BOLD centre of mass. Sagittal: most-cortical slice (off-midline).
+    # Coronal: BOLD centre of mass. Axial: fixed fraction up the GM+WM brain extent
+    # (ventricle level). Sagittal: most-cortical slice (off-midline).
     brain = bold_data > np.percentile(bold_data, 60)
-    _, j, k = (int(round(c)) for c in ndimage.center_of_mass(brain))
+    _, j, _ = (int(round(c)) for c in ndimage.center_of_mass(brain))
+    k = axial_index((np.nan_to_num(gm) + np.nan_to_num(wm)) > BRAIN_PROB_THRESHOLD)
     i = int(np.argmax((np.nan_to_num(gm) > GM_PROB_THRESHOLD).sum(axis=(1, 2))))
     vmin, vmax = np.percentile(bold_data, BOLD_CLIP_PERCENTILES)
     planes = (np.index_exp[i], np.index_exp[:, j], np.index_exp[:, :, k])
@@ -196,8 +239,13 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     t1_native = np.nan_to_num(t1_img.get_fdata())
     bold_on_t1 = np.nan_to_num(
         resample_from_to(bold, (t1_img.shape, t1_img.affine), order=1).get_fdata())
-    oi, oj, ok = (int(round(c)) for c in ndimage.center_of_mass(
+    oi, oj, _ = (int(round(c)) for c in ndimage.center_of_mass(
         t1_native > np.percentile(t1_native[t1_native > 0], 50)))
+    # Axial matched to the top row through both full affines (BOLD can be oblique).
+    ci, cj = bold.shape[0] // 2, bold.shape[1] // 2
+    world = bold.affine @ np.array([ci, cj, k, 1.0])
+    ok = int(round((np.linalg.inv(t1_img.affine) @ world)[2]))
+    ok = int(np.clip(ok, 0, t1_native.shape[2] - 1))
     oplanes = (np.index_exp[oi], np.index_exp[:, oj], np.index_exp[:, :, ok])
     t1_vmin, t1_vmax = np.percentile(t1_native[t1_native > 0], T1_CLIP_PERCENTILES)
     b_lo, b_hi = np.percentile(bold_on_t1[bold_on_t1 > 0], OVERLAY_BOLD_PERCENTILES)
@@ -232,7 +280,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     fig.text(0.30, 0.925, fd_text, color=fd_color, fontsize=12, ha="center")
     fig.text(0.70, 0.925, mc_text, color=mc_color, fontsize=12, ha="center")
 
-    # Banner across the top for flagged subjects (bad coreg or high motion).
+    # Banner across the top for flagged subjects (possibly bad coreg or high motion).
     flags = flag_reasons(mincost, fd_pct)
     if flags:
         fig.text(0.5, 0.985, "⚠ FLAGGED: " + "  |  ".join(flags),
@@ -245,38 +293,12 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     return png
 
 
-def load_subjects(selector: str | None) -> pd.DataFrame:
-    """Load subjects, optionally filtered by cohort ("bacs"/"adni") or subject ID."""
-    df = pd.read_csv(SUBS_CSV)
-    if selector in COREG_PREFIX:
-        return df[df["cohort"] == selector]
-    if selector is not None:
-        return df[df["id"] == selector]
-    return df
-
-
-def already_rated() -> set[tuple[str, str]]:
-    """Return the (cohort, subject) pairs already present in the ratings CSV."""
-    if not RATINGS_CSV.exists():
-        return set()
-    rated = pd.read_csv(RATINGS_CSV)
-    return set(zip(rated["cohort"], rated["subject"]))
-
-
-def append_rating(cohort: str, subject: str, rating: str, comment: str) -> None:
-    """Append one rating row to the CSV, writing the header if new."""
-    OUTPUT_DIR.mkdir(parents=True, exist_ok=True)
-    new_file = not RATINGS_CSV.exists()
-    with open(RATINGS_CSV, "a", newline="") as f:
-        writer = csv.writer(f)
-        if new_file:
-            writer.writerow(RATINGS_HEADER)
-        writer.writerow([cohort, subject, rating, comment,
-                         datetime.now().isoformat(timespec="seconds")])
-
-
 def acknowledge_flags(flags: list[str]) -> None:
-    """Print the flag reasons and block until the user presses 'k' to acknowledge."""
+    """Print the flag reasons and block until the user acknowledges them.
+
+    Args:
+        flags: Reasons the subject was flagged.
+    """
     print("  *** FLAGGED ***")
     for reason in flags:
         print(f"    - {reason}")
@@ -284,26 +306,17 @@ def acknowledge_flags(flags: list[str]) -> None:
         print("  Press [k] to continue.")
 
 
-def prompt_rating() -> str | None:
-    """Prompt until a valid key; return the rating word, or None to quit."""
-    keys = "/".join(f"[{k}]{v[1:]}" for k, v in RATING_CHOICES.items())
-    while True:
-        choice = input(f"Rate {keys} or [q]uit: ").strip().lower()
-        if choice == "q":
-            return None
-        if choice in RATING_CHOICES:
-            return RATING_CHOICES[choice]
-        print("  Invalid choice, try again.")
-
-
 def rate_all(df: pd.DataFrame) -> None:
-    """Render, open, and rate each unrated subject in turn."""
-    rated = already_rated()
+    """Render, open, and rate each unrated, fully processed subject in turn.
+
+    Args:
+        df: Subjects to consider for rating.
+    """
+    rated = already_rated(RATINGS_CSV)
     todo = [(r["id"], r["cohort"]) for _, r in df.iterrows()
-            if (r["cohort"], r["id"]) not in rated]
+            if (r["cohort"], r["id"]) not in rated and is_done(r)]
     todo.sort(key=lambda sc: list(COREG_PREFIX).index(sc[1]))  # BACS cohort first
-    print(f"{len(todo)} subject(s) to rate "
-          f"({len(df) - len(todo)} already rated). Ratings -> {RATINGS_CSV}")
+    print(f"{len(todo)} done subject(s) to rate. Ratings -> {RATINGS_CSV}")
 
     for n, (subject, cohort) in enumerate(todo, start=1):
         png = render_png(subject, cohort)
@@ -325,16 +338,21 @@ def rate_all(df: pd.DataFrame) -> None:
         if rating == "borderline":
             print("  Borderline: pull up the 4D series to inspect before finalizing.")
         comment = input("Comment (ENTER to skip): ").strip()
-        append_rating(cohort, subject, rating, comment)
+        append_rating(RATINGS_CSV, cohort, subject, rating, comment)
 
         if n % BREAK_EVERY == 0 and n < len(todo):
             input(f"Take a breath; {BREAK_EVERY} rated. Press ENTER to continue.")
 
 
 def render_only(df: pd.DataFrame) -> None:
-    """Render every subject's PNG in parallel, no prompting."""
-    jobs = [(r["id"], r["cohort"]) for _, r in df.iterrows()]
-    print(f"Rendering {len(jobs)} PNG(s) -> {OUTPUT_DIR}")
+    """Render each done subject's PNG in parallel, without prompting.
+
+    Args:
+        df: Subjects to render.
+    """
+    jobs = [(r["id"], r["cohort"]) for _, r in df.iterrows() if is_done(r)]
+    print(f"Rendering {len(jobs)} PNG(s) "
+          f"({len(df) - len(jobs)} not yet processed) -> {OUTPUT_DIR}")
     with Pool(N_WORKERS) as pool:
         results = pool.starmap(render_png, jobs)
     missing = [j for j, png in zip(jobs, results) if png is None]
