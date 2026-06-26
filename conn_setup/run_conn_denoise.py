@@ -286,6 +286,10 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
         print(f"=== {subject} done -> {out_ds8} ===")
         return out_ds8
     finally:
+        # Remove CONN's eroded aCompCor tissue masks left in struct_1.
+        for col in ("grey", "white", "csf"):
+            mask = Path(row[col])
+            mask.with_name("e" + mask.name).unlink(missing_ok=True)
         if keep:
             print(f"Kept scratch project at {proj_dir}")
         else:
