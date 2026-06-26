@@ -6,6 +6,8 @@ Computes and visualises the Hurst exponent (H) per brain region using resting-st
 
 - [Folders](#folders)
   - [preproc_fmri](#preproc_fmri)
+  - [conn_setup](#conn_setup)
+  - [native_space_schaefer](#native_space_schaefer)
   - [fmri_hurst](#fmri_hurst)
   - [pet_suvr](#pet_suvr)
 - [Top-level scripts](#top-level-scripts)
@@ -16,17 +18,34 @@ Computes and visualises the Hurst exponent (H) per brain region using resting-st
 ### preproc_fmri
 Native-space rsfMRI preprocessing with SPM12 for the BACS and ADNI cohorts.
 - **Scripts:**
-    - `find_subjects_to_preprocess.py`: Scans the BACS and ADNI sources, applies inclusion filters (age, FTP PET within 180 days, recon-all 7.1), keeps each subject's earliest qualifying session, and writes `subjects_to_preprocess.csv`.
-    - `run_preproc.py`: Runs the per-subject SPM pipeline (the `pipeline_scripts/` steps below) for the subjects in `subjects_to_preprocess.csv`.
+    - `find_subjects_to_process.py`: Scans the BACS and ADNI sources, applies inclusion filters (age, FTP PET within 180 days, recon-all 7.1), keeps each subject's earliest qualifying session, and writes `subjects_to_process.csv`.
+    - `run_preproc.py`: Runs the per-subject pipeline (the `pipeline_scripts/` steps below) for the subjects in `subjects_to_process.csv`.
     - `smooth_fmri.py`: Applies an 8mm FWHM smoothing with SPM.
-- **Pipeline scripts** (`pipeline_scripts/`, the MATLAB/SPM steps called by `run_preproc.py`):
+- **Pipeline scripts** (`pipeline_scripts/`, the steps called by `run_preproc.py`):
     - `stc_multiband.m`: Slice-time correction (BACS only; ADNI skips it given its low TR).
     - `realign.m`: Motion-corrects the EPI frames to each other.
-    - `coregister_to_t1.m`: Aligns the EPI to the subject's native T1.
+    - `coregister_to_t1_bbr.py`: Boundary-based registration (BBR) of the EPI to the subject's native T1 using FreeSurfer `bbregister`.
     - `make_4d.m`: Merges the corrected frames into one 4D NIfTI.
     - `segment_t1.m`: Tissue-segments the T1 with SPM priors.
     - `reslice_aparcaseg.m`: Resamples the aparc+aseg parcellation into BOLD space.
+- **QC scripts** (visual QC run after `run_preproc.py`):
+    - `coreg_qc.py`: Renders a BOLD-to-T1 overlay PNG per subject and prompts for an acceptable/borderline/unacceptable rating, flagging high motion or BBR min-cost.
+    - `reslice_qc.py`: Same rating workflow for the aparc+aseg resliced onto BOLD, for subjects that passed `coreg_qc.py`.
+    - `exclude_unacceptable.py`: Moves subjects rated unacceptable in coreg QC into `excluded_coreg/` so the pipeline skips them (dry run unless `--apply`).
+    - `qc_common.py`: Shared constants and rating helpers used by both QC scripts.
 - **`submit_preproc.sbatch`**: SLURM submission script that runs one cohort's preprocessing as a single job.
+
+### conn_setup
+Native-space CONN denoising (aCompCor, motion, scrubbing) of the smoothed BOLD.
+- **Scripts:**
+    - `build_denoise_manifest.py`: Builds the per-subject manifest of inputs CONN needs, writing `conn_denoise_manifest.csv`.
+    - `run_conn_denoise.py`: Runs CONN Setup and denoising for one subject (or a manifest row by index), writing the denoised `ds8` 4D BOLD.
+    - `conn_denoise_subject.m`: MATLAB step that builds the single-subject CONN project and applies the denoising model.
+- **`submit_conn_denoise.sbatch`**: SLURM array submission script that denoises one subject per task.
+
+### native_space_schaefer
+- **Scripts:**
+    - `fsaverage_t1_pet_fmri.py`: Projects the fsaverage Schaefer 400 atlas into each subject's native PET and/or BOLD space, with QC against the pipeline's raparc+aseg.
 
 ### fmri_hurst
 - **Scripts:**
