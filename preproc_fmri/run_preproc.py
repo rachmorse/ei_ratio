@@ -63,7 +63,8 @@ from coregister_to_t1_bbr import coregister_to_t1_bbr
 # Configure
 REPO     = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
 SUBS_CSV = Path(__file__).parent / "subjects_to_process.csv"
-WORK_DIR = REPO / "data" / "fmri" / "preproc"          
+WORK_DIR = REPO / "data" / "fmri" / "preproc"
+EXCLUDED_DIR = WORK_DIR / "excluded_coreg"             # coreg-QC failures quarantined here
 PIPELINE = REPO / "preproc_fmri" / "pipeline_scripts"  # the .m steps
 UTILS    = REPO / "preproc_fmri" / "utilities"         # dirr, SetOrigin, spm_mean_tool, LUT
 
@@ -219,8 +220,14 @@ def stage_struct(row: pd.Series, struct_dir: Path) -> None:
     shutil.copy(recon / "raparc+aseg.nii", struct_dir / f"{subject}_raparc+aseg.nii")
 
 
+def is_excluded(row: pd.Series) -> bool:
+    """True if the subject is quarantined in excluded_coreg/ (failed coreg QC).
+    Skip sub so a rerun doesn't recreate a duplicate in the main tree."""
+    return (EXCLUDED_DIR / row["cohort"] / row["id"]).exists()
+
+
 def is_done(row: pd.Series) -> bool:
-    """True only if a subject is fully and cleanly processed. False wipes 
+    """True only if a subject is fully and cleanly processed. False wipes
     the subject and reruns it. Subs need:
       - final 4D BOLD with the expected number of volumes
       - resliced aseg+aparc parcellation on 4D grid with expected labels
@@ -279,7 +286,10 @@ def process_subject(row: pd.Series) -> tuple:
     struct_dir = WORK_DIR / cohort / subject / "struct_1"
     coreg_prefix = "cr" + ("a" + RAW_PREFIX if p["do_stc"] else RAW_PREFIX)
 
-    # Safety net for reruns 
+    # Safety net for reruns
+    if is_excluded(row):
+        print(f"=== {subject} excluded (coreg QC), skipping ===")
+        return (subject, cohort, "ok", "excluded_coreg")
     if is_done(row):
         print(f"=== {subject} already done, skipping ===")
         return (subject, cohort, "ok", f"4D_{coreg_prefix}{subject}.nii.gz")
@@ -310,12 +320,14 @@ def process_subject(row: pd.Series) -> tuple:
         mean_func    = struct_dir / f"{coreg_prefix}{subject}_meanFunc_rest.nii"
 
         matlab_call(f"realign('{rest_dir}',{p['n_vols']},'{realign_in}')")
-        # SPM NMI coreg replaced by BBR. Original call:
-        # matlab_call(f"coregister_to_t1('{rest_dir}','{struct_dir}','{subject}',"
-        #             f"'{t1_file}',{p['n_vols']},'{coreg_in}')")
+
+        # Coregister to T1 with BBR
         recon_path = Path(row["recon_path"])
+        # adni3fmri frames have a subject-specific z-axis slice reversal so let BBR
+        # try both orientations and keep the better one 
         mincost = coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file,
-                                       recon_path, p["n_vols"], coreg_in)
+                                       recon_path, p["n_vols"], coreg_in,
+                                       check_flip=row["source"] == "adni3fmri")
         # Log the BBR min-cost per subject for QC threshold calibration
         if mincost == mincost:  
             (struct_dir / f"{coreg_prefix}{subject}_bbr_mincost.txt").write_text(
@@ -459,12 +471,12 @@ def write_dataset_description(df: pd.DataFrame, output_dir: Path) -> None:
         },
     }
 
-    out_file = output_dir / f"dataset_description_{now}.json"
+    out_file = output_dir / f"preproc_dataset_description_{now}.json"
     try:
         out_file.write_text(json.dumps(description, indent=2))
         print(f"Wrote dataset description: {out_file}")
     except Exception as e:
-        print(f"Error writing dataset_description.json: {e}")
+        print(f"Error writing {out_file.name}: {e}")
 
 
 def main() -> None:
@@ -478,11 +490,13 @@ def main() -> None:
             df = df[df["id"] == arg]
     WORK_DIR.mkdir(parents=True, exist_ok=True)
 
-    # Pre-filter already-done subjects so the count reflects what will actually run
+    # Pre-filter done + excluded subjects so the count reflects what will actually run
     all_rows = [row for _, row in df.iterrows()]
-    rows     = [row for row in all_rows if not is_done(row)]
-    print(f"Subjects: {len(all_rows)} total | {len(all_rows) - len(rows)} already done | "
-          f"{len(rows)} to process  |  WORK_DIR: {WORK_DIR}")
+    excluded = [row for row in all_rows if is_excluded(row)]
+    rows     = [row for row in all_rows if not is_done(row) and not is_excluded(row)]
+    done     = len(all_rows) - len(rows) - len(excluded)
+    print(f"Subjects: {len(all_rows)} total | {done} already done | "
+          f"{len(excluded)} excluded (coreg QC) | {len(rows)} to process  |  WORK_DIR: {WORK_DIR}")
 
     if MULTI:
         with Pool(N_WORKERS) as pool:
