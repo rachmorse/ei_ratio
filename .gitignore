@@ -12,6 +12,8 @@ conn_setup/logs/
 tmp/
 preproc_fmri/bacs/
 preproc_fmri/adni/
+preproc_fmri/nmi_coreg/
 preproc_fmri/utilities/
 preproc_fmri/logs/
+native_space_schaefer/logs/
 *.csv
