@@ -25,8 +25,9 @@ import pandas as pd
 from nibabel.processing import resample_from_to
 from scipy import ndimage
 
-# Reuse the pipeline's fully processed check so QC only runs on done subjects.
-from run_preproc import is_done
+# Reuse the pipeline's fully processed check so QC only runs on done subjects,
+# and its excluded check so coreg-QC failures aren't miscounted as unprocessed
+from run_preproc import is_done, is_excluded
 
 # Import constants and funcs from qc_common.py
 from qc_common import (BOLD_CLIP_PERCENTILES, BREAK_EVERY, COREG_PREFIX,
@@ -316,7 +317,9 @@ def rate_all(df: pd.DataFrame) -> None:
     todo = [(r["id"], r["cohort"]) for _, r in df.iterrows()
             if (r["cohort"], r["id"]) not in rated and is_done(r)]
     todo.sort(key=lambda sc: list(COREG_PREFIX).index(sc[1]))  # BACS cohort first
-    print(f"{len(todo)} done subject(s) to rate. Ratings -> {RATINGS_CSV}")
+    excluded = sum(is_excluded(r) for _, r in df.iterrows())
+    print(f"{len(todo)} done subject(s) to rate "
+          f"({excluded} already excluded by coreg QC). Ratings -> {RATINGS_CSV}")
 
     for n, (subject, cohort) in enumerate(todo, start=1):
         png = render_png(subject, cohort)
@@ -351,8 +354,11 @@ def render_only(df: pd.DataFrame) -> None:
         df: Subjects to render.
     """
     jobs = [(r["id"], r["cohort"]) for _, r in df.iterrows() if is_done(r)]
+    excluded = sum(is_excluded(r) for _, r in df.iterrows())
+    unprocessed = len(df) - len(jobs) - excluded
     print(f"Rendering {len(jobs)} PNG(s) "
-          f"({len(df) - len(jobs)} not yet processed) -> {OUTPUT_DIR}")
+          f"({excluded} excluded (coreg QC), {unprocessed} not yet processed) "
+          f"-> {OUTPUT_DIR}")
     with Pool(N_WORKERS) as pool:
         results = pool.starmap(render_png, jobs)
     missing = [j for j, png in zip(jobs, results) if png is None]
