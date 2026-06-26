@@ -60,14 +60,13 @@ batch.Setup.masks.CSF.regresscovariates = 1;
 batch.Setup.masks.CSF.dataset           = 1;
 
 % Single resting condition spanning all scans.
-batch.Setup.conditions.names        = {'rest'};
-batch.Setup.conditions.onsets{1}{1}{1}    = 0;
-batch.Setup.conditions.durations{1}{1}{1} = inf;
+batch.Setup.conditions.names      = {'rest'};        % one condition, named 'rest'
+batch.Setup.conditions.onsets{1}{1}{1}    = 0;       % starts at t=0
+batch.Setup.conditions.durations{1}{1}{1} = inf;     % lasts the entire run
 
-% Prepare seed-to-voxel only. This keeps the voxel-level denoising that writes
+% Prepare voxel-to-voxel only. This keeps the voxel-level denoising that writes
 % the denoised 4D file (stores the full voxel-level denoised 4D).
 batch.Setup.analyses = 3;
-% batch.Setup.analyses = 2;
 
 % Keep the denoised output in native space. voxelresolution 3 means same as
 % functionals (native grid and resolution) rather than CONN's default 2 mm
@@ -76,10 +75,13 @@ batch.Setup.analyses = 3;
 batch.Setup.voxelresolution = 3;
 batch.Setup.voxelmask       = 2;
 
+% Write CONN's 'd'-prefixed confound-corrected BOLD (the final denoised output)
+batch.Setup.outputfiles = [0 1 0 0 0 0];
+
 % Realignment covariate feeds both ART outlier detection and the 12P motion
 % confound, so it works regardless of where the functional lives.
-batch.Setup.covariates.names        = {'realignment'};
-batch.Setup.covariates.files{1}{1}{1} = p.motion;
+batch.Setup.covariates.names        = {'realignment'};   % covariate called 'realignment'
+batch.Setup.covariates.files{1}{1}{1} = p.motion;        % the rp_*.txt motion file
 
 % ART only. Thresholds [5 0.9] are CONN's intermediate preset (global signal 
 % 5 SD, framewise displacement 0.9 mm).
@@ -104,29 +106,12 @@ batch.Denoising.done       = 1;
 
 conn_batch(batch);
 
-% CONN stores the denoised voxel data in its own .mat format, so convert it to
-% NIfTI. Our 'rest' condition spans every scan, so its data file Condition001
-% holds the full denoised 4D (Condition000 is CONN's whole-session entry).
+% CONN writes the denoised BOLD as a 'd'-prefixed 4D next to the functional.
 global CONN_x;
-ppdir    = CONN_x.folders.preprocessing;
-datafile = fullfile(ppdir, 'DATA_Subject001_Condition001.mat');
-if ~exist(datafile, 'file')
-    error('conn_denoise_subject:noData', ...
-          'Denoised data file not found: %s', datafile);
+niifile = char(conn_prepend('d', conn_get_functional(1, 1, 0)));
+if ~exist(niifile, 'file')
+    error('conn_denoise_subject:noNifti', 'Denoised volume not found: %s', niifile);
 end
-conn_matc2nii(datafile, 0);
-
-% conn_matc2nii names its output after the session, so it writes
-% niftiDATA_Subject001_Condition000.nii. Locate it and record its 
-% path so to gzip it directly.
-nii = dir(fullfile(ppdir, 'niftiDATA_Subject001_Condition000.nii'));
-if isempty(nii)
-    nii = dir(fullfile(ppdir, 'niftiDATA_Subject001_Condition*.nii'));
-end
-if isempty(nii)
-    error('conn_denoise_subject:noNifti', 'No niftiDATA written in %s', ppdir);
-end
-niifile = fullfile(nii(1).folder, nii(1).name);
 fid = fopen(p.out_pathfile, 'w');
 fprintf(fid, '%s', niifile);
 fclose(fid);
