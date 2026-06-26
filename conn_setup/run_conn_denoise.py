@@ -15,6 +15,10 @@ Run one subject with:
 The optional --index form selects a manifest row by position, for the Slurm
 job array:
     python conn_setup/run_conn_denoise.py --index 0
+
+Without Slurm, --all runs every manifest row in this one process, with --jobs
+subjects denoised concurrently (each subject is single-threaded MATLAB):
+    python conn_setup/run_conn_denoise.py --all --jobs 5
 """
 
 import argparse
@@ -29,6 +33,7 @@ import socket
 import subprocess
 import sys
 import tempfile
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from contextlib import contextmanager
 from datetime import datetime
 from pathlib import Path
@@ -296,12 +301,47 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
             shutil.rmtree(proj_dir, ignore_errors=True)
 
 
+def process_row(row: pd.Series, scratch_base: Path, keep: bool, force: bool) -> str:
+    """Denoise one manifest row, skipping if already done or inputs aren't ready.
+
+    Args:
+        row (pd.Series): Manifest row to process.
+        scratch_base (Path): Base directory for the node-local scratch project.
+        keep (bool): If True, leave the scratch project in place for debugging.
+        force (bool): Re-denoise even if the output already exists.
+
+    Returns:
+        str: One of "done", "skipped", or "failed".
+    """
+    subject = row["subject"]
+    if not force and Path(row["out_ds8"]).exists():
+        print(f"=== {subject} already done -> {Path(row['out_ds8']).name} ===")
+        return "skipped"
+    missing = missing_inputs(row)
+    if missing:
+        # Not ready, skip cleanly, don't fail.
+        joined = "\n  ".join(missing)
+        print(f"=== {subject} skipped: inputs not ready ===\n  {joined}")
+        return "skipped"
+    try:
+        run_subject(row, scratch_base, keep)
+        return "done"
+    except Exception as e:
+        # In batch mode one bad subject must not abort the rest.
+        print(f"=== {subject} FAILED: {e} ===")
+        return "failed"
+
+
 def main() -> None:
-    """Parse arguments and denoise the selected subject."""
-    ap = argparse.ArgumentParser(description="Native CONN denoising for one subject")
+    """Parse arguments and denoise the selected subject(s)."""
+    ap = argparse.ArgumentParser(description="Native CONN denoising")
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("subject", nargs="?", help="Subject ID from the manifest")
     group.add_argument("--index", type=int, help="Manifest row position (for job arrays)")
+    group.add_argument("--all", action="store_true",
+                       help="Process every row in the manifest (replaces the Slurm array)")
+    ap.add_argument("--jobs", type=int, default=1,
+                    help="Subjects to denoise concurrently with --all (default 1)")
     ap.add_argument("--scratch", default=tempfile.gettempdir(),
                     help="Base dir for the node-local scratch project")
     ap.add_argument("--keep", action="store_true",
@@ -310,21 +350,27 @@ def main() -> None:
                     help="Re-denoise even if the output already exists")
     a = ap.parse_args()
 
-    row = load_row(subject=a.subject, index=a.index)
-    if not a.force and Path(row["out_ds8"]).exists():
-        print(f"=== {row['subject']} already done -> {Path(row['out_ds8']).name} ===")
-        return
-    missing = missing_inputs(row)
-    if missing:
-        # Not ready, skip cleanly, don't fail.
-        joined = "\n  ".join(missing)
-        print(f"=== {row['subject']} skipped: inputs not ready ===\n  {joined}")
-        return
     scratch_base = Path(a.scratch)
     scratch_base.mkdir(parents=True, exist_ok=True)
-
     started = datetime.now()
-    run_subject(row, scratch_base, a.keep)
+
+    if a.all:
+        df = pd.read_csv(MANIFEST) if MANIFEST.exists() else None
+        if df is None:
+            sys.exit(f"Manifest not found: {MANIFEST}. Run build_denoise_manifest.py first.")
+        rows = [df.iloc[i] for i in range(len(df))]
+        print(f"Processing {len(rows)} subjects, {a.jobs} at a time")
+        counts = {"done": 0, "skipped": 0, "failed": 0}
+        with ThreadPoolExecutor(max_workers=a.jobs) as pool:
+            futures = {pool.submit(process_row, row, scratch_base, a.keep, a.force): row
+                       for row in rows}
+            for fut in as_completed(futures):
+                counts[fut.result()] += 1
+        print(f"Done={counts['done']} skipped={counts['skipped']} failed={counts['failed']}")
+    else:
+        row = load_row(subject=a.subject, index=a.index)
+        process_row(row, scratch_base, a.keep, a.force)
+
     print(f"Elapsed: {datetime.now() - started}")
 
 
