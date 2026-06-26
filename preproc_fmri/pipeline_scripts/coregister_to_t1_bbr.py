@@ -155,7 +155,7 @@ def _bbregister_to_rnu(mov: Path, t1_file: Path, recon_path: Path,
 
 
 def coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file, recon_path,
-                         n_epis, in_prefix) -> float:
+                         n_epis, in_prefix, check_flip=False) -> float:
     """Coregister realigned EPIs to the native T1 with BBR.
 
     Args:
@@ -166,6 +166,10 @@ def coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file, recon_path,
         recon_path: FreeSurfer recon dir for this subject.
         n_epis: expected EPI count used as a sanity check.
         in_prefix: realigned EPI prefix ('raf' for BACS, 'rf' for ADNI).
+        check_flip: if True, also register the z-flipped mean EPI and keep
+            whichever orientation gives the lower BBR min-cost, reversing the
+            EPI slice order when the flip wins. Used for the adni3fmri source,
+            whose frames are sometimes reversed.
 
     Returns:
         float: the bbregister min-cost for QC and threshold calibration.
@@ -200,18 +204,39 @@ def coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file, recon_path,
 
     env = _fs_env()
     rnu = nib.load(str(t1_file))
+    flip_z = False
     with tempfile.TemporaryDirectory() as tmp:
         work = Path(tmp)
         log = struct_dir / f"{out_prefix}{subject}_bbregister.log"
         vox2vox, mincost = _bbregister_to_rnu(mov, t1_file, recon_path, work, log, env)
+        if check_flip:
+            # Register the z-flipped mean too and keep the lower-cost orientation
+            m = nib.load(str(mov))
+            flipped = nib.Nifti1Image(
+                np.asanyarray(m.dataobj)[:, :, ::-1].copy(), m.affine, m.header)
+            mov_flip = work / f"mean_zflip_{subject}.nii"
+            nib.save(flipped, mov_flip)
+            log_f = struct_dir / f"{out_prefix}{subject}_bbregister_zflip.log"
+            vox2vox_f, mincost_f = _bbregister_to_rnu(
+                mov_flip, t1_file, recon_path, work, log_f, env)
+            print(f"  flip check: min-cost {mincost:.4f} (as-is) vs "
+                  f"{mincost_f:.4f} (z-flip)")
+            if mincost_f < mincost:
+                (struct_dir / f"{out_prefix}{subject}_zflip_applied.txt").write_text(
+                    f"z-flip applied: min-cost {mincost_f:.6f} < {mincost:.6f} (as-is)\n")
+                flip_z, vox2vox, mincost = True, vox2vox_f, mincost_f
 
     # New EPI affine: maps EPI voxels to rnu voxels, then rnu voxels to mm.
     new_affine = rnu.affine @ vox2vox
 
-    # Write the new affine into each header and rename r<x> -> cr<x> 
+    # Write the new affine into each header and rename r<x> -> cr<x>. When the
+    # z-flip won, reverse each frame's slice order to match the flipped reg.
     for f in epis:
         img = nib.load(str(f))
-        out = nib.Nifti1Image(np.asanyarray(img.dataobj), new_affine, img.header)
+        data = np.asanyarray(img.dataobj)
+        if flip_z:
+            data = data[:, :, ::-1].copy()
+        out = nib.Nifti1Image(data, new_affine, img.header)
         out.set_sform(new_affine, code=1)
         out.set_qform(new_affine, code=1)
         nib.save(out, rest_dir / (out_prefix + f.name[len(in_prefix):]))
