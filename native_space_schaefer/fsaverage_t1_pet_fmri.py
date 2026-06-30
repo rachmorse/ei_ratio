@@ -44,10 +44,12 @@ FREESURFER_HOME = "/usr/local/freesurfer_x86_64-7.1.1"
 SUBS_CSV     = ROOT / "preproc_fmri" / "subjects_to_process.csv"
 PREPROC_ROOT = ROOT / "data" / "fmri" / "preproc"
 
-# Coreg QC ratings. "unacceptable" subjects are dropped from processing.
+# Coreg QC ratings. "unacceptable" subjects are dropped from processing
 RATINGS_CSV  = PREPROC_ROOT / "qc_coreg" / "coreg_qc_ratings.csv"
+# High-motion (mean FD) failures, quarantined here by exclude_high_motion.py
+EXCLUDED_FWD_DIR = PREPROC_ROOT / "excluded_fwd"
 
-# SPM coregistered-functional prefix per cohort (BACS has slice-time correction -> 'a').
+# SPM coregistered-functional prefix per cohort (BACS has slice-time correction -> 'a')
 COREG_PREFIX = {"bacs": "craf", "adni": "crf"}
 
 
@@ -547,8 +549,25 @@ def excluded_coreg_subjects(cohort: str) -> set[str]:
     return set(bad["subject"])
 
 
+def excluded_fwd_subjects(cohort: str) -> set[str]:
+    """Returns the subject IDs quarantined for high motion (mean FD) for one cohort.
+
+    Exclusion is recorded as a folder move into excluded_fwd/<cohort>/.
+
+    Args:
+        cohort: Cohort name ('bacs' or 'adni').
+
+    Returns:
+        Set of high-motion subject IDs (empty if the directory is absent).
+    """
+    cohort_dir = EXCLUDED_FWD_DIR / cohort
+    if not cohort_dir.exists():
+        return set()
+    return {d.name for d in cohort_dir.iterdir() if d.is_dir()}
+
+
 def load_preproc_subjects(cohort: str) -> pd.DataFrame:
-    """Returns the preproc CSV rows for one cohort, minus coreg-excluded subjects.
+    """Returns the preproc CSV rows for one cohort, minus coreg- and motion-excluded subjects.
 
     Args:
         cohort: Cohort name ('bacs' or 'adni').
@@ -558,11 +577,11 @@ def load_preproc_subjects(cohort: str) -> pd.DataFrame:
     """
     df = pd.read_csv(SUBS_CSV)
     df = df[df["cohort"] == cohort]
-    excluded = excluded_coreg_subjects(cohort)
+    excluded = excluded_coreg_subjects(cohort) | excluded_fwd_subjects(cohort)
     if excluded:
         before = len(df)
         df = df[~df["id"].isin(excluded)]
-        print(f"{cohort}: dropped {before - len(df)} coreg-excluded subject(s)")
+        print(f"{cohort}: dropped {before - len(df)} excluded subject(s)")
     if TEST_SUBJECT is not None:
         df = df[df["id"] == TEST_SUBJECT]
     return df
