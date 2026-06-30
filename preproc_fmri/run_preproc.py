@@ -498,6 +498,12 @@ def main() -> None:
     print(f"Subjects: {len(all_rows)} total | {done} already done | "
           f"{len(excluded)} excluded (coreg QC) | {len(rows)} to process  |  WORK_DIR: {WORK_DIR}")
 
+    # Remove any files for excluded subjects, for if they have leftover outputs while already being in excluded_coreg/
+    for row in excluded:
+        leftover = WORK_DIR / row["cohort"] / row["id"]
+        if leftover.exists():
+            shutil.rmtree(leftover)
+
     if MULTI:
         with Pool(N_WORKERS) as pool:
             results = pool.map(process_subject, rows)
@@ -505,7 +511,8 @@ def main() -> None:
         results = [process_subject(row) for row in rows]
 
     ok_ids = [r[0] for r in results if r[2] == "ok"]
-    write_dataset_description(df[df["id"].isin(ok_ids)], WORK_DIR)
+    if rows:
+        write_dataset_description(df[df["id"].isin(ok_ids)], WORK_DIR)
 
     # Summarise outcomes so silent failures are visible, exit non-zero if any
     failures = [r for r in results if r[2] != "ok"]
