@@ -301,12 +301,12 @@ def process_row(row: pd.Series, scratch_base: Path, keep: bool, force: bool) -> 
         force (bool): Re-denoise even if the output already exists.
 
     Returns:
-        str: One of "done", "skipped", or "failed".
+        str: One of "done", "already_done", "skipped", or "failed".
     """
     subject = row["subject"]
     if not force and Path(row["out_ds8"]).exists():
         print(f"=== {subject} already done -> {Path(row['out_ds8']).name} ===")
-        return "skipped"
+        return "already_done"
     missing = missing_inputs(row)
     if missing:
         # Not ready, skip cleanly, don't fail.
@@ -349,13 +349,16 @@ def main() -> None:
             sys.exit(f"Manifest not found: {MANIFEST}. Run build_denoise_manifest.py first.")
         rows = [df.iloc[i] for i in range(len(df))]
         print(f"Processing {len(rows)} subjects, {a.jobs} at a time")
-        counts = {"done": 0, "skipped": 0, "failed": 0}
+        counts = {"done": 0, "already_done": 0, "skipped": 0, "failed": 0}
         with ThreadPoolExecutor(max_workers=a.jobs) as pool:
             futures = {pool.submit(process_row, row, scratch_base, a.keep, a.force): row
                        for row in rows}
             for fut in as_completed(futures):
                 counts[fut.result()] += 1
-        print(f"Done={counts['done']} skipped={counts['skipped']} failed={counts['failed']}")
+        print(f"done this run={counts['done']} "
+              f"already done={counts['already_done']} "
+              f"skipped={counts['skipped']} "
+              f"failed={counts['failed']}")
     else:
         row = load_row(a.subject)
         process_row(row, scratch_base, a.keep, a.force)
