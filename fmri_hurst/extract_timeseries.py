@@ -9,94 +9,26 @@ from nilearn.maskers import NiftiLabelsMasker
 
 
 # Configure paths
-COHORTS  = ["adni", "bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["bacs", "adni"]          # Options: "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
-ATLAS    = "desikan_killiany"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
+ATLASES  = ["schaefer400", "desikan_killiany"]  # Options: "schaefer400", "desikan_killiany"
 MULTI    = True                      # True enables parallel processing
 TEST_SUBJECT = None                  # Set to a subject ID to process only that subject or put None
 
-BBHI_ROOT  = "/home/rachel/Desktop/"
-OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
-ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
-OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/mni_space/timeseries/"
+ROOT    = "/home/jagust/rmorse/Desktop/"
+PREPROC = ROOT + "hurst_exponent/data/fmri/preproc"  
+OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/native_space/timeseries/"
 
-# Automatically gathers the rest
-SUBJECT_CSVS = {
-    "bbhi":        Path(BBHI_ROOT + "data/superager.csv"),
-    "bbhi senior": Path(BBHI_ROOT + "data/superager.csv"),
-    "adni":        None,  # subjects found through BOLD files in root directory
-    "bacs":        None,
-}
+# SPM prefix per cohort 
+COREG = {"bacs": "craf", "adni": "crf"}
 
-ROOT_DIRECTORIES = {
-    "bbhi": {
-        "1": Path("/pool/guttmann/institut/BBHI/MRI/processed_data/resting_preproc_fs6-recon"),
-        "2": Path("/pool/guttmann/institut/BBHI/MRI/processed_data/resting_preproc_fs6-recon_tp2"),
-    },
-    "bbhi senior": {
-        "1": Path("/pool/guttmann/institut/UB/Superagers/MRI/resting_preproc_fs6-recon"),
-        "2": Path("/pool/guttmann/institut/UB/Superagers/MRI/resting_preproc_fs6-recon"),
-    },
-    "adni": {
-        "1": Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI"),
-    },
-    "bacs": {
-        "1": Path(ROOT + "hurst_exponent/data/fmri/smoothed_8mm"),
-    },
-}
+# CONN-denoised native 4D BOLD 
+BOLD_TEMPLATE = PREPROC + "/{cohort}/{subject}/rest_1/ds84D_{coreg}{subject}.nii.gz"
 
-# {root}, {subject}, {ses} are substituted at runtime; only used for cohorts in COHORTS_WITH_SCRUBBING
-BOLD_SCRUBBED_TEMPLATES = {
-    "bbhi": {
-        "1": "{root}/{subject}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space_scrubbed-interp-05.nii.gz",
-        "2": "{root}/{subject}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space_scrubbed-interp-05.nii.gz",
-    },
-    "bbhi senior": {
-        "1": "{root}/{subject}/ses-0{ses}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space_scrubbed-interp-05.nii.gz",
-        "2": "{root}/{subject}/ses-0{ses}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space_scrubbed_0.5.nii.gz",
-    },
-}
-
-BOLD_UNSCRUBBED_TEMPLATES = {
-    "bbhi": {
-        "1": "{root}/{subject}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space.nii.gz",
-        "2": "{root}/{subject}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space.nii.gz",
-    },
-    "bbhi senior": {
-        "1": "{root}/{subject}/ses-0{ses}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space.nii.gz",
-        "2": "{root}/{subject}/ses-0{ses}/MNI_2mm/{subject}_ses-0{ses}_run-01_rest_bold_ap_MNI-space.nii.gz",
-    },
-    "adni": {
-        "1": "{root}/{subject}/rest_1/ds4D_wcrADNI{subject}.nii",
-    },
-    "bacs": {
-        "1": "{root}/ds84D_wcraf{subject}.nii",
-    },
-}
-
-# Used to discover subjects for cohorts without a CSV by globbing the root directory
-BOLD_GLOB_PATTERNS = {
-    "adni": "*/rest_1/ds4D_wcrADNI*.nii",
-    "bacs": "ds84D_wcraf*.nii",
-}
-
-BOLD_SUBJECT_PREFIXES = {
-    "adni": "ds4D_wcrADNI",
-    "bacs": "ds84D_wcraf",
-}
-
-FD_FILE_TEMPLATES = {
-    "bbhi":        "{root}/{subject}/MNI_2mm/framewise_displ.txt",
-    "bbhi senior": "{root}/{subject}/ses-0{ses}/MNI_2mm/framewise_displ.txt",
-    "adni":        "",
-    "bacs":        "",
-}
-
-# Fixed MNI-space atlas files — single path per atlas, no per-subject substitution
+# Per-subject native-space atlas masks 
 ATLAS_TEMPLATES = {
-    "schaefer100":      ROOT + "hurst_exponent/atlases/Schaefer2018_100Parcels_7Networks_order_FSLMNI152_2mm.nii",
-    "schaefer400":      ROOT + "hurst_exponent/atlases/Schaefer2018_400Parcels_7Networks_order_FSLMNI152_2mm.nii",
-    "desikan_killiany": ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg.nii",
+    "schaefer400":      ROOT + "hurst_exponent/data/schaefer400/t1_masks/{cohort}/ses-01/{subject}/{subject}_ses-01_schaefer400_fmrispace.nii.gz",
+    "desikan_killiany": PREPROC + "/{cohort}/{subject}/struct_1/reslicedtorest_{subject}_raparc+aseg.nii",
 }
 
 # Labels to keep per atlas — None means keep all (e.g. Schaefer400)
@@ -107,20 +39,8 @@ DK_LABELS = set([
     *range(1001, 1036), *range(2001, 2036),  # cortical (1000/2000=unknown excluded; 1004/2004=corpus callosum not in atlas)
 ])
 
-ATLAS_LABELS = {
-    "schaefer100":      None,
-    "schaefer400":      None,
-    "desikan_killiany": DK_LABELS,
-}
-
-EXPECTED_ROIS = {
-    "schaefer100":      100,
-    "schaefer400":      400,
-    "desikan_killiany": 82,
-}
-
-# Cohorts that use scrubbed BOLD data; all others skip scrubbing
-COHORTS_WITH_SCRUBBING = {"bbhi", "bbhi senior"}
+ATLAS_LABELS = {"schaefer400": None, "desikan_killiany": DK_LABELS}
+EXPECTED_ROIS = {"schaefer400": 400, "desikan_killiany": 82}
 
 # =============================================================================
 
@@ -175,30 +95,17 @@ def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None) -> 
         return None
 
 
-def resolve_bold_path(subject: str, ses: str, cohort: str) -> Path:
-    """Builds the BOLD file path for a subject, preferring scrubbed data if available.
+def resolve_bold_path(subject: str, cohort: str) -> Path:
+    """Builds the CONN-denoised native BOLD path for a subject.
 
     Args:
         subject (str): Subject ID.
-        ses (str): Timepoint.
-        cohort (str): Cohort name (e.g., 'bbhi', 'bbhi senior', 'adni', 'bacs').
+        cohort (str): Cohort name ('bacs' or 'adni').
 
     Returns:
-        Path: Path to the subject's BOLD file.
+        Path: Path to the subject's denoised 4D BOLD file.
     """
-    root_directory = ROOT_DIRECTORIES[cohort][ses]
-
-    if cohort in COHORTS_WITH_SCRUBBING:
-        scrubbed_tmpl = BOLD_SCRUBBED_TEMPLATES[cohort][ses]
-        unscrubbed_tmpl = BOLD_UNSCRUBBED_TEMPLATES[cohort][ses]
-        bold_path = Path(scrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-        if not bold_path.exists():
-            bold_path = Path(unscrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-    else:
-        unscrubbed_tmpl = BOLD_UNSCRUBBED_TEMPLATES[cohort][ses]
-        bold_path = Path(unscrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-
-    return bold_path
+    return Path(BOLD_TEMPLATE.format(cohort=cohort, subject=subject, coreg=COREG[cohort]))
 
 
 def process_subject_extract(args):
@@ -219,10 +126,14 @@ def process_subject_extract(args):
         output_dir,
     ) = args
 
-    bold_path = resolve_bold_path(subject, ses, cohort)
-    atlas_file = Path(ATLAS_TEMPLATES[atlas])
+    bold_path = resolve_bold_path(subject, cohort)
+    atlas_file = Path(ATLAS_TEMPLATES[atlas].format(cohort=cohort, subject=subject))
 
-    print(f"--- Processing subject: {subject} ---")
+    print(f"--- Processing subject: {subject} ({cohort}, {atlas}) ---")
+
+    if not atlas_file.exists():
+        print(f"[skip] {subject}: missing {atlas} mask {atlas_file}")
+        return
 
     timeseries = extract_timeseries(atlas_file, bold_path, labels_to_keep=ATLAS_LABELS[atlas])
 
@@ -247,150 +158,43 @@ def process_subject_extract(args):
     print(f"Processing completed for subject: {subject}")
 
 
-def exclude_subjects_framewise_displ(subject, fd_file):
-    """Check if the subject has excessive motion (>30% of frames exceeding 0.5 mm).
-
-    Args:
-        subject (str): Subject ID.
-        fd_file (Path): Path to the framewise displacement file.
-
-    Returns:
-        bool: True if the subject should be excluded due to excessive motion, False otherwise.
-    """
-    try:
-        fd_values = pd.read_csv(fd_file, header=None).iloc[:, 0]
-        fd_values = pd.to_numeric(fd_values, errors='coerce').fillna(0)
-        high_motion_percentage = (fd_values > 0.5).mean() * 100
-
-        if high_motion_percentage > 30:
-            print(f"Excluding {subject} due to excessive motion: {high_motion_percentage:.2f}% of frames > 0.5mm")
-            return True
-    except Exception as e:
-        print(f"Error reading FD file for {subject}: {str(e)}")
-
-    return False
-
-
 def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas: str) -> List[str]:
-    """Generate a list of subjects to process based on whether they have
-    BOLD data and a timeseries file already generated. For cohorts with scrubbing,
-    also excludes subjects with excessive motion (>30% of frames exceeding 0.5 mm).
+    """List subjects with a denoised BOLD whose timeseries isn't already extracted.
+
+    Subjects are discovered by globbing the CONN-denoised 4D files present on disk, so
+    unprocessed or coreg-excluded subjects are skipped. A subject is re-processed if 
+    its existing CSV has the wrong ROI count.
 
     Args:
-        output_directory (Path): Path to the output directory where timeseries data is saved.
+        output_directory (Path): Directory where timeseries CSVs are saved.
         ses (str): Timepoint.
-        cohort (str): Cohort name (e.g., 'bbhi', 'bbhi senior', 'adni', 'bacs').
-        atlas (str): Atlas name (e.g., 'schaefer200', 'schaefer400', 'desikan_killiany').
+        cohort (str): Cohort name ('bacs' or 'adni').
+        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
 
     Returns:
-        List[str]: List of subject IDs to process.
+        List[str]: Subject IDs to process.
     """
+    cohort_dir = Path(PREPROC) / cohort
+    prefix = f"ds84D_{COREG[cohort]}"
+    subjects = sorted(f.parents[1].name for f in cohort_dir.glob(f"*/rest_1/{prefix}*.nii.gz"))
+    print(f"{cohort}: {len(subjects)} denoised subject(s) found")
+
     subjects_to_process = []
-    subjects_excluded_motion = []
-    subjects_excluded_no_bold = []
-
-    root_directory = ROOT_DIRECTORIES[cohort][ses]
-    subject_csv = SUBJECT_CSVS[cohort]
-    atlas_file_template = ATLAS_TEMPLATES[atlas]
-
-    print(f"Root directory: {root_directory}")
-    print(f"Root directory exists: {root_directory.exists()}")
-    print(f"Atlas file: {atlas_file_template}")
-
-    # Check atlas file once before processing any subjects
-    if not atlas_file_template:
-        print(f"No atlas template configured for atlas '{atlas}'.")
-        return []
-    if not Path(atlas_file_template).exists():
-        print(f"Atlas file not found: {atlas_file_template}")
-        return []
-
-    # Iterate over all possible subject directories
-    if subject_csv is None:
-        # Discover subjects by scanning the root directory for matching BOLD files
-        glob_pattern = BOLD_GLOB_PATTERNS[cohort].format(ses=ses)
-        prefix = BOLD_SUBJECT_PREFIXES[cohort]
-        subjects = [f.stem[len(prefix):] for f in sorted(root_directory.glob(glob_pattern))]
-        print(f"Glob pattern: {root_directory / glob_pattern}")
-        print(f"Subjects found via glob: {len(subjects)} — {subjects[:5]}{'...' if len(subjects) > 5 else ''}")
-    else:
-        subjects_df = pd.read_csv(subject_csv)
-
-        if "id" not in subjects_df.columns:
-            print("Error: 'id' column not found in CSV file.")
-            return []
-
-        # Add sub- prefix to subject IDs
-        subjects_df["id_rewritten"] = [f"sub-{subject}" for subject in subjects_df["id"].tolist()]
-
-        # Include subjects who were older than 60 at baseline (only for BBHI), regardless of timepoint
-        subjects = subjects_df.loc[subjects_df["w1_age"] > 60, "id_rewritten"].tolist()
-
     for subject in subjects:
-        if cohort in COHORTS_WITH_SCRUBBING:
-            # Only keep subjects that belong to the current cohort by ID convention
-            try:
-                subject_num = int(subject.split("-")[1])
-            except (IndexError, ValueError):
-                print(f"Skipping {subject}: could not parse numeric ID")
-                continue
-            subject_cohort = "bbhi" if subject_num > 6000 else "bbhi senior"
-            if subject_cohort != cohort:
-                continue
-
-        scrubbed_tmpl = BOLD_SCRUBBED_TEMPLATES[cohort][ses] if cohort in COHORTS_WITH_SCRUBBING else ""
-        unscrubbed_tmpl = BOLD_UNSCRUBBED_TEMPLATES[cohort][ses]
-
-        scrubbed_data = (
-            Path(scrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-            if scrubbed_tmpl else None
-        )
-        unscrubbed_file = (
-            Path(unscrubbed_tmpl.format(root=root_directory, subject=subject, ses=ses))
-            if unscrubbed_tmpl else None
-        )
-
-        bold_file_exists = (
-            (scrubbed_data is not None and scrubbed_data.exists()) or
-            (unscrubbed_file is not None and unscrubbed_file.exists())
-        )
-
-        # Track subjects with no bold file
-        if not bold_file_exists:
-            subjects_excluded_no_bold.append(subject)
-            continue
-
-        # If FWD file exists, check motion criteria (scrubbing cohorts only)
-        if cohort in COHORTS_WITH_SCRUBBING:
-            fd_tmpl = FD_FILE_TEMPLATES[cohort]
-            fd_file = Path(fd_tmpl.format(root=root_directory, subject=subject, ses=ses))
-
-            if fd_file.exists():
-                if exclude_subjects_framewise_displ(subject, fd_file):
-                    subjects_excluded_motion.append(subject)
-                    continue
-            elif cohort == "bbhi senior" and ses == "2":
-                print(f"FD file not found for {subject} ses-{ses}. Skipping.")
-                continue
-
-        # Now create the output directory and check if output file exists
         output_file_path = output_directory / f"ses-0{ses}" / f"{subject}_ses-0{ses}_{atlas}_timeseries.csv"
-
-        if output_file_path.exists():
-            try:
-                existing = pd.read_csv(output_file_path, header=None, nrows=1)
-                if atlas in EXPECTED_ROIS and existing.shape[1] != EXPECTED_ROIS[atlas]:
-                    print(f"Re-processing {subject}: existing timeseries has {existing.shape[1]} ROIs, expected {EXPECTED_ROIS[atlas]}.")
-                    subjects_to_process.append(subject)
-            except Exception as e:
-                print(f"Could not read existing timeseries for {subject}: {e}. Re-processing.")
+        if not output_file_path.exists():
+            subjects_to_process.append(subject)
+            continue
+        try:
+            existing = pd.read_csv(output_file_path, header=None, nrows=1)
+            if atlas in EXPECTED_ROIS and existing.shape[1] != EXPECTED_ROIS[atlas]:
+                print(f"Re-processing {subject}: existing timeseries has {existing.shape[1]} ROIs, expected {EXPECTED_ROIS[atlas]}.")
                 subjects_to_process.append(subject)
-        else:
+        except Exception as e:
+            print(f"Could not read existing timeseries for {subject}: {e}. Re-processing.")
             subjects_to_process.append(subject)
 
-    print(f"Number of subjects to process: {len(subjects_to_process)}")
-    print(f"Number of subjects excluded due to no bold file: {len(subjects_excluded_no_bold)}")
-    print(f"Number of subjects excluded due to excessive motion: {len(subjects_excluded_motion)}")
+    print(f"  {len(subjects_to_process)} subject(s) to process for {atlas}")
     return subjects_to_process
 
 
@@ -401,13 +205,12 @@ def main(
     output_dir: Union[str, Path],
     multi: bool = False,
 ):
-    """This function defines session timepoints, data directories, and processes
-    subjects' timeseries data either sequentially or in parallel based on the multi flag.
+    """Processes one cohort/atlas/session's timeseries, sequentially or in parallel.
 
     Args:
         ses (str): Timepoint.
-        cohort (str): Cohort name (e.g., 'bbhi', 'bbhi senior', 'adni', 'bacs').
-        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        cohort (str): Cohort name ('bacs' or 'adni').
+        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
         output_dir (Union[str, Path]): Path where processed data will be output.
         multi (bool): If True, enables parallel processing using multiprocessing. Defaults to False.
     """
@@ -417,7 +220,7 @@ def main(
     output_dir.mkdir(parents=True, exist_ok=True)
 
     if TEST_SUBJECT is not None:
-        if not resolve_bold_path(TEST_SUBJECT, ses, cohort).exists():
+        if not resolve_bold_path(TEST_SUBJECT, cohort).exists():
             print(f"Test subject {TEST_SUBJECT} has no BOLD file for {cohort} ses-0{ses}; skipping.")
             return
         print(f"TEST MODE: processing only {TEST_SUBJECT}.")
@@ -444,14 +247,15 @@ def main(
 if __name__ == "__main__":
     for ses in SESSIONS:
         for cohort in COHORTS:
-            print("-------------------------")
-            print(f"Processing {cohort} ses-0{ses}")
-            print("-------------------------")
+            for atlas in ATLASES:
+                print("-------------------------")
+                print(f"Processing {cohort} ses-0{ses} {atlas}")
+                print("-------------------------")
 
-            main(
-                ses=ses,
-                cohort=cohort,
-                atlas=ATLAS,
-                output_dir=Path(OUTPUT_DIRECTORY.format(atlas=ATLAS)),
-                multi=MULTI,
-            )
+                main(
+                    ses=ses,
+                    cohort=cohort,
+                    atlas=atlas,
+                    output_dir=Path(OUTPUT_DIRECTORY.format(atlas=atlas)),
+                    multi=MULTI,
+                )
