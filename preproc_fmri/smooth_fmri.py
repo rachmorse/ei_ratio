@@ -12,7 +12,7 @@ SESSIONS     = ["1"]      # rest_1 only
 FWHM         = 8          # smoothing kernel FWHM in mm
 TEST_SUBJECT = None       # Set to a subject ID to smooth one test subject only or None
 MULTI        = True
-N_WORKERS    = 6
+N_WORKERS    = 1          # Run serially because subs are silently failing when done in parallel 
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 
