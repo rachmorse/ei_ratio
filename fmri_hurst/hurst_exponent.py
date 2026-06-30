@@ -5,7 +5,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 COHORTS   = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
-ATLASES   = ['schaefer400']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
+ATLASES   = ['schaefer400', 'desikan_killiany']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
 SESSIONS  = ["1"]             # Options: "1", "2"
 MULTI     = True
 N_WORKERS = 8
@@ -90,9 +90,9 @@ def process_subject(args):
 def main():
     for atlas in ATLASES:
         for ses in SESSIONS:
-            timeseries_dir  = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/timeseries/".format(atlas=atlas))
+            timeseries_dir  = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/timeseries/".format(atlas=atlas))
             timeseries_file = 'ses-0{ses}/*_ses-0{ses}_{atlas}_timeseries.csv'.format(ses=ses, atlas=atlas)
-            output_dir      = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/hurst_exponent/".format(atlas=atlas))
+            output_dir      = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/hurst_exponent/".format(atlas=atlas))
 
             print(f"\n=== Atlas: {atlas}, Session: {ses} ===")
             print(f"ROOT:       {ROOT}")
