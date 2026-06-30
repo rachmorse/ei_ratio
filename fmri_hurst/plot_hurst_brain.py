@@ -15,7 +15,7 @@ import shutil
 
 # Configure paths
 ATLAS    = "schaefer400"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
-COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 VMIN     = None                      # Set to None to use data min
 VMAX     = None                       # Set to None to use data max
@@ -24,11 +24,12 @@ BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 
-HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/hurst_exponent/".format(atlas=ATLAS))
+HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/hurst_exponent/".format(atlas=ATLAS))
 OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
-# DK atlas used by extract_timeseries.py — defines the ROI order of the CSVs
-DK_ATLAS_FILE = ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg.nii"
+# Native DK reslice mask defining the ROI order of the CSVs
+DK_ATLAS_FILE = str(next(Path(ROOT + "hurst_exponent/data/fmri/preproc")
+                         .glob("*/*/struct_1/reslicedtorest_*_raparc+aseg.nii")))
 
 # Maps config atlas names to yabplot atlas identifiers
 ATLAS_YABPLOT = {
