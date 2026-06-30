@@ -65,6 +65,7 @@ REPO     = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
 SUBS_CSV = Path(__file__).parent / "subjects_to_process.csv"
 WORK_DIR = REPO / "data" / "fmri" / "preproc"
 EXCLUDED_DIR = WORK_DIR / "excluded_coreg"             # coreg-QC failures quarantined here
+EXCLUDED_FWD_DIR = WORK_DIR / "excluded_fwd"           # high-motion (mean FD) failures quarantined here
 PIPELINE = REPO / "preproc_fmri" / "pipeline_scripts"  # the .m steps
 UTILS    = REPO / "preproc_fmri" / "utilities"         # dirr, SetOrigin, spm_mean_tool, LUT
 
@@ -221,9 +222,11 @@ def stage_struct(row: pd.Series, struct_dir: Path) -> None:
 
 
 def is_excluded(row: pd.Series) -> bool:
-    """True if the subject is quarantined in excluded_coreg/ (failed coreg QC).
+    """True if the subject is quarantined (failed coreg QC or high motion).
     Skip sub so a rerun doesn't recreate a duplicate in the main tree."""
-    return (EXCLUDED_DIR / row["cohort"] / row["id"]).exists()
+    cohort, subject = row["cohort"], row["id"]
+    return ((EXCLUDED_DIR / cohort / subject).exists() or
+            (EXCLUDED_FWD_DIR / cohort / subject).exists())
 
 
 def is_done(row: pd.Series) -> bool:
@@ -288,8 +291,9 @@ def process_subject(row: pd.Series) -> tuple:
 
     # Safety net for reruns
     if is_excluded(row):
-        print(f"=== {subject} excluded (coreg QC), skipping ===")
-        return (subject, cohort, "ok", "excluded_coreg")
+        reason = "excluded_coreg" if (EXCLUDED_DIR / cohort / subject).exists() else "excluded_fwd"
+        print(f"=== {subject} excluded ({reason}), skipping ===")
+        return (subject, cohort, "ok", reason)
     if is_done(row):
         print(f"=== {subject} already done, skipping ===")
         return (subject, cohort, "ok", f"4D_{coreg_prefix}{subject}.nii.gz")
