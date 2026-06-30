@@ -21,8 +21,8 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 SPACE           = "both"                # "pet", "fmri", or "both" (which masks to build)
 COHORTS         = ["bacs", "adni"]
 ATLAS           = "schaefer400"
-MULTI           = False
-N_JOBS          = 10
+MULTI           = True
+N_JOBS          = 20
 MATCH_THRESHOLD = 180                   # days: max allowed gap between fMRI and PET (PET branch)
 TEST_SUBJECT    = None                  # Set to a subject ID to run on one test subject only. None to run all
 
@@ -43,6 +43,9 @@ FREESURFER_HOME = "/usr/local/freesurfer_x86_64-7.1.1"
 # Grab the fMRI preproc data and subs
 SUBS_CSV     = ROOT / "preproc_fmri" / "subjects_to_process.csv"
 PREPROC_ROOT = ROOT / "data" / "fmri" / "preproc"
+
+# Coreg QC ratings. "unacceptable" subjects are dropped from processing.
+RATINGS_CSV  = PREPROC_ROOT / "qc_coreg" / "coreg_qc_ratings.csv"
 
 # SPM coregistered-functional prefix per cohort (BACS has slice-time correction -> 'a').
 COREG_PREFIX = {"bacs": "craf", "adni": "crf"}
@@ -526,8 +529,26 @@ def _process_fmri_subject(args) -> bool:
     return True
 
 
+def excluded_coreg_subjects(cohort: str) -> set[str]:
+    """Returns the subject IDs rated "unacceptable" in coreg QC for one cohort
+    so they are not processed.
+
+    Args:
+        cohort: Cohort name ('bacs' or 'adni').
+
+    Returns:
+        Set of unacceptable subject IDs (empty if the ratings CSV is absent).
+    """
+    if not RATINGS_CSV.exists():
+        print(f"WARNING: coreg ratings CSV not found, no coreg exclusion applied: {RATINGS_CSV}")
+        return set()
+    r = pd.read_csv(RATINGS_CSV)
+    bad = r[(r["cohort"] == cohort) & (r["rating"] == "unacceptable")]
+    return set(bad["subject"])
+
+
 def load_preproc_subjects(cohort: str) -> pd.DataFrame:
-    """Returns the preproc CSV rows for one cohort.
+    """Returns the preproc CSV rows for one cohort, minus coreg-excluded subjects.
 
     Args:
         cohort: Cohort name ('bacs' or 'adni').
@@ -537,6 +558,11 @@ def load_preproc_subjects(cohort: str) -> pd.DataFrame:
     """
     df = pd.read_csv(SUBS_CSV)
     df = df[df["cohort"] == cohort]
+    excluded = excluded_coreg_subjects(cohort)
+    if excluded:
+        before = len(df)
+        df = df[~df["id"].isin(excluded)]
+        print(f"{cohort}: dropped {before - len(df)} coreg-excluded subject(s)")
     if TEST_SUBJECT is not None:
         df = df[df["id"] == TEST_SUBJECT]
     return df
