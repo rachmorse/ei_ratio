@@ -12,12 +12,8 @@ Per subject the steps are:
 Run one subject with:
     python conn_setup/run_conn_denoise.py B00-001
 
-The optional --index form selects a manifest row by position, for the Slurm
-job array:
-    python conn_setup/run_conn_denoise.py --index 0
-
-Without Slurm, --all runs every manifest row in this one process, with --jobs
-subjects denoised concurrently (each subject is single-threaded MATLAB):
+--all runs every manifest row in this one process, with --jobs subjects
+denoised concurrently (each subject is single-threaded MATLAB):
     python conn_setup/run_conn_denoise.py --all --jobs 5
 """
 
@@ -53,12 +49,11 @@ MATLAB     = "matlab"
 INPUT_COLS = ["functional", "unsmoothed", "structural", "grey", "white", "csf", "motion"]
 
 
-def load_row(subject: str = None, index: int = None) -> pd.Series:
-    """Return the manifest row for a subject ID or row index.
+def load_row(subject: str) -> pd.Series:
+    """Return the manifest row for a subject ID.
 
     Args:
-        subject (str): Subject ID to look up, or None.
-        index (int): Manifest row position to look up, or None.
+        subject (str): Subject ID to look up.
 
     Returns:
         pd.Series: The matching manifest row.
@@ -69,11 +64,6 @@ def load_row(subject: str = None, index: int = None) -> pd.Series:
     if not MANIFEST.exists():
         sys.exit(f"Manifest not found: {MANIFEST}. Run build_denoise_manifest.py first.")
     df = pd.read_csv(MANIFEST)
-    if index is not None:
-        if not 0 <= index < len(df):
-            print(f"--index {index} out of range (0..{len(df) - 1}); nothing to do")
-            sys.exit(0)   # array wider than manifest: skip, don't fail the task
-        return df.iloc[index]
     matches = df[df["subject"] == subject]
     if matches.empty:
         sys.exit(f"Subject {subject} not in manifest")
@@ -110,7 +100,7 @@ def _gunzip(src: str, dest_dir: Path) -> Path:
 
 @contextmanager
 def _locked(lock_path: Path):
-    """Hold an exclusive lock so concurrent array tasks update the doc serially."""
+    """Hold an exclusive lock so concurrent --jobs workers update the doc serially."""
     with open(lock_path, "w") as lf:
         fcntl.flock(lf, fcntl.LOCK_EX)
         try:
@@ -220,7 +210,7 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
 
     Args:
         row (pd.Series): Manifest row with input paths, RT, and output path.
-        scratch_base (Path): Base directory for the node-local scratch project.
+        scratch_base (Path): Base directory for the local scratch project.
         keep (bool): If True, leave the scratch project in place for debugging.
 
     Returns:
@@ -306,7 +296,7 @@ def process_row(row: pd.Series, scratch_base: Path, keep: bool, force: bool) -> 
 
     Args:
         row (pd.Series): Manifest row to process.
-        scratch_base (Path): Base directory for the node-local scratch project.
+        scratch_base (Path): Base directory for the local scratch project.
         keep (bool): If True, leave the scratch project in place for debugging.
         force (bool): Re-denoise even if the output already exists.
 
@@ -337,13 +327,12 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Native CONN denoising")
     group = ap.add_mutually_exclusive_group(required=True)
     group.add_argument("subject", nargs="?", help="Subject ID from the manifest")
-    group.add_argument("--index", type=int, help="Manifest row position (for job arrays)")
     group.add_argument("--all", action="store_true",
-                       help="Process every row in the manifest (replaces the Slurm array)")
+                       help="Process every row in the manifest")
     ap.add_argument("--jobs", type=int, default=1,
                     help="Subjects to denoise concurrently with --all (default 1)")
     ap.add_argument("--scratch", default=tempfile.gettempdir(),
-                    help="Base dir for the node-local scratch project")
+                    help="Base dir for the local scratch project")
     ap.add_argument("--keep", action="store_true",
                     help="Leave the scratch project in place for debugging")
     ap.add_argument("--force", action="store_true",
@@ -368,7 +357,7 @@ def main() -> None:
                 counts[fut.result()] += 1
         print(f"Done={counts['done']} skipped={counts['skipped']} failed={counts['failed']}")
     else:
-        row = load_row(subject=a.subject, index=a.index)
+        row = load_row(a.subject)
         process_row(row, scratch_base, a.keep, a.force)
 
     print(f"Elapsed: {datetime.now() - started}")
