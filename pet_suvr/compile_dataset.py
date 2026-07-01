@@ -245,12 +245,12 @@ def compile_dataset() -> pd.DataFrame:
 
             # SUVR change is per-subject (one file, repeated across sessions)
             s400_change = load_roi_csv(
-                DATA_DIR / "schaefer400" / "mni_space" / "suvr" / "change" /
+                DATA_DIR / "schaefer400" / "native_space" / "suvr" / "change" /
                 f"{subject}_schaefer400_suvr_change.csv",
                 N_ROIS["schaefer400"],
             )
             dk_change = load_roi_csv(
-                DATA_DIR / "desikan_killiany" / "mni_space" / "suvr" / "change" /
+                DATA_DIR / "desikan_killiany" / "native_space" / "suvr" / "change" /
                 f"{subject}_desikan_killiany_suvr_change.csv",
                 N_DK_SUVR_ROIS,  # 68 cortical ROIs
             )
@@ -272,22 +272,22 @@ def compile_dataset() -> pd.DataFrame:
 
                 # Per-session imaging data
                 h_s400 = load_roi_csv(
-                    DATA_DIR / "schaefer400" / "mni_space" / "hurst_exponent" /
+                    DATA_DIR / "schaefer400" / "native_space" / "hurst_exponent" /
                     f"{subject}_ses-0{ses_num}_schaefer400_hurst_results.csv",
                     N_ROIS["schaefer400"],
                 )
                 h_dk = load_roi_csv(
-                    DATA_DIR / "desikan_killiany" / "mni_space" / "hurst_exponent" /
+                    DATA_DIR / "desikan_killiany" / "native_space" / "hurst_exponent" /
                     f"{subject}_ses-0{ses_num}_desikan_killiany_hurst_results.csv",
                     N_ROIS["desikan_killiany"],
                 )
                 s400_suvr = load_roi_csv(
-                    DATA_DIR / "schaefer400" / "mni_space" / "suvr" / f"ses-0{ses_num}" /
+                    DATA_DIR / "schaefer400" / "native_space" / "suvr" / f"ses-0{ses_num}" /
                     f"{subject}_ses-0{ses_num}_schaefer400_suvr.csv",
                     N_ROIS["schaefer400"],
                 )
                 dk_suvr = load_roi_csv(
-                    DATA_DIR / "desikan_killiany" / "mni_space" / "suvr" / f"ses-0{ses_num}" /
+                    DATA_DIR / "desikan_killiany" / "native_space" / "suvr" / f"ses-0{ses_num}" /
                     f"{subject}_ses-0{ses_num}_desikan_killiany_suvr.csv",
                     N_DK_SUVR_ROIS,
                 )
