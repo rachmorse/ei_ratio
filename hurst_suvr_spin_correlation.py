@@ -2,7 +2,7 @@
 """Region-wise correlation between group-mean Hurst exponent and group-mean SUVR 
 per region, with spatial-permutation (spin) significance testing.
 
-Subjects from both cohorts (adni, bacs) are pooled. For each atlas x SUVR-measure
+Each cohort (adni, bacs) is analysed separately. For each atlas x SUVR-measure
 (e.g., suvr, suvr_change), the pipeline:
     1. Takes session 1 rows, then keeps only subjects that have Hurst values for the
        atlas (so H and SUVR are averaged over the same subjects).
@@ -42,14 +42,17 @@ ATLAS_DIR = ROOT / "atlases"
 OUT_DIR   = ROOT / "data" / "spin_correlations"
 FIG_DIR   = ROOT / "figures"
 
-SESSION  = 1          
+SESSION  = 1
+
+# Cohorts are analysed separately, not pooled
+COHORTS  = ["adni"]
 
 # Subgroup filters applied to the subjects entering both the Hurst and SUVR
 # averages. Set a value to restrict to that subgroup, or None to keep
 # everyone. Multiple active filters are combined with AND.
 FILTERS = {
-    "diagnosis":      None,   # "CN", "MCI", "AD"
-    "amyloid_status": None,   # 1 = amyloid positive, 0 = amyloid negative
+    "diagnosis":      "AD",   # "CN", "MCI", "AD"
+    "amyloid_status": 1,   # 1 = amyloid positive, 0 = amyloid negative
     "sex":            None,   # "M", "F"
 }
 
@@ -297,17 +300,17 @@ def filter_label(filters):
     return "_".join(parts) if parts else "all"
 
 
-def main():
-    OUT_DIR.mkdir(parents=True, exist_ok=True)
-    FIG_DIR.mkdir(parents=True, exist_ok=True)
+def process_group(df_group, group, label):
+    """Runs the atlas x measure spin pipeline for one subject group.
 
-    df = pd.read_csv(DATASET)
-    df = df[df["timepoint"] == SESSION]
-    df = apply_filters(df, FILTERS)
-    label = filter_label(FILTERS)
-    print(f"Session-{SESSION} rows after filters={label}: {len(df)} "
-          f"(subjects with Hurst counted per atlas below)")
+    Args:
+        df_group: Session-filtered rows for this group (e.g. one cohort).
+        group:    Group identifier stored in results and filenames (e.g. 'bacs').
+        label:    Subgroup-filter label for panel titles.
 
+    Returns:
+        Tuple of (results, panels) for this group.
+    """
     results, panels = [], []
     for atlas_key, cfg in ATLASES.items():
         print(f"\n=== {cfg['label']} ===")
@@ -317,7 +320,7 @@ def main():
 
         # Keep only subjects that actually have Hurst values for this atlas, so the H
         # and SUVR maps are averaged over the same real subjects (not all session 1 rows).
-        dfh = df[df[cfg["hurst_cols"]].notna().any(axis=1)]
+        dfh = df_group[df_group[cfg["hurst_cols"]].notna().any(axis=1)]
         n_subjects = len(dfh)
         if n_subjects == 0:
             print("  no subjects with Hurst data for this atlas — skipping")
@@ -343,7 +346,7 @@ def main():
 
             results.append({
                 "atlas":        atlas_key,
-                "group":        "pooled",
+                "group":        group,
                 "measure":      measure,
                 "n_subjects":   n_measure,
                 "n_regions":    n,
@@ -353,14 +356,34 @@ def main():
                 "n_perm":       N_PERM,
             })
 
-    if results:
-        out = OUT_DIR / f"spin_correlation_results_{label}.csv"
-        pd.DataFrame(results).to_csv(out, index=False)
-        print(f"\nSaved {len(results)} results -> {out}")
-        save_panel_figure(panels, FIG_DIR / f"spin_correlation_pooled_{label}.png",
-                          suptitle=f"Pooled — {label} (per-atlas n in panel titles)")
-    else:
-        print("\nNo results produced.")
+    return results, panels
+
+
+def main():
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+    FIG_DIR.mkdir(parents=True, exist_ok=True)
+
+    df = pd.read_csv(DATASET)
+    df = df[df["timepoint"] == SESSION]
+    df = apply_filters(df, FILTERS)
+    label = filter_label(FILTERS)
+
+    for cohort in COHORTS:
+        df_cohort = df[df["cohort"] == cohort]
+        print(f"\n########## {cohort.upper()} ##########")
+        print(f"Session-{SESSION} rows (cohort={cohort}, filters={label}): {len(df_cohort)} "
+              f"(subjects with Hurst counted per atlas below)")
+
+        results, panels = process_group(df_cohort, cohort, label)
+
+        if results:
+            out = OUT_DIR / f"spin_correlation_results_{cohort}_{label}.csv"
+            pd.DataFrame(results).to_csv(out, index=False)
+            print(f"\nSaved {len(results)} results -> {out}")
+            save_panel_figure(panels, FIG_DIR / f"spin_correlation_{cohort}_{label}.png",
+                              suptitle=f"{cohort} — {label} (per-atlas n in panel titles)")
+        else:
+            print(f"\nNo results produced for {cohort}.")
 
 
 if __name__ == "__main__":
