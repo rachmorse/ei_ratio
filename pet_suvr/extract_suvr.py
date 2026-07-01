@@ -13,20 +13,22 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 
 # Configure
 COHORTS         = ["adni", "bacs"]         # Options: "adni", "bacs"
-ATLAS           = "schaefer400"       # Options: "schaefer400", "desikan_killiany"
+ATLAS           = "desikan_killiany"       # Options: "schaefer400", "desikan_killiany"
 MULTI           = True                     # True enables parallel processing
-N_JOBS          = 8                        # Number of parallel worker processes when MULTI is True
+N_JOBS          = 20                        # Number of parallel worker processes when MULTI is True
 MATCH_THRESHOLD = 180                      # days: max allowed gap between fMRI and matched (session 1) PET scan
 TEST_SUBJECT    = None                     # Set to a subject ID to run on one test sub only or None
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/mni_space/suvr/"
+OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/"
 
-# Fixed MNI-space atlas in PET resolution
-ATLAS_TEMPLATES = {
-    "schaefer400":      ROOT + "hurst_exponent/atlases/Schaefer2018_400Parcels_7Networks_order_FSLMNI152_1mm.nii",
-    "desikan_killiany": ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg_1mm.nii",
-}
+# Native SUVR image, alongside the MNI-warped wsuvr_cereg.nii
+NATIVE_SUVR_NAME = "suvr_cereg.nii"
+
+# Per-subject native-space atlas masks
+SCHAEFER_TEMPLATE = (ROOT + "hurst_exponent/data/schaefer400/t1_masks/{cohort}/"
+                     "ses-0{ses_num}/{subject}/{subject}_ses-0{ses_num}_schaefer400_petspace.nii.gz")
+DK_ATLAS_NAME = "raparc+aseg.nii"
 
 # DK cortical-only: 68 ROIs (34 per hemisphere)
 DK_LABELS = set([*range(1001, 1036), *range(2001, 2036)])
@@ -41,18 +43,44 @@ EXPECTED_ROIS = {
     "desikan_killiany": 68,
 }
 
+# Fixed column order per atlas so column position always maps to the same parcel
+ATLAS_LABEL_ORDER = {
+    "schaefer400":      list(range(1, 401)),
+    "desikan_killiany": sorted(DK_LABELS - {1004, 2004}),
+}
 
-def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None) -> np.ndarray:
+
+def resolve_atlas_path(atlas: str, cohort: str, subject: str, ses_num: int, pet_path: Path) -> Path:
+    """Returns the native-space atlas path for a subject session.
+
+    Args:
+        atlas: Atlas name ('schaefer400' or 'desikan_killiany').
+        cohort: Cohort name ('bacs' or 'adni').
+        subject: Subject ID.
+        ses_num: Session number.
+        pet_path: Path to suvr_cereg.nii, whose parent is the analysis folder.
+
+    Returns:
+        Path to the per-subject native atlas mask.
+    """
+    if atlas == "schaefer400":
+        return Path(SCHAEFER_TEMPLATE.format(cohort=cohort, subject=subject, ses_num=ses_num))
+    return pet_path.parent / DK_ATLAS_NAME
+
+
+def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None, label_order=None) -> np.ndarray:
     """Extracts mean SUVR per atlas ROI from a 3D PET SUVR image.
 
-    PET SUVR images (wsuvr_cereg.nii - MNI space) are 3D — each voxel has tracer uptake
+    PET SUVR images (suvr_cereg.nii - native space) are 3D — each voxel has tracer uptake
     normalised by the cerebellar reference region. The masker returns (1, n_rois)
     which is squeezed to a 1D vector of shape (n_rois,).
 
     Args:
         atlas_file (str): Path to the atlas file (mask).
-        pet_file (str): Path to the warped SUVR NIfTI file in MNI space.
+        pet_file (str): Path to the native SUVR NIfTI file.
         labels_to_keep: Optional set of atlas label integers to restrict extraction.
+        label_order: Optional list of label integers giving a fixed column order.
+            Parcels absent from the atlas are returned as NaN.
 
     Returns:
         np.ndarray: 1D array of shape (n_rois,) with mean SUVR per ROI.
@@ -109,10 +137,19 @@ def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None) -> np.ndar
     masker = NiftiLabelsMasker(labels_img=atlas_img, standardize=False)
 
     print("Extracting SUVR...")
-    suvr = masker.fit_transform(pet_img).squeeze()
+    suvr = np.atleast_2d(masker.fit_transform(pet_img))
+
+    # Reindex onto the full label order, parcels with no voxels stay NaN
+    if label_order is not None:
+        present = [int(lbl) for lbl in masker.labels_ if int(lbl) != 0]
+        full = np.full((suvr.shape[0], len(label_order)), np.nan)
+        col_of = {lbl: i for i, lbl in enumerate(label_order)}
+        for src, lbl in enumerate(present):
+            full[:, col_of[lbl]] = suvr[:, src]
+        suvr = full
 
     print("SUVR extraction complete.")
-    return suvr
+    return suvr.squeeze()
 
 
 def process_subject_session(args) -> Tuple[str, int, str, str]:
@@ -121,23 +158,30 @@ def process_subject_session(args) -> Tuple[str, int, str, str]:
     Args:
         subject (str): Subject ID.
         ses_num (int): Session number (1 = PET closest to fMRI, 2+ = follow-ups in order).
-        pet_path (Path): Path to the wsuvr_cereg.nii file.
+        pet_path (Path): Session PET path used to locate the native suvr_cereg.nii.
         atlas (str): Atlas name (e.g., 'schaefer400').
+        cohort (str): Cohort name (e.g., 'adni', 'bacs').
         output_dir (Path): Directory where processed data is saved.
 
     Returns:
-        Tuple of (subject, ses_num, status, message); status is "ok" or "failed".
+        Tuple of (subject, ses_num, status, message); status is "ok", "warn", or "failed".
     """
-    subject, ses_num, pet_path, atlas, output_dir = args
+    subject, ses_num, pet_path, atlas, cohort, output_dir = args
 
-    atlas_file = Path(ATLAS_TEMPLATES[atlas])
+    pet_file   = pet_path.with_name(NATIVE_SUVR_NAME)
+    atlas_file = resolve_atlas_path(atlas, cohort, subject, ses_num, pet_file)
 
     print(f"--- Processing subject: {subject} ses-0{ses_num} ---")
 
+    if not atlas_file.exists():
+        print(f"Missing {atlas} atlas for {subject} ses-0{ses_num}: {atlas_file}")
+        return (subject, ses_num, "failed", f"missing atlas: {atlas_file}")
+
     try:
-        suvr = extract_suvr(atlas_file, pet_path, labels_to_keep=ATLAS_LABELS[atlas])
+        suvr = extract_suvr(atlas_file, pet_file, labels_to_keep=ATLAS_LABELS[atlas],
+                            label_order=ATLAS_LABEL_ORDER[atlas])
     except Exception as e:
-        print(f"Error processing {pet_path}: {e!s}")
+        print(f"Error processing {pet_file}: {e!s}")
         return (subject, ses_num, "failed", str(e))
 
     # Check if there is no valid SUVR
@@ -149,6 +193,15 @@ def process_subject_session(args) -> Tuple[str, int, str, str]:
         print(f"Unexpected ROI count for {subject} ses-0{ses_num}: got {suvr.shape[0]}, expected {EXPECTED_ROIS[atlas]}. Skipping.")
         return (subject, ses_num, "failed", f"unexpected ROI count: {suvr.shape[0]}")
 
+    # Flag parcels missing from the native atlas (saved as NaN)
+    missing_cols = np.where(np.isnan(suvr))[0]
+    status, message = "ok", str(output_dir)
+    if missing_cols.size:
+        missing_labels = [ATLAS_LABEL_ORDER[atlas][c] for c in missing_cols]
+        status = "warn"
+        message = f"{missing_cols.size} missing parcel(s), saved as NaN -> labels {missing_labels}"
+        print(f"[warn] {subject} ses-0{ses_num} ({atlas}): {message}")
+
     # Ensure the directory exists
     output_subdir = output_dir / f"ses-0{ses_num}"
     output_subdir.mkdir(parents=True, exist_ok=True)
@@ -159,11 +212,11 @@ def process_subject_session(args) -> Tuple[str, int, str, str]:
     np.savetxt(output_path, suvr.reshape(1, -1), delimiter=",")
 
     print(f"Processing completed for subject: {subject} ses-0{ses_num}")
-    return (subject, ses_num, "ok", str(output_path))
+    return (subject, ses_num, status, message)
 
 
 def get_sessions_to_process(output_dir: Path, cohort: str, atlas: str) -> List:
-    """Returns (subject, ses_num, pet_path, atlas, output_dir) tuples not yet processed.
+    """Returns (subject, ses_num, pet_path, atlas, cohort, output_dir) tuples not yet processed.
 
     Skips sessions where a valid output file with the expected ROI count already exists.
 
@@ -192,14 +245,14 @@ def get_sessions_to_process(output_dir: Path, cohort: str, atlas: str) -> List:
                     existing = np.loadtxt(output_path, delimiter=",")
                     if atlas in EXPECTED_ROIS and existing.shape[-1] != EXPECTED_ROIS[atlas]:
                         print(f"Re-processing {subject} ses-0{ses_num}: existing SUVR has wrong ROI count.")
-                        to_process.append((subject, ses_num, pet_path, atlas, output_dir))
+                        to_process.append((subject, ses_num, pet_path, atlas, cohort, output_dir))
                     else:
                         skipped += 1
                 except Exception as e:
                     print(f"Could not read existing SUVR for {subject} ses-0{ses_num}: {e}. Re-processing.")
-                    to_process.append((subject, ses_num, pet_path, atlas, output_dir))
+                    to_process.append((subject, ses_num, pet_path, atlas, cohort, output_dir))
             else:
-                to_process.append((subject, ses_num, pet_path, atlas, output_dir))
+                to_process.append((subject, ses_num, pet_path, atlas, cohort, output_dir))
 
     print(f"Number of sessions to process: {len(to_process)}")
     print(f"Number of sessions already done: {skipped}")
@@ -253,9 +306,14 @@ if __name__ == "__main__":
         )
 
     # Summarise outcomes so silent failures are visible and exit non-zero if any
-    failures = [r for r in all_results if r[2] != "ok"]
+    failures = [r for r in all_results if r[2] == "failed"]
+    warnings = [r for r in all_results if r[2] == "warn"]
     n_ok = len(all_results) - len(failures)
     print(f"\n{n_ok} session(s) succeeded, {len(failures)} failed.")
+    if warnings:
+        print(f"{len(warnings)} session(s) saved with missing parcel(s):")
+        for subject, ses_num, _status, message in warnings:
+            print(f"  {subject} ses-0{ses_num}: {message}")
     if failures:
         print("Failed sessions:")
         for subject, ses_num, _status, message in failures:
