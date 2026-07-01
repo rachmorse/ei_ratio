@@ -8,13 +8,10 @@ data/
 atlases/
 nohup*
 conn_setup/old_version/
-conn_setup/logs/
 tmp/
 preproc_fmri/bacs/
 preproc_fmri/adni/
 preproc_fmri/nmi_coreg/
 preproc_fmri/utilities/
-preproc_fmri/logs/
-fmri_hurst/logs/
-native_space_schaefer/logs/
+*/logs/
 *.csv
