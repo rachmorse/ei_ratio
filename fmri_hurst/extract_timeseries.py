@@ -42,10 +42,13 @@ DK_LABELS = set([
 ATLAS_LABELS = {"schaefer400": None, "desikan_killiany": DK_LABELS}
 EXPECTED_ROIS = {"schaefer400": 400, "desikan_killiany": 82}
 
+# Fixed column order per atlas so column position always maps to the same parcel.
+ATLAS_LABEL_ORDER = {"schaefer400": list(range(1, 401)), "desikan_killiany": sorted(DK_LABELS)}
+
 # =============================================================================
 
 
-def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None) -> Optional[np.ndarray]:
+def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, label_order=None) -> Optional[np.ndarray]:
     """Extracts timeseries data from a BOLD image using an atlas mask.
 
     Args:
@@ -87,6 +90,16 @@ def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None) -> 
         print("Extracting timeseries...")
         timeseries = masker.fit_transform(fmri_img)
 
+        # Reindex onto the full label order, parcels with no voxels stay all-NaN
+        # Occurs with 2 small Schaefer400 parcels 
+        if label_order is not None:
+            present = [int(lbl) for lbl in masker.labels_ if int(lbl) != 0]
+            full = np.full((timeseries.shape[0], len(label_order)), np.nan)
+            col_of = {lbl: i for i, lbl in enumerate(label_order)}
+            for src, lbl in enumerate(present):
+                full[:, col_of[lbl]] = timeseries[:, src]
+            timeseries = full
+
         print("Timeseries extraction complete.")
         return timeseries
 
@@ -117,6 +130,11 @@ def process_subject_extract(args):
         cohort (str): Cohort name (e.g., 'bbhi', 'bbhi senior', 'adni', 'bacs').
         atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
         output_dir (str): Directory where processed data and any outputs are saved.
+
+    Returns:
+        str or None: A warning/error line if anything was off (missing mask, no
+        timeseries, or NaN-filled missing parcels), else None. Collected and
+        reprinted as a summary at the end of the run.
     """
     (
         subject,
@@ -132,19 +150,33 @@ def process_subject_extract(args):
     print(f"--- Processing subject: {subject} ({cohort}, {atlas}) ---")
 
     if not atlas_file.exists():
-        print(f"[skip] {subject}: missing {atlas} mask {atlas_file}")
-        return
+        msg = f"[skip] {subject} ({cohort}, {atlas}): missing {atlas} mask {atlas_file}"
+        print(msg)
+        return msg
 
-    timeseries = extract_timeseries(atlas_file, bold_path, labels_to_keep=ATLAS_LABELS[atlas])
+    timeseries = extract_timeseries(atlas_file, bold_path, labels_to_keep=ATLAS_LABELS[atlas],
+                                    label_order=ATLAS_LABEL_ORDER[atlas])
 
     # Check if there is no valid timeseries
     if timeseries is None or timeseries.size == 0:
-        print(f"No valid timeseries extracted for subject {subject}")
-        return
+        msg = f"[error] {subject} ({cohort}, {atlas}): no valid timeseries extracted"
+        print(msg)
+        return msg
 
     if atlas in EXPECTED_ROIS and timeseries.shape[1] != EXPECTED_ROIS[atlas]:
-        print(f"Unexpected ROI count for {subject}: got {timeseries.shape[1]}, expected {EXPECTED_ROIS[atlas]}. Skipping.")
-        return
+        msg = (f"[error] {subject} ({cohort}, {atlas}): got {timeseries.shape[1]} ROIs, "
+               f"expected {EXPECTED_ROIS[atlas]}. Skipping.")
+        print(msg)
+        return msg
+
+    # Flag parcels that resampled to zero voxels (saved as all-NaN columns) 
+    missing_cols = np.where(np.all(np.isnan(timeseries), axis=0))[0]
+    warning = None
+    if missing_cols.size:
+        missing_labels = [ATLAS_LABEL_ORDER[atlas][c] for c in missing_cols]
+        warning = (f"[warn] {subject} ({cohort}, {atlas}): {missing_cols.size} missing "
+                   f"parcel(s), saved as NaN -> labels {missing_labels}")
+        print(warning)
 
     # Ensure the directory exists
     output_subdir = output_dir / f"ses-0{ses}"
@@ -156,6 +188,7 @@ def process_subject_extract(args):
     np.savetxt(timeseries_output_path, timeseries, delimiter=",")
 
     print(f"Processing completed for subject: {subject}")
+    return warning
 
 
 def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas: str) -> List[str]:
@@ -213,6 +246,9 @@ def main(
         atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
         output_dir (Union[str, Path]): Path where processed data will be output.
         multi (bool): If True, enables parallel processing using multiprocessing. Defaults to False.
+
+    Returns:
+        List[str]: Per-subject warning/error lines for this cohort/atlas/session.
     """
     output_dir = Path(output_dir)
 
@@ -235,16 +271,17 @@ def main(
     ]
 
     if multi:
-        with Pool(4) as pool:
-            pool.map(process_subject_extract, args)
+        with Pool(20) as pool:
+            results = pool.map(process_subject_extract, args)
     else:
-        for arg in args:
-            process_subject_extract(arg)
+        results = [process_subject_extract(arg) for arg in args]
 
     print("Done.")
+    return [msg for msg in results if msg]
 
 
 if __name__ == "__main__":
+    all_warnings = []
     for ses in SESSIONS:
         for cohort in COHORTS:
             for atlas in ATLASES:
@@ -252,10 +289,19 @@ if __name__ == "__main__":
                 print(f"Processing {cohort} ses-0{ses} {atlas}")
                 print("-------------------------")
 
-                main(
+                all_warnings += main(
                     ses=ses,
                     cohort=cohort,
                     atlas=atlas,
                     output_dir=Path(OUTPUT_DIRECTORY.format(atlas=atlas)),
                     multi=MULTI,
                 )
+
+    # Reprint every warning/error collected across all runs so they are not burried
+    print("\n========== SUMMARY: warnings / errors ==========")
+    if all_warnings:
+        for msg in all_warnings:
+            print(msg)
+        print(f"{len(all_warnings)} subject(s) flagged.")
+    else:
+        print("None.")
