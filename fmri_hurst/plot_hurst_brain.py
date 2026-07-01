@@ -15,7 +15,7 @@ import shutil
 
 # Configure paths
 ATLAS    = "schaefer400"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
-COHORTS  = ["bacs"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
+COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
 SESSIONS = ["1"]                     # Options: "1", "2"
 VMIN     = None                      # Set to None to use data min
 VMAX     = None                       # Set to None to use data max
@@ -203,7 +203,7 @@ def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
         raise ValueError(f"Hurst result files have inconsistent ROI counts: {lengths}. Check for mixed atlas versions.")
     
     print(f"  Averaging Hurst exponents across {len(all_H)} subjects ({', '.join(cohorts)}).")
-    return np.mean(all_H, axis=0)
+    return np.nanmean(all_H, axis=0)
 
 
 def plot_hurst_surface(

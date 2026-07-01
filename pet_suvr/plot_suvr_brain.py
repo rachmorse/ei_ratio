@@ -22,7 +22,7 @@ from plot_hurst_brain import (
 )
 
 # Configure
-ATLAS    = "desikan_killiany"   # Options: "schaefer400", "desikan_killiany"
+ATLAS    = "schaefer400"   # Options: "schaefer400", "desikan_killiany"
 COHORTS  = ["bacs"]             # Options: "adni", "bacs"
 SESSIONS = ["1"]                # Session 1 = PET closest to fMRI; 2, 3 = follow-ups
 CHANGE   = True                 # True: plot annual SUVR change; False: plot mean SUVR
@@ -32,7 +32,7 @@ VMIN_CHANGE = 0                 # Set to None to use data min  (change mode)
 VMAX_CHANGE = None              # Set to None to use data max  (change mode)
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/mni_space/suvr/")
+SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
 
 # DK atlas used by extract_suvr.py (1mm); same cortical ROI order as the Hurst atlas.
@@ -69,11 +69,11 @@ def load_and_average_change(suvr_dir, atlas, cohorts):
     if len(lengths) > 1:
         raise ValueError(f"Change files have inconsistent ROI counts: {lengths}")
 
-    # Plain mean: extract_suvr.py produces finite SUVR, so change CSVs have no
-    # NaN. A NaN here signals a data problem and should surface, not be hidden.
-    mean_change = np.mean(all_change, axis=0)
+    # Native atlases can drop a parcel, so change CSVs may contain NaN. Average
+    # per ROI with nanmean so a missing parcel in one subject doesn't void the ROI.
+    mean_change = np.nanmean(all_change, axis=0)
     print(f"  Averaging annual change across {len(all_change)} subjects ({', '.join(cohorts)}).")
-    print(f"  Mean change: {mean_change.mean():.4f}/yr, range: {mean_change.min():.4f}–{mean_change.max():.4f}/yr")
+    print(f"  Mean change: {np.nanmean(mean_change):.4f}/yr, range: {np.nanmin(mean_change):.4f}–{np.nanmax(mean_change):.4f}/yr")
     return mean_change
 
 
@@ -110,9 +110,9 @@ def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None):
     if len(lengths) > 1:
         raise ValueError(f"SUVR files have inconsistent ROI counts: {lengths}")
 
-    mean_suvr = np.mean(all_suvr, axis=0)
+    mean_suvr = np.nanmean(all_suvr, axis=0)
     print(f"  Averaging SUVR across {len(all_suvr)} subject-sessions ({', '.join(cohorts)}).")
-    print(f"  Mean SUVR: {mean_suvr.mean():.3f}, range: {mean_suvr.min():.3f}–{mean_suvr.max():.3f}")
+    print(f"  Mean SUVR: {np.nanmean(mean_suvr):.3f}, range: {np.nanmin(mean_suvr):.3f}–{np.nanmax(mean_suvr):.3f}")
     return mean_suvr
 
 
