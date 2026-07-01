@@ -43,7 +43,7 @@ ATLAS_LABELS = {"schaefer400": None, "desikan_killiany": DK_LABELS}
 EXPECTED_ROIS = {"schaefer400": 400, "desikan_killiany": 82}
 
 # Fixed column order per atlas so column position always maps to the same parcel.
-ATLAS_LABEL_ORDER = {"schaefer400": list(range(1, 401)), "desikan_killiany": sorted(DK_LABELS)}
+ATLAS_LABEL_ORDER = {"schaefer400": list(range(1, 401)), "desikan_killiany": sorted(DK_LABELS - {1004, 2004})}
 
 # =============================================================================
 
