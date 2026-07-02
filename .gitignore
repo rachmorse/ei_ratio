@@ -15,3 +15,5 @@ preproc_fmri/nmi_coreg/
 preproc_fmri/utilities/
 */logs/
 *.csv
+older_scripts/
+archive/
