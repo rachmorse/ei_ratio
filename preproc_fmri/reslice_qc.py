@@ -32,7 +32,6 @@ from qc_common import (BOLD_CLIP_PERCENTILES, BREAK_EVERY, COREG_PREFIX,
 OUTPUT_DIR = WORK_DIR / "qc_reslice"
 RATINGS_CSV = OUTPUT_DIR / "reslice_qc_ratings.csv"
 LUT_PATH = REPO / "preproc_fmri" / "utilities" / "FreeSurferColorLUT.txt"
-# Only QC subjects that passed the upstream BOLD-to-T1 coreg QC (coreg_qc.py).
 COREG_RATINGS_CSV = WORK_DIR / "qc_coreg" / "coreg_qc_ratings.csv"
 COREG_ACCEPTABLE = "acceptable"
 
@@ -145,7 +144,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     bold_data = np.nan_to_num(bold.get_fdata())
 
     # Sagittal = most-cortical slice, coronal = brain centre of mass,
-    # axial = AXIAL_SLICE_FRACTION up the brain extent (ventricle level).
+    # axial = AXIAL_SLICE_FRACTION up the brain extent (ventricle level)
     cortex = cortex_mask(aparc)
     brain = aparc > 0
     _, j, _ = (int(round(c)) for c in ndimage.center_of_mass(brain))
@@ -157,7 +156,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     overlay = np.ma.masked_less_equal(aparc, 0)
 
     # Both rows underlay the same BOLD slices: top draws region outlines, bottom
-    # the translucent colour fill.
+    # the translucent colour fill
     fig, axes = plt.subplots(2, 3, figsize=FIGURE_SIZE, facecolor="black")
     for ax, sl, label in zip(axes[0], planes, PLANE_LABELS):
         ax.imshow(np.rot90(bold_data[sl]), cmap="gray", vmin=b_vmin, vmax=b_vmax)

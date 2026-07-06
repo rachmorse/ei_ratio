@@ -1,4 +1,4 @@
-"""Native-space rsfMRI preprocessing for BACS + ADNI: runs the SPM .m
+"""Native-space rsfMRI preprocessing for BACS + ADNI: runs the SPM 
 steps for every subject. Smoothing is run separately with smooth_fmri.py.
 
 Pipeline steps (run in order per subject; step 1 is BACS-only):
@@ -21,19 +21,16 @@ Output key (other files written into struct_1/ and rest_1/):
     c2<T1>.nii                       white matter probability map (SPM tissue class 2)
     c3<T1>.nii                       CSF probability map          (SPM tissue class 3)
     <craf|crf><subject>_meanFunc_rest.nii
-                                     mean of the realigned EPI frames; the reference
-                                     image coregistration aligns to the T1 and the grid
-                                     the parcellation is resliced onto.
-    rp_*.txt                         SPM realign motion params, one row per frame:
-                                     3 translations (mm: x,y,z) + 3 rotations (rad:
-                                     pitch,roll,yaw). Can be used for FWD. 
+                                     mean of the realigned EPI frames 
+    rp_*.txt                         SPM realign motion params, one row per frame. 
+                                     Can be used for FWD. 
 
 Run all subjects with:
     python run_preproc.py
 Run a single subject with:
     python run_preproc.py <subject_id>
 Run one whole cohort with:
-    python run_preproc.py adni      # or: bacs
+    python run_preproc.py adni      # or bacs
 """
 
 import getpass
@@ -57,6 +54,7 @@ import numpy as np
 import pandas as pd
 
 # BBR coregistration step in Python, replaces the SPM coregister_to_t1.m call
+# SPM NMI was not working well in ADNI with high percentage failing manual QC
 sys.path.insert(0, str(Path(__file__).parent / "pipeline_scripts"))
 from coregister_to_t1_bbr import coregister_to_t1_bbr
 
@@ -66,7 +64,7 @@ SUBS_CSV = Path(__file__).parent / "subjects_to_process.csv"
 WORK_DIR = REPO / "data" / "fmri" / "preproc"
 EXCLUDED_DIR = WORK_DIR / "excluded_coreg"             # coreg-QC failures quarantined here
 EXCLUDED_FWD_DIR = WORK_DIR / "excluded_fwd"           # high-motion (mean FD) failures quarantined here
-PIPELINE = REPO / "preproc_fmri" / "pipeline_scripts"  # the .m steps
+PIPELINE = REPO / "preproc_fmri" / "pipeline_scripts"  # the preproc steps
 UTILS    = REPO / "preproc_fmri" / "utilities"         # dirr, SetOrigin, spm_mean_tool, LUT
 
 SPM_PATH = Path("/home/jagust/ziontzja/matlab/spm12")
@@ -83,7 +81,7 @@ N_WORKERS = int(os.environ.get("N_WORKERS", 3))   # allow override from SLURM su
 # True lets MATLAB use all cores (pair with N_WORKERS=1). False keeps it single-threaded.
 MATLAB_MULTITHREAD = False
 
-# BACS slice times (ms), .mat holds variable `slice_time`. ADNI skips STC (low TR).
+# BACS slice times, .mat holds variable `slice_time`. ADNI skips STC (low TR).
 BACS_SLICE_TIMES = Path(
     "/home/jagust/rs_fMRI/scripts/subfunctions/Dicoms_for_STC/slicetimes_from_Dicom.mat"
 )
@@ -198,7 +196,7 @@ def stage_raw(row: pd.Series, rest_dir: Path) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             with tarfile.open(tgz) as tar:
                 tar.extractall(tmp)
-            # -d 9 because some BACS tarballs nest DICOMs deeper than dcm2niix's default 5.
+            # -d 9 because some BACS tarballs nest DICOMs deeper than dcm2niix's default 5
             subprocess.run(["dcm2niix", "-o", tmp, "-f", "raw4d", "-z", "n", "-d", "9", tmp],
                            check=True)
             four_d = next(Path(tmp).glob("raw4d*.nii"))
@@ -222,8 +220,8 @@ def stage_struct(row: pd.Series, struct_dir: Path) -> None:
 
 
 def is_excluded(row: pd.Series) -> bool:
-    """True if the subject is quarantined (failed coreg QC or high motion).
-    Skip sub so a rerun doesn't recreate a duplicate in the main tree."""
+    """Skips sub so a rerun doesn't recreate a duplicate in the main tree.
+    True if the subject is quarantined (failed coreg QC or high motion)."""
     cohort, subject = row["cohort"], row["id"]
     return ((EXCLUDED_DIR / cohort / subject).exists() or
             (EXCLUDED_FWD_DIR / cohort / subject).exists())
@@ -271,9 +269,6 @@ def is_done(row: pd.Series) -> bool:
 
 def process_subject(row: pd.Series) -> tuple:
     """Stage inputs and run the native SPM pipeline for one subject.
-
-    Catches any error so one bad subject doesn't abort the whole run; the
-    outcome is returned for the end-of-run summary in main().
 
     Args:
         row (pd.Series): Subject row from SUBS_CSV (id, cohort, source, paths).
@@ -342,7 +337,7 @@ def process_subject(row: pd.Series) -> tuple:
         matlab_call(f"reslice_aparcaseg('{struct_dir}','{subject}',"
                     f"'{mean_func}','{aparc_file}','{LUT_PATH}')")
 
-        # Only count as success if the final outputs exist and cleanup ran.
+        # Only count as success if the final outputs exist and cleanup ran
         if not _cleanup(rest_dir, struct_dir, subject, realign_in, coreg_prefix):
             raise RuntimeError(
                 f"incomplete: missing 4D_{coreg_prefix}{subject}.nii.gz or "
@@ -381,7 +376,7 @@ def _cleanup(rest_dir: Path, struct_dir: Path, subject: str,
         struct_dir / f"{subject}_raparc+aseg.nii",
         *rest_dir.glob(f"mean{realign_in}{subject}_*.nii"),
         rest_dir / f"{RAW_PREFIX}{subject}_all.tgz",      # raw frame archive (re-stageable)
-        rest_dir / f"{coreg_prefix}{subject}_all.tgz",    # coreg frame archive (== the 4D)
+        rest_dir / f"{coreg_prefix}{subject}_all.tgz",    # coreg frame archive 
     ]
     for f in dead:
         f.unlink(missing_ok=True)

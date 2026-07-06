@@ -6,7 +6,7 @@ qualifying PET scan).
 
 BACS  raw source: /home/jagust-readonly/arda/lblid/<subj>/MRI*_3T_<date>/
       qualifying scan = the 2.6 mm iso SAG baseline resting run
-      (<subj>mb_bold_mb4_2p6mmiso_SAG[_pre][_rest1]_*.tgz; excludes SBRef and the
+      (<subj>mb_bold_mb4_2p6mmiso_SAG[_pre][_rest1]_*.tgz, excludes the
       post-drug / second runs _post and rest2), matching the lab's BACS_rsdata.py.
       Raw data come from arda. The FS 7.1 recon used for filtering comes from squid.
 
@@ -18,9 +18,9 @@ ADNI  raw source (hybrid): primary = Jacob's tarballs
       was used. 
 
 Inclusion filters (evaluated per session at the session's fMRI date):
-  - age >= MIN_AGE_AT_FMRI at fMRI (subjects with no resolvable DOB pass)
-  - at least one same-cohort FTP PET scan within PET_THRESHOLD_DAYS of fMRI
-  - a completed recon-all REQUIRED_RECON_VERSION in squid for the timepoint
+  - age >= MIN_AGE_AT_FMRI at fMRI
+  - at least one FTP PET scan within PET_THRESHOLD_DAYS of fMRI
+  - a completed recon-all REQUIRED_RECON_VERSION in squid for the timepoint (all subs should have this)
 
 Output: data/subjects_to_process.csv with one row per subject:
     id, cohort, fmri_date, n_sessions, source, source_path, age_at_fmri,
@@ -89,7 +89,7 @@ REQUIRED_RECON_VERSION = "7.1"
 
 # BACS e.g. B00-001
 BACS_SUBJECT_RE = re.compile(r"^B\d{2}-\d{3}$")
-# BACS e.g. MRI_3T_2015-04-20 
+# BACS e.g. MRI_3T_2015-04-20
 BACS_SESSION_RE = re.compile(r"^MRI\d*_3T_(\d{4}-\d{2}-\d{2})$")
 BACS_REST_RE = re.compile(
     r"mb_bold_mb4_2p6mmiso_SAG(_pre)?(_rest)?1?_\d+\.tgz$", re.IGNORECASE
@@ -309,7 +309,7 @@ def find_adni() -> list:
             continue  # Jacob's tarball already covers this scan
         tmp = sess_dir / "func" / "tmp"
         if not any(tmp.glob("ADNI_*_I*.nii")):
-            continue  # raw was cleaned from this temp dir; unusable
+            continue  # raw was cleaned from this temp dir so it's unusable
         sessions.append({
             "id": sid, "cohort": "adni", "fmri_date": ds,
             "source_path": str(tmp), "source": "adni3fmri",
@@ -461,11 +461,6 @@ def get_subjects_with_pet_sessions(
     cohort: str, threshold_days: int = 180
 ) -> List[Tuple[str, List[Tuple[int, datetime, Path]]]]:
     """Returns subjects with at least one PET scan within threshold_days of fMRI.
-
-    Subjects come from the canonical list written by main(), each with its
-    earliest qualifying fMRI date. Session 1 is the PET scan closest to the fMRI
-    date (within the threshold). Sessions 2, 3, ... are subsequent same-tracer
-    scans in chronological order.
 
     Args:
         cohort: Cohort name (e.g. 'bacs', 'adni').

@@ -19,8 +19,8 @@ ROOT = "/home/jagust/rmorse/Desktop/"
 # SPM12 install to put on the MATLAB path
 SPM_PATH = Path("/home/jagust/ziontzja/matlab/spm12")
 
-# Native 4D preprocessed images from run_preproc.py (BACS craf / ADNI crf).
-# Smoothed output ('s{FWHM}' prefix) is written beside each source in its rest_1 folder.
+# Native 4D preprocessed images from run_preproc.py (BACS craf / ADNI crf)
+# Smoothed output ('s{FWHM}' prefix) is written beside each source in its rest_1 folder
 SOURCE_TEMPLATES = {
     "bacs": ROOT + "hurst_exponent/data/fmri/preproc/bacs/{subject}/rest_1/4D_craf{subject}.nii.gz",
     "adni": ROOT + "hurst_exponent/data/fmri/preproc/adni/{subject}/rest_1/4D_crf{subject}.nii.gz",
@@ -49,11 +49,10 @@ def get_subjects(cohort: str) -> list:
 
 def process_subject(args):
     """Smooth one subject's 4D to FWHM mm with SPM, writing 's{FWHM}...nii.gz'
-    beside the source in its rest_1 folder.
 
     The 4D is gzipped but SPM can't read .gz, so it is unzipped to node-local
-    $TMPDIR (a ~2GB .nii write to /home/jagust/ fails). SPM smooths there
-    and only the recompressed result is written back to /home/jagust/.
+    $TMPDIR. SPM smooths there and only the recompressed result is written 
+    back to the output dir. 
 
     Args:
         args (tuple): (subject, ses, cohort).
@@ -61,7 +60,7 @@ def process_subject(args):
     subject, ses, cohort = args
 
     src      = Path(SOURCE_TEMPLATES[cohort].format(subject=subject, ses=ses))
-    out_file = src.parent / f"s{FWHM}{src.name}"   # s{FWHM}...nii.gz, beside src on /home/jagust/
+    out_file = src.parent / f"s{FWHM}{src.name}"  
 
     # Skip if already smoothed
     if out_file.exists() and out_file.stat().st_size > 0:

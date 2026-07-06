@@ -1,9 +1,4 @@
-"""Shared constants and helpers for the native rsfMRI QC scripts.
-
-coreg_qc.py (BOLD-to-T1 coregistration) and reslice_qc.py (aparc+aseg resliced to
-BOLD) both render a per-subject PNG, open it, and collect a rating into a CSV.
-This module holds the pieces they both use.
-"""
+"""Shared constants and helpers for the native rsfMRI QC scripts."""
 
 import csv
 from datetime import datetime
@@ -19,13 +14,13 @@ WORK_DIR = REPO / "data" / "fmri" / "preproc"
 
 # Input file naming
 MEANFUNC_SUFFIX = "_meanFunc_rest.nii"
-# Coregistered mean func prefix (BACS adds slice-timing 'a', ADNI skips it).
+# Coregistered mean func prefix (BACS adds slice-timing 'a', ADNI skips it)
 COREG_PREFIX = {"bacs": "craf", "adni": "crf"}
 
 # Rendering
 AXIAL_SLICE_FRACTION = 0.55       # axial slice this far up the brain's z-extent
 BOLD_CLIP_PERCENTILES = (2, 98)   # BOLD greyscale display window
-FIGURE_SIZE = (18, 12)            # inches; 2 rows x 3 panes
+FIGURE_SIZE = (18, 12)            # inches, 2 rows x 3 panes
 FIGURE_DPI = 100
 PLANE_LABELS = ("sagittal", "coronal", "axial")
 

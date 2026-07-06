@@ -210,7 +210,9 @@ def coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file, recon_path,
         log = struct_dir / f"{out_prefix}{subject}_bbregister.log"
         vox2vox, mincost = _bbregister_to_rnu(mov, t1_file, recon_path, work, log, env)
         if check_flip:
-            # Register the z-flipped mean too and keep the lower-cost orientation
+            # Because of an issue with some ADNI subs images being z-flipped, run 
+            # this process on the original and a z-flipped mean EPI, and keep the 
+            # lower-cost orientation. 
             m = nib.load(str(mov))
             flipped = nib.Nifti1Image(
                 np.asanyarray(m.dataobj)[:, :, ::-1].copy(), m.affine, m.header)
@@ -226,11 +228,11 @@ def coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file, recon_path,
                     f"z-flip applied: min-cost {mincost_f:.6f} < {mincost:.6f} (as-is)\n")
                 flip_z, vox2vox, mincost = True, vox2vox_f, mincost_f
 
-    # New EPI affine: maps EPI voxels to rnu voxels, then rnu voxels to mm.
+    # New EPI affine: maps EPI voxels to rnu voxels, then rnu voxels to mm
     new_affine = rnu.affine @ vox2vox
 
     # Write the new affine into each header and rename r<x> -> cr<x>. When the
-    # z-flip won, reverse each frame's slice order to match the flipped reg.
+    # z-flip won, reverse each frame's slice order to match the flipped reg
     for f in epis:
         img = nib.load(str(f))
         data = np.asanyarray(img.dataobj)
@@ -251,7 +253,6 @@ def coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file, recon_path,
         d = np.asanyarray(nib.load(str(f)).dataobj, dtype=np.float64)
         acc = d if acc is None else acc + d
     mean_func = struct_dir / f"{out_prefix}{subject}_meanFunc_rest.nii"
-    # float32 so the mean is stored faithfully, not rescaled through an int header
     mean_data = (acc / len(coreg)).astype(np.float32)
     mean_img = nib.Nifti1Image(mean_data, new_affine, nib.load(str(coreg[0])).header)
     mean_img.set_data_dtype(np.float32)

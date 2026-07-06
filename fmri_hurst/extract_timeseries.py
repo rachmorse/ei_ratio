@@ -32,7 +32,6 @@ ATLAS_TEMPLATES = {
 }
 
 # Labels to keep per atlas — None means keep all (e.g. Schaefer400)
-# DK = 68 cortical (aparc: 1001-1035, 2001-2035, excluding corpus callosum) + 14 subcortical grey matter (aseg)
 DK_LABELS = set([
     10, 11, 12, 13, 17, 18, 26,              # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
     49, 50, 51, 52, 53, 54, 58,              # R subcortical
@@ -42,10 +41,8 @@ DK_LABELS = set([
 ATLAS_LABELS = {"schaefer400": None, "desikan_killiany": DK_LABELS}
 EXPECTED_ROIS = {"schaefer400": 400, "desikan_killiany": 82}
 
-# Fixed column order per atlas so column position always maps to the same parcel.
+# Fixed column order per atlas so column position always maps to the same parcel
 ATLAS_LABEL_ORDER = {"schaefer400": list(range(1, 401)), "desikan_killiany": sorted(DK_LABELS - {1004, 2004})}
-
-# =============================================================================
 
 
 def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, label_order=None) -> Optional[np.ndarray]:

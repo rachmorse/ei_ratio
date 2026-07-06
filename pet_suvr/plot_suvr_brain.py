@@ -11,10 +11,11 @@ from pathlib import Path
 import yabplot as yab
 import shutil
 
-# Reuse shared config and helpers from the fMRI Hurst plotting script.
+# Reuse shared config and helpers from the fMRI Hurst plotting script
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fmri_hurst"))
 from plot_hurst_brain import (
     ATLAS_YABPLOT,
+    DK_ATLAS_FILE,
     dk_roi_names,
     _trim_whitespace,
     _crop_colorbar,
@@ -22,7 +23,7 @@ from plot_hurst_brain import (
 )
 
 # Configure
-ATLAS    = "schaefer400"   # Options: "schaefer400", "desikan_killiany"
+ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
 COHORTS  = ["bacs"]             # Options: "adni", "bacs"
 SESSIONS = ["1"]                # Session 1 = PET closest to fMRI; 2, 3 = follow-ups
 CHANGE   = True                 # True: plot annual SUVR change; False: plot mean SUVR
@@ -34,9 +35,6 @@ VMAX_CHANGE = None              # Set to None to use data max  (change mode)
 ROOT = "/home/jagust/rmorse/Desktop/"
 SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
-
-# DK atlas used by extract_suvr.py (1mm); same cortical ROI order as the Hurst atlas.
-DK_ATLAS_FILE = ROOT + "hurst_exponent/atlases/MNI152_DesikanKilliany_aparc+aseg_1mm.nii"
 
 
 def load_and_average_change(suvr_dir, atlas, cohorts):
@@ -70,7 +68,7 @@ def load_and_average_change(suvr_dir, atlas, cohorts):
         raise ValueError(f"Change files have inconsistent ROI counts: {lengths}")
 
     # Native atlases can drop a parcel, so change CSVs may contain NaN. Average
-    # per ROI with nanmean so a missing parcel in one subject doesn't void the ROI.
+    # per ROI with nanmean so a missing parcel in one subject doesn't void the ROI
     mean_change = np.nanmean(all_change, axis=0)
     print(f"  Averaging annual change across {len(all_change)} subjects ({', '.join(cohorts)}).")
     print(f"  Mean change: {np.nanmean(mean_change):.4f}/yr, range: {np.nanmin(mean_change):.4f}–{np.nanmax(mean_change):.4f}/yr")

@@ -51,7 +51,7 @@ def exclude(apply: bool) -> None:
     """Print the plan and optionally carry it out.
 
     Subjects whose destination already exists or whose source folder is missing
-    are skipped, so the script is safe to re-run.
+    are skipped.
 
     Args:
         apply: If True, move the folders; if False, only print the plan.

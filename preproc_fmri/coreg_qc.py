@@ -3,7 +3,7 @@
 Saves a 6-pane PNG per subject then opens it and prompts for a rating. 
 Ratings append to a CSV with already-rated subjects skipped. The PNG also 
 reports FD and the BBR coregistration min-cost, and flags subjects with
-min-cost > 0.5 or FD > 0.5mm in >30% of volumes. Flags must be acknowledged
+min-cost > 0.6 or FD > 0.5mm in >30% of volumes. Flags must be acknowledged
 before rating. Rate "borderline" when the 4D series needs an extra look.
 
 Usage:
@@ -218,7 +218,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
 
     bold = nib.as_closest_canonical(nib.load(str(bold_path)))
     t1_img = nib.as_closest_canonical(nib.load(str(t1_path)))
-    # Top row: resample T1 and segmentations onto the BOLD grid for the contours.
+    # Top row: resample T1 and segmentations onto the BOLD grid for the contours
     grid = (bold.shape, bold.affine)
     t1 = resample_from_to(t1_img, grid, order=1).get_fdata()
     gm = resample_from_to(nib.load(str(gm_path)), grid, order=1).get_fdata()
@@ -227,8 +227,8 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     cortex = cortical_outline_mask(np.nan_to_num(gm), np.nan_to_num(wm))
     head = head_outline_mask(np.nan_to_num(t1))
 
-    # Coronal: BOLD centre of mass. Axial: fixed fraction up the GM+WM brain extent
-    # (ventricle level). Sagittal: most-cortical slice (off-midline).
+    # Coronal: BOLD centre of mass. Axial: fixed fraction up the GM+WM brain extent. 
+    # Sagittal: most-cortical slice (off-midline)
     brain = bold_data > np.percentile(bold_data, 60)
     _, j, _ = (int(round(c)) for c in ndimage.center_of_mass(brain))
     k = axial_index((np.nan_to_num(gm) + np.nan_to_num(wm)) > BRAIN_PROB_THRESHOLD)
@@ -236,13 +236,13 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     vmin, vmax = np.percentile(bold_data, BOLD_CLIP_PERCENTILES)
     planes = (np.index_exp[i], np.index_exp[:, j], np.index_exp[:, :, k])
 
-    # Bottom row: native-res T1 underlay + BOLD resampled onto the T1 grid.
+    # Bottom row: native-res T1 underlay + BOLD resampled onto the T1 grid
     t1_native = np.nan_to_num(t1_img.get_fdata())
     bold_on_t1 = np.nan_to_num(
         resample_from_to(bold, (t1_img.shape, t1_img.affine), order=1).get_fdata())
     oi, oj, _ = (int(round(c)) for c in ndimage.center_of_mass(
         t1_native > np.percentile(t1_native[t1_native > 0], 50)))
-    # Axial matched to the top row through both full affines (BOLD can be oblique).
+    # Axial matched to the top row through both full affines 
     ci, cj = bold.shape[0] // 2, bold.shape[1] // 2
     world = bold.affine @ np.array([ci, cj, k, 1.0])
     ok = int(round((np.linalg.inv(t1_img.affine) @ world)[2]))
@@ -281,7 +281,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     fig.text(0.30, 0.925, fd_text, color=fd_color, fontsize=12, ha="center")
     fig.text(0.70, 0.925, mc_text, color=mc_color, fontsize=12, ha="center")
 
-    # Banner across the top for flagged subjects (possibly bad coreg or high motion).
+    # Banner across the top for flagged subjects 
     flags = flag_reasons(mincost, fd_pct)
     if flags:
         fig.text(0.5, 0.985, "⚠ FLAGGED: " + "  |  ".join(flags),

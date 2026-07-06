@@ -13,14 +13,14 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 COHORTS         = ["adni", "bacs"]
 ATLAS           = "schaefer400"         # schaefer400 or desikan_killiany
 MATCH_THRESHOLD = 180                   # days: must match extract_suvr.py
-N_DETAIL_CHECKS = 2                     # subjects per cohort to print detailed verification for
+N_DETAIL_CHECKS = 2                     # subjects per cohort to print detailed verification for basically just to see everything is working ok
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/change/")
 DATASET = Path(ROOT + "hurst_exponent/data/compiled_dataset.csv")  # source of diagnosis labels
 
 # Column index of a tau-spared (motor) and a tau-prone (temporal) ROI, in the
-# per-ROI order produced by extract_suvr.py. Used only for the detailed check.
+# per-ROI order produced by extract_suvr.py. Used only for the detailed check
 CHECK_ROIS = {
     "schaefer400": {
         "motor (LH SomMot)":      31,

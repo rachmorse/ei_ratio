@@ -44,17 +44,20 @@ FIG_DIR   = ROOT / "figures"
 
 SESSION  = 1
 
-# Cohorts are analysed separately, not pooled
+# Cohorts analysed separately
 COHORTS  = ["adni"]
 
 # Subgroup filters applied to the subjects entering both the Hurst and SUVR
 # averages. Set a value to restrict to that subgroup, or None to keep
 # everyone. Multiple active filters are combined with AND.
 FILTERS = {
-    "diagnosis":      "AD",   # "CN", "MCI", "AD"
-    "amyloid_status": 1,   # 1 = amyloid positive, 0 = amyloid negative
+    "diagnosis":      None,   # "CN", "MCI", "AD"
+    "amyloid_status": None,   # 1 = amyloid positive, 0 = amyloid negative
     "sex":            None,   # "M", "F"
 }
+
+# Filter value -> label token (used in output names and figure title)
+_VALUE_TOKENS = {("amyloid_status", 1): "pos", ("amyloid_status", 0): "neg"}
 
 N_PERM   = 10000      # spatial permutations
 SEED     = 1234       # reproducible spins
@@ -63,7 +66,7 @@ DENSITY  = "164k"     # fsaverage density matching the .annot files
 # SUVR measures to correlate H against 
 MEASURES = ["suvr", "suvr_change"]
 
-# Per-atlas configuration.
+# Per-atlas configuration
 ATLASES = {
     "schaefer400": {
         "label":       "Schaefer 400",
@@ -130,9 +133,7 @@ def group_mean_map(df, cols):
 def make_spin_null(h_map, parc):
     """Builds the spatial-permutation (spin) null distribution for the H map.
 
-    Rotates the H map across the fsaverage cortical surface N_PERM times using
-    the Alexander-Bloch (2018) method, which preserves the map's spatial
-    autocorrelation. These rotated maps are the null that spin_correlation()
+    These rotated maps are the null that spin_correlation()
     tests the observed H-vs-SUVR correlation against.
 
     Args:
@@ -151,9 +152,6 @@ def make_spin_null(h_map, parc):
 
 def spin_correlation(h_map, other_map, null_h):
     """Runs a two-tailed Spearman correlation with a spin-based p-value.
-
-    The H map is spun (null_h) while the other map is held fixed. Correlations use
-    only regions where both maps are finite (and, per spin, the spun value too).
 
     Args:
         h_map:     1D array of group-mean Hurst values, one per region.
@@ -259,10 +257,6 @@ def save_panel_figure(panels, out_path, suptitle):
     print(f"\nSaved figure -> {out_path}")
 
 
-# Subgroup filters 
-_VALUE_TOKENS = {("amyloid_status", 1): "pos", ("amyloid_status", 0): "neg"}
-
-
 def apply_filters(df, filters):
     """Restricts the dataframe to the active subgroup filters.
 
@@ -319,7 +313,7 @@ def process_group(df_group, group, label):
             continue
 
         # Keep only subjects that actually have Hurst values for this atlas, so the H
-        # and SUVR maps are averaged over the same real subjects (not all session 1 rows).
+        # and SUVR maps are averaged over the same real subjects (not all session 1 rows)
         dfh = df_group[df_group[cfg["hurst_cols"]].notna().any(axis=1)]
         n_subjects = len(dfh)
         if n_subjects == 0:

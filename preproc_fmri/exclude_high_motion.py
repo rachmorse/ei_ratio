@@ -21,8 +21,8 @@ EXCLUDED_DIR = WORK_DIR / "excluded_fwd"
 COHORTS = ("adni", "bacs")
 RP_GLOB = "*/rest_*/rp_*.txt"      # SPM realignment params, per subject/session
 
-MEAN_FD_THRESHOLD = 0.5            # mm; Power 2012 scrubbing threshold (lenient)
-ROTATION_RADIUS = 50.0            # mm; converts rotation radians to surface mm
+MEAN_FD_THRESHOLD = 0.5            # mm for exclusion
+ROTATION_RADIUS = 50.0             # default
 
 
 def mean_fd(rp_file: Path) -> float:

@@ -27,7 +27,7 @@ MATCH_THRESHOLD = 180                   # days: max allowed gap between fMRI and
 TEST_SUBJECT    = None                  # Set to a subject ID to run on one test subject only. None to run all
 
 # For QC - the minimum fraction of Schaefer voxels that must fall inside the
-# raparc+aseg cortical ribbon. Below this, the registration is flagged as suspect.
+# raparc+aseg cortical ribbon. Below this, the registration is flagged as suspect
 QC_CORTEX_FRAC_MIN = 0.95
 
 ROOT = Path("/home/jagust/rmorse/Desktop/hurst_exponent")
@@ -46,7 +46,7 @@ PREPROC_ROOT = ROOT / "data" / "fmri" / "preproc"
 
 # Coreg QC ratings. "unacceptable" subjects are dropped from processing
 RATINGS_CSV  = PREPROC_ROOT / "qc_coreg" / "coreg_qc_ratings.csv"
-# High-motion (mean FD) failures, quarantined here by exclude_high_motion.py
+# High-motion (mean FD) subjects are also dropped from processing
 EXCLUDED_FWD_DIR = PREPROC_ROOT / "excluded_fwd"
 
 # SPM coregistered-functional prefix per cohort (BACS has slice-time correction -> 'a')
@@ -69,8 +69,7 @@ def fill_ribbon_holes(labels: np.ndarray, ribbon_data: np.ndarray) -> np.ndarray
     The fsaverage to surface to volume projection leaves scattered voxels inside the
     cortical ribbon without a Schaefer label, so each parcel under-covers cortex. This
     assigns every such ribbon voxel the label of its nearest already-labeled voxel,
-    giving the atlas full ribbon coverage. The fill is done per hemisphere so a label 
-    does not cross hemispheres. Voxels outside the ribbon (WM, CSF) are left untouched.
+    giving the atlas full ribbon coverage. 
 
     Args:
         labels: Int label volume (0 = unlabeled, 1-200 LH, 201-400 RH).
@@ -97,7 +96,6 @@ def process_subject_session(args: SessionArgs) -> bool:
 
     Thin wrapper around _process_pet_subject_session that ensures no exception can
     escape a Pool worker, to avoid aborting a batch and discarding results. 
-    Any failure is logged and reduced to a False return for the session.
 
     Args:
         args: SessionArgs namedtuple of (subject, ses_num, pet_date, pet_path,
@@ -247,10 +245,10 @@ def _process_pet_subject_session(args: SessionArgs) -> bool:
     combined_data = np.where(lh_data > 0, lh_data, rh_data) * gm_mask
 
     # Close the projection gaps: give each unlabeled ribbon voxel its nearest
-    # parcel label so the Schaefer atlas covers the full cortical ribbon.
+    # parcel label so the Schaefer atlas covers the full cortical ribbon
     combined_data = fill_ribbon_holes(combined_data, ribbon_data)
 
-    # Atlas in FreeSurfer T1 (conformed) space -- only an intermediate (vol2vol target).
+    # Atlas in FreeSurfer T1 (conformed) space -- only an intermediate (vol2vol target)
     t1_out = ses_out_dir / f"{subject}_ses-0{ses_num}_{ATLAS}_t1space.nii.gz"
     nib.save(
         nib.Nifti1Image(combined_data.astype(np.int32), lh_img.affine),
@@ -258,7 +256,7 @@ def _process_pet_subject_session(args: SessionArgs) -> bool:
     )
 
     # Step 4: Register rnu.nii (the T1 in PET/suvr_cereg space) to the FreeSurfer
-    # T1.mgz with mri_robust_register. 
+    # T1.mgz with mri_robust_register.
     reg_file = ses_out_dir / f"{subject}_ses-0{ses_num}_rnu_to_t1.lta"
     if not reg_file.exists():
         cmd = [
@@ -276,7 +274,7 @@ def _process_pet_subject_session(args: SessionArgs) -> bool:
             t1_out.unlink(missing_ok=True)
             return False
 
-    # Step 5: Resample combined atlas from T1.mgz to rnu.nii (PET) space.
+    # Step 5: Resample combined atlas from T1.mgz to rnu.nii (PET) space
     pet_out = ses_out_dir / f"{subject}_ses-0{ses_num}_{ATLAS}_petspace.nii.gz"
     cmd = [
         "mri_vol2vol",
@@ -297,7 +295,7 @@ def _process_pet_subject_session(args: SessionArgs) -> bool:
 
     # Step 6: QC: compare the atlas to the already generated raparc+aseg atlas
     # which is correctly in PET space. Failures are reported but the output 
-    # is kept on disk for inspection.
+    # is kept on disk for inspection
     rap_path = pet_path.parent / "raparc+aseg.nii"
     if not rap_path.exists():
         print(f"WARNING: raparc+aseg.nii not found for QC ({subject} ses-0{ses_num}): {rap_path}")
@@ -386,7 +384,7 @@ def _process_fmri_subject(args) -> bool:
     ses_out_dir = output_dir / cohort / "ses-01" / subject
     ses_out_dir.mkdir(parents=True, exist_ok=True)
 
-    # Symlink the recon into the shared subjects env directory (repoint if stale).
+    # Symlink the recon into the shared subjects env directory (repoint if stale)
     subject_env_name = f"{subject}_fmri"
     subject_link = subjects_dir / subject_env_name
     try:
@@ -520,7 +518,7 @@ def _process_fmri_subject(args) -> bool:
     else:
         print(f"QC OK ({subject}): {frac:.3f} of Schaefer voxels on cortex")
 
-    # Remove intermediates. Keep the BOLD-grid Schaefer and the .lta record.
+    # Remove intermediates. Keep the BOLD-grid Schaefer and the .lta record
     for hemi in ("lh", "rh"):
         (ses_out_dir / f"{subject}_ses-01_{ATLAS}_t1_{hemi}.nii.gz").unlink(missing_ok=True)
         (ses_out_dir / f"{hemi}.Schaefer2018_400Parcels_7Networks_order.annot").unlink(missing_ok=True)
@@ -550,9 +548,8 @@ def excluded_coreg_subjects(cohort: str) -> set[str]:
 
 
 def excluded_fwd_subjects(cohort: str) -> set[str]:
-    """Returns the subject IDs quarantined for high motion (mean FD) for one cohort.
-
-    Exclusion is recorded as a folder move into excluded_fwd/<cohort>/.
+    """Returns the subject IDs excluded for high motion (mean FD) for one 
+    cohort so they are not processed.
 
     Args:
         cohort: Cohort name ('bacs' or 'adni').
@@ -567,7 +564,8 @@ def excluded_fwd_subjects(cohort: str) -> set[str]:
 
 
 def load_preproc_subjects(cohort: str) -> pd.DataFrame:
-    """Returns the preproc CSV rows for one cohort, minus coreg- and motion-excluded subjects.
+    """Returns the preproc CSV rows for one cohort, minus coreg- and motion-
+    excluded subjects.
 
     Args:
         cohort: Cohort name ('bacs' or 'adni').
@@ -658,7 +656,7 @@ def main():
 
     output_dir = ROOT / "data" / ATLAS / "t1_masks"
 
-    # Shared subjects env directory containing the fsaverage symlink (SUBJECTS_DIR).
+    # Shared subjects env directory containing the fsaverage symlink (SUBJECTS_DIR)
     subjects_dir = output_dir / "_subjects_env"
     subjects_dir.mkdir(parents=True, exist_ok=True)
     fsaverage_link = subjects_dir / "fsaverage"
@@ -666,7 +664,7 @@ def main():
         os.symlink(f"{FREESURFER_HOME}/subjects/fsaverage", str(fsaverage_link))
     os.environ['SUBJECTS_DIR'] = str(subjects_dir)
 
-    # "both" builds the PET-space and fMRI-space masks in one run.
+    # "both" builds the PET-space and fMRI-space masks in one run
     spaces = ["pet", "fmri"] if SPACE == "both" else [SPACE]
 
     for cohort in COHORTS:

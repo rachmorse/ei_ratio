@@ -21,23 +21,16 @@ MULTISTUDY_CSV = Path(
 )
 ADNI_FMRI_CSV = DATA_DIR / "ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv"
 
-# Maximum days between fMRI and amyloid scan to report status (else NaN)
-AMYLOID_MAX_DAYS = 365
 
-# Number of expected ROIs per atlas
-N_ROIS = {
+AMYLOID_MAX_DAYS = 365              # Maximum days between fMRI and amyloid scan to report status (else NaN)
+N_ROIS = {                          # Number of expected ROIs per atlas
     "schaefer400":      400,
     "desikan_killiany": 82,
 }
+N_DK_SUVR_ROIS = 68 
+N_AMYLOID_SCANS = 8                 # Maximum number of amyloid scan slots in the MULTISTUDY CSV
 
-# DK SUVR files from extract_suvr.py are cortical-only (34 per hemisphere)
-N_DK_SUVR_ROIS = 68
-
-# Maximum number of amyloid scan slots in the MULTISTUDY CSV
-N_AMYLOID_SCANS = 8
-
-# ADNI Group simplified diagnosis (CN / MCI / AD)
-ADNI_DIAGNOSIS_MAP = {
+ADNI_DIAGNOSIS_MAP = {              # ADNI Group simplified diagnosis (CN / MCI / AD)
     "CN":   "CN",
     "SMC":  "CN",
     "EMCI": "MCI",
@@ -45,8 +38,6 @@ ADNI_DIAGNOSIS_MAP = {
     "LMCI": "MCI",
     "AD":   "AD",
 }
-
-# =============================================================================
 
 
 def load_multistudy(path: Path) -> pd.DataFrame:
@@ -99,10 +90,7 @@ def build_demo_lookup(demo: pd.DataFrame) -> dict:
 
 def load_adni_fmri_meta(path: Path) -> pd.DataFrame:
     """Loads ADNI diagnosis, sex, and age at fMRI from the ADNI fMRI metadata CSV.
-
-    These fields are anchored to the fMRI scan date, making them better 
-    for ADNI demographics over the MULTISTUDY CSV (which has incomplete
-    ADNI demographic data).
+    These fields are anchored to the fMRI scan date.
 
     Args:
         path (Path): Path to ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv.
@@ -159,9 +147,7 @@ def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
     """Loads a single-row ROI CSV and returns a 1D array of length n_rois.
 
     Returns a NaN-filled array (and warns) if the file is missing, unreadable,
-    or does not contain exactly n_rois values. The length check prevents a
-    malformed file from silently writing a different number of ROI columns,
-    which would misalign region indexing across subjects.
+    or does not contain exactly n_rois values. 
 
     Args:
         path (Path): Path to the CSV file.
@@ -252,7 +238,7 @@ def compile_dataset() -> pd.DataFrame:
             dk_change = load_roi_csv(
                 DATA_DIR / "desikan_killiany" / "native_space" / "suvr" / "change" /
                 f"{subject}_desikan_killiany_suvr_change.csv",
-                N_DK_SUVR_ROIS,  # 68 cortical ROIs
+                N_DK_SUVR_ROIS,  
             )
 
             for ses_num, pet_date, _pet_path in sessions:

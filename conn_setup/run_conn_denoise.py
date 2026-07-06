@@ -12,8 +12,8 @@ Per subject the steps are:
 Run one subject with:
     python conn_setup/run_conn_denoise.py B00-001
 
---all runs every manifest row in this one process, with --jobs subjects
-denoised concurrently (each subject is single-threaded MATLAB):
+--all runs every manifest row in this one process, --jobs allows
+    parallel processing with single-threaded MATLAB:
     python conn_setup/run_conn_denoise.py --all --jobs 5
 """
 
@@ -116,7 +116,7 @@ def write_dataset_description(facts: dict, subject: str) -> None:
         facts (dict): CONN-side facts (parameters) read back from conn_denoise_subject.m.
         subject (str): Subject ID that just completed, appended to SubjectsProcessed.
     """
-    # Render CONN's numeric option codes as words so the JSON explains itself.
+    # Render CONN's numeric option codes as words so the JSON explains itself
     voxelres  = {3: "same as functionals (native grid)"}
     voxelmask = {2: "subject-specific implicit mask"}
     detrend   = {0: "none", 1: "linear", 2: "quadratic", 3: "cubic"}
@@ -129,14 +129,14 @@ def write_dataset_description(facts: dict, subject: str) -> None:
             base = f"{dim} component" + ("" if str(dim) == "1" else "s")
         return base + (" + first derivative" if deriv else "")
 
-    # One readable entry per confound instead of three parallel arrays.
+    # One readable entry per confound instead of three parallel arrays
     confound_regressors = {
         name: _regressor(dim, d)
         for name, dim, d in zip(facts.get("confounds", []),
                                 facts.get("dimensions", []),
                                 facts.get("derivatives", []))
     }
-    # aCompCor source check, tissue masks only.
+    # aCompCor source check, tissue masks only
     aco_source = {
         name: ("unsmoothed dataset" if ds == 1 else "smoothed primary")
         for name, ds in zip(facts.get("roi_names", []), facts.get("roi_dataset", []))
@@ -178,7 +178,7 @@ def write_dataset_description(facts: dict, subject: str) -> None:
                 doc = json.loads(DOC_FILE.read_text())
             except Exception:
                 doc = None
-        # Config changed since the existing doc: archive it and start fresh.
+        # Config changed since the existing doc: archive it and start fresh
         if doc is not None and doc.get("ConfigSignature") != signature:
             DOC_FILE.replace(DOC_FILE.with_name(
                 f"{DOC_FILE.stem}_{doc.get('RunDate', 'archived')}.json"))
@@ -209,7 +209,7 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
     """Build, run, and remove one CONN denoising project.
 
     Args:
-        row (pd.Series): Manifest row with input paths, RT, and output path.
+        row (pd.Series): Manifest row with input paths, RT (TR), and output path.
         scratch_base (Path): Base directory for the local scratch project.
         keep (bool): If True, leave the scratch project in place for debugging.
 
@@ -253,8 +253,8 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
 
         call = (f"addpath('{CONN_SETUP}'); conn_denoise_subject('{json_path}')")
         args = [MATLAB, "-nodisplay", "-nosplash", "-singleCompThread", "-batch", call]
-        # CONN renders QC figures; force headless Qt so MATLAB doesn't crash on
-        # nodes without a display.
+        # CONN renders QC figures, force headless Qt so MATLAB doesn't crash on
+        # nodes without a display
         env = {**os.environ, "QT_QPA_PLATFORM": "offscreen"}
         env.pop("DISPLAY", None)
         print(f"=== {subject} ({row['cohort']}) running CONN denoise ===")
@@ -292,7 +292,7 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
 
 
 def process_row(row: pd.Series, scratch_base: Path, keep: bool, force: bool) -> str:
-    """Denoise one manifest row, skipping if already done or inputs aren't ready.
+    """Denoise one manifest row (e.g., one sub), skipping if already done or inputs aren't ready.
 
     Args:
         row (pd.Series): Manifest row to process.
@@ -309,7 +309,7 @@ def process_row(row: pd.Series, scratch_base: Path, keep: bool, force: bool) -> 
         return "already_done"
     missing = missing_inputs(row)
     if missing:
-        # Not ready, skip cleanly, don't fail.
+        # Not ready, skip cleanly, don't fail
         joined = "\n  ".join(missing)
         print(f"=== {subject} skipped: inputs not ready ===\n  {joined}")
         return "skipped"
@@ -317,7 +317,7 @@ def process_row(row: pd.Series, scratch_base: Path, keep: bool, force: bool) -> 
         run_subject(row, scratch_base, keep)
         return "done"
     except Exception as e:
-        # In batch mode one bad subject must not abort the rest.
+        # In batch mode one bad subject will not abort the rest
         print(f"=== {subject} FAILED: {e} ===")
         return "failed"
 

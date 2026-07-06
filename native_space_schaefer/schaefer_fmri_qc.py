@@ -22,7 +22,7 @@ import pandas as pd
 from matplotlib.colors import BoundaryNorm, ListedColormap
 from scipy import ndimage
 
-# Reuse the shared QC constants/helpers that live with the preproc QC scripts.
+# Reuse the shared QC constants/helpers 
 sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
 from qc_common import (BOLD_CLIP_PERCENTILES, BREAK_EVERY, COREG_PREFIX,
                        FIGURE_DPI, FIGURE_SIZE, MEANFUNC_SUFFIX, N_WORKERS,
@@ -34,8 +34,6 @@ from coreg_qc import acknowledge_flags
 ATLAS_ROOT = REPO / "data" / "schaefer400" / "t1_masks"
 OUTPUT_DIR = WORK_DIR / "qc_schaefer_fmri"
 RATINGS_CSV = OUTPUT_DIR / "schaefer_fmri_qc_ratings.csv"
-# Only QC subjects that passed the upstream aparc+aseg reslice QC (reslice_qc.py),
-# which also only rates coreg-acceptable subjects.
 RESLICE_RATINGS_CSV = WORK_DIR / "qc_reslice" / "reslice_qc_ratings.csv"
 RESLICE_ACCEPTABLE = "acceptable"
 
@@ -167,7 +165,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
         dk_cortex = (dk_data >= lo) & (dk_data < hi)
 
     # Sagittal = most-parcellated slice, coronal = cortex centre of mass,
-    # axial = up the cortex extent (qc_common.axial_index).
+    # axial = up the cortex extent (qc_common.axial_index)
     cortex = atlas > 0
     _, j, _ = (int(round(c)) for c in ndimage.center_of_mass(cortex))
     k = axial_index(cortex)
@@ -180,7 +178,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
 
     # Top row: BOLD with the Schaefer coverage outline (red) against the trusted DK
     # cortical-ribbon outline (cyan) 
-    # Bottom row: BOLD with the per-parcel Schaefer colour fill (cyan ribbon kept).
+    # Bottom row: BOLD with the per-parcel Schaefer colour fill (cyan ribbon kept)
     fig, axes = plt.subplots(2, 3, figsize=FIGURE_SIZE, facecolor="black")
     for ax, sl, label in zip(axes[0], planes, PLANE_LABELS):
         ax.imshow(np.rot90(bold_data[sl]), cmap="gray", vmin=b_vmin, vmax=b_vmax)
@@ -200,7 +198,7 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
                  f"DK cortical ribbon (cyan)     Bottom: BOLD (grey) + Schaefer (colour fill)",
                  color="white", fontsize=13)
 
-    # Report the Schaefer-on-cortex overlap, with a banner when it falls below the flag.
+    # Report the Schaefer-on-cortex overlap, with a banner when it falls below the flag
     overlap = schaefer_dk_overlap(subject, cohort)
     if overlap is None:
         ov_text, ov_color = "Schaefer-on-cortex overlap: no DK reslice", "grey"

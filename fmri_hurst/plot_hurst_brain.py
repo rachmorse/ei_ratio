@@ -9,7 +9,7 @@ import matplotlib.cm as cm
 from matplotlib.colors import Normalize
 from matplotlib.image import imread
 from pathlib import Path
-# pip install git+https://github.com/teanijarv/yabplot.git
+# pip install git+https://github.com/teanijarv/yabplot.git as needed
 import yabplot as yab
 import shutil
 
@@ -38,7 +38,7 @@ ATLAS_YABPLOT = {
     "desikan_killiany": "aparc",
 }
 
-# DK cortical label offset - region name (LH = 1000+offset, RH = 2000+offset).
+# DK cortical label offset - region name (LH = 1000+offset, RH = 2000+offset)
 DK_LABEL_NAMES = {
     1: "bankssts",                 2: "caudalanteriorcingulate", 3: "caudalmiddlefrontal",
     4: "corpuscallosum",           5: "cuneus",                  6: "entorhinal",

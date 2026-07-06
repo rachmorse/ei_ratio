@@ -15,7 +15,7 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 COHORTS         = ["adni", "bacs"]         # Options: "adni", "bacs"
 ATLAS           = "desikan_killiany"       # Options: "schaefer400", "desikan_killiany"
 MULTI           = True                     # True enables parallel processing
-N_JOBS          = 20                        # Number of parallel worker processes when MULTI is True
+N_JOBS          = 20                       # Number of parallel worker processes when MULTI is True
 MATCH_THRESHOLD = 180                      # days: max allowed gap between fMRI and matched (session 1) PET scan
 TEST_SUBJECT    = None                     # Set to a subject ID to run on one test sub only or None
 
@@ -71,10 +71,6 @@ def resolve_atlas_path(atlas: str, cohort: str, subject: str, ses_num: int, pet_
 def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None, label_order=None) -> np.ndarray:
     """Extracts mean SUVR per atlas ROI from a 3D PET SUVR image.
 
-    PET SUVR images (suvr_cereg.nii - native space) are 3D — each voxel has tracer uptake
-    normalised by the cerebellar reference region. The masker returns (1, n_rois)
-    which is squeezed to a 1D vector of shape (n_rois,).
-
     Args:
         atlas_file (str): Path to the atlas file (mask).
         pet_file (str): Path to the native SUVR NIfTI file.
@@ -121,7 +117,7 @@ def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None, label_orde
 
     # Replace non-finite voxels (NaN/Inf from reference region normalization)
     # with zero before masking. Print to check that non-finite voxels are
-    # outside the brain.
+    # outside the brain
     pet_data = pet_img.get_fdata()
     n_nonfinite = int(np.sum(~np.isfinite(pet_data)))
     if n_nonfinite > 0:
