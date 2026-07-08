@@ -5,6 +5,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
 from find_subjects_to_process import get_subjects_with_pet_sessions, get_fmri_date
+from exclude_high_motion import mean_fd
 
 
 # Configure
@@ -14,6 +15,8 @@ MATCH_THRESHOLD = 180   # days — must match extract_suvr.py / compute_suvr_cha
 ROOT     = "/home/jagust/rmorse/Desktop/"
 DATA_DIR = Path(ROOT + "hurst_exponent/data/")
 OUTPUT   = DATA_DIR / "compiled_dataset.csv"
+
+PREPROC_DIR = DATA_DIR / "fmri" / "preproc"   # SPM realignment params: <cohort>/<subject>/rest_*/rp_*.txt
 
 MULTISTUDY_CSV = Path(
     "/home/jagust/petcore/projects/MULTISTUDY_BIGCSV/output/2026-04-16/"
@@ -143,6 +146,22 @@ def amyloid_at_fmri(demo_row: pd.Series, fmri_date) -> tuple:
     return best_status, best_centiloids, best_status_cref, best_centiloids_cref, best_days
 
 
+def get_mean_fd(subject: str, cohort: str) -> float:
+    """Returns the subject's mean framewise displacement from the SPM realignment file.
+
+    Args:
+        subject (str): Subject ID.
+        cohort (str): Cohort name (e.g. 'adni', 'bacs').
+
+    Returns:
+        float: Mean FD in mm, or NaN if no rp_*.txt file is found.
+    """
+    rp_files = sorted((PREPROC_DIR / cohort / subject).glob("rest_*/rp_*.txt"))
+    if not rp_files:
+        return np.nan
+    return mean_fd(rp_files[0])
+
+
 def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
     """Loads a single-row ROI CSV and returns a 1D array of length n_rois.
 
@@ -203,9 +222,10 @@ def compile_dataset() -> pd.DataFrame:
                 demo_row = pd.Series(dtype=object)
 
             # Time-invariant fields
-            dob  = demo_row.get("date_of_birth", pd.NaT)
-            edu  = demo_row.get("Edu_yrs",               np.nan)
-            apoe = demo_row.get("APOE_Genotype_E4nonE4", np.nan)
+            dob     = demo_row.get("date_of_birth", pd.NaT)
+            edu     = demo_row.get("Edu_yrs",               np.nan)
+            apoe    = demo_row.get("APOE_Genotype_E4nonE4", np.nan)
+            mean_fd_val = get_mean_fd(subject, cohort)
 
             if cohort == "adni":
                 # ADNI fMRI CSV has complete sex, age, and diagnosis at fMRI date
@@ -292,6 +312,7 @@ def compile_dataset() -> pd.DataFrame:
                     "sex":                   sex,
                     "edu":                   edu,
                     "apoe_e4":               apoe,
+                    "mean_fd":               round(mean_fd_val, 4) if pd.notna(mean_fd_val) else np.nan,
                     "diagnosis":             diagnosis,
                     "amyloid_status":        amyloid_status,
                     "amyloid_centiloids":    amyloid_centiloids,
