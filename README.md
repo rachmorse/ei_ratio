@@ -59,9 +59,14 @@
 
 ## Top-level scripts
 - `hurst_suvr_spin_correlation.py`: Runs a Spearman test on average H vs SUVR and conducts a spin test to calculate significance.
+- `hurst_tau_interaction_brain.py`: Fits the per-ROI models relating H, baseline tau, and annual tau change writing FDR result tables and surface figures.
+- `plot_mean_tau_violin.py`: Creates a violin plot of mean cortical baseline tau for the low vs high groups.
+- `plot_tau_h_jn.py`: Creates Johnson-Neyman plots of the baseline-tau slope across H for the top interaction ROIs.
+- `prelim_results.Rmd`: R Markdown write-up that assembles the surface maps, result tables, and Johnson-Neyman figures.
 
 ## Dependencies
 
 - Python: `numpy`, `pandas`, `scipy`, `statsmodels`, `matplotlib`, `seaborn`, `nibabel`, `nilearn`, `neuromaps`, `yabplot`
+- R: `knitr` (for rendering `prelim_results.Rmd`)
 - SPM, Freesurfer, CONN
 - MATLAB with the [nonfractal](https://github.com/wonsang/nonfractal) and [WMTSA](https://atmos.washington.edu/~wmtsa/) toolboxes (WMTSA is a dependency of `bfn_mfin_ml` which uses it internally for wavelet transforms)
