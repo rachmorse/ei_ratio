@@ -23,14 +23,14 @@ from plot_hurst_brain import (
 )
 
 # Configure
-ATLAS    = "schaefer400"        # Options: "schaefer400", "desikan_killiany"
+ATLAS    = "desikan_killiany"   # Options: "schaefer400", "desikan_killiany"
 COHORTS  = ["bacs"]             # Options: "adni", "bacs"
 SESSIONS = ["1"]                # Session 1 = PET closest to fMRI; 2, 3 = follow-ups
 CHANGE   = True                 # True: plot annual SUVR change; False: plot mean SUVR
 VMIN     = None                 # Set to None to use data min  (mean SUVR mode)
 VMAX     = None                 # Set to None to use data max  (mean SUVR mode)
-VMIN_CHANGE = 0                 # Set to None to use data min  (change mode)
-VMAX_CHANGE = None              # Set to None to use data max  (change mode)
+VMIN_CHANGE = None              # Set to None for a symmetric range about 0  (change mode)
+VMAX_CHANGE = None              # Set to None for a symmetric range about 0  (change mode)
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/")
@@ -159,17 +159,11 @@ def plot_suvr_surface(
 
     colormap = plt.colormaps[cmap]
 
-    if change:
-        # Clip negatives to 0 
-        mean_suvr = np.clip(mean_suvr, 0, None)
-        vmin      = 0
-        if vmax is None:
-            vmax = float(np.nanmax(mean_suvr))
-    else:
-        if vmin is None:
-            vmin = float(mean_suvr.min())
-        if vmax is None:
-            vmax = float(mean_suvr.max())
+    # Default the colorbar to the data range (nan-safe) in both change and mean modes
+    if vmin is None:
+        vmin = float(np.nanmin(mean_suvr))
+    if vmax is None:
+        vmax = float(np.nanmax(mean_suvr))
 
     roi_suvr = dict(zip(roi_names, mean_suvr))
 
@@ -262,15 +256,45 @@ def plot_suvr_surface(
     return fig
 
 
+def shared_change_range(atlas, cohorts):
+    """Combined (vmin, vmax) of mean annual change across cohorts, for a shared colorbar.
+
+    Computes each cohort's mean-change map separately, then takes the lowest min
+    and highest max across cohorts so every cohort figure shares one scale.
+
+    Args:
+        atlas:   Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        cohorts: List of cohort names to span (e.g., ['adni', 'bacs']).
+
+    Returns:
+        (vmin, vmax) tuple.
+    """
+    change_dir = Path(str(SUVR_BASE_DIR).format(atlas=atlas)) / "change"
+    vmins, vmaxs = [], []
+    for cohort in cohorts:
+        m = load_and_average_change(change_dir, atlas, [cohort])
+        vmins.append(float(np.nanmin(m)))
+        vmaxs.append(float(np.nanmax(m)))
+    return min(vmins), max(vmaxs)
+
+
 if __name__ == "__main__":
-    plot_suvr_surface(
-        output_dir=OUTPUT_DIR,
-        cohorts=COHORTS,
-        atlas=ATLAS,
-        sessions=SESSIONS,
-        change=CHANGE,
-        vmin=VMIN_CHANGE if CHANGE else VMIN,
-        vmax=VMAX_CHANGE if CHANGE else VMAX,
-        cmap="OrRd",
-        style="matte",
-    )
+    # Regenerate all change figures with a per-atlas colorbar shared across cohorts
+    ATLASES = ["desikan_killiany", "schaefer400"]
+    CHANGE_COHORTS = ["adni", "bacs"]
+
+    for atlas in ATLASES:
+        vmin, vmax = shared_change_range(atlas, CHANGE_COHORTS)
+        print(f"{atlas}: shared change colorbar {vmin:.4f} – {vmax:.4f}/yr")
+        for cohort in CHANGE_COHORTS:
+            plot_suvr_surface(
+                output_dir=OUTPUT_DIR,
+                cohorts=[cohort],
+                atlas=atlas,
+                sessions=SESSIONS,
+                change=True,
+                vmin=vmin,
+                vmax=vmax,
+                cmap="OrRd",
+                style="matte",
+            )
