@@ -216,6 +216,7 @@ def plot_hurst_surface(
     cmap="plasma",
     cortical_atlas="schaefer400",
     style="glossy",
+    include_subcortical=None,
 ):
     """Plot mean Hurst exponent per ROI on the brain surface.
 
@@ -231,8 +232,11 @@ def plot_hurst_surface(
     Returns:
         Matplotlib figure.
     """
-    # Determine if subcortical regions should be included based on atlas choice
-    include_subcortical = (cortical_atlas == "aparc")
+    # DK data carries 14 subcortical ROIs ahead of the 68 cortical ones. Whether to
+    # render them defaults to yes, but can be overridden to show cortex only
+    is_dk = (cortical_atlas == "aparc")
+    if include_subcortical is None:
+        include_subcortical = is_dk
 
     output_path = Path(output_dir)
     output_path.mkdir(parents=True, exist_ok=True)
@@ -244,7 +248,7 @@ def plot_hurst_surface(
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
 
     mean_H    = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions)
-    roi_names = dk_roi_names(include_subcortical=True) if include_subcortical else yab_cortical_regions
+    roi_names = dk_roi_names(include_subcortical=True) if is_dk else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 
     if vmin is None:
