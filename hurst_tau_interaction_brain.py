@@ -1,25 +1,15 @@
 #!/usr/bin/env python3
-"""Maps the H x baseline-tau interaction predicting annual tau change on the surface.
+"""Fits the H x baseline-tau interaction on annual tau (SUVR) change, per ROI, adjusting for
+amyloid_centiloids + age_at_fmri + edu + C(diagnosis) + C(sex) + C(cohort). It also fits
+single-predictor reference models (tau change ~ H, tau change ~ baseline_tau, baseline_tau ~ H).
 
-For every cortical parcel one OLS is fit on the baseline row (one row per subject):
-
-    suvr_change ~ H * baseline_tau + amyloid_centiloids + age_at_fmri + edu
-                  + C(diagnosis) + C(sex) + C(cohort)
-
-All continuous terms are z-scored, so the reported H:baseline_tau interaction is a
-standardized effect. The analysis is run for both the Desikan-Killiany and the
-Schaefer-400 parcellations, and a single stacked figure is written with four panels:
-
-    a  DK        -log10(raw p)   hot colours mark the smallest p-values
-    b  DK        interaction beta diverging colours mark the direction of the effect
-    c  Schaefer  -log10(raw p)
-    d  Schaefer  interaction beta
-
-Panels b/d colour exactly the FDR-surviving regions shown in a/c, so the direction
-of every significant interaction can be read directly off the surface.
+All continuous terms are z-scored. Every model is run for both the Desikan-Killiany and the
+Schaefer-400 atlases, across the whole cohort and several subgroups (per cohort, amyloid+, MCI/AD,
+tau accumulators, and baseline-tau median splits). Results are printed and written as CSV tables.
+Brain-surface figures are written only when MAKE_BRAIN_PLOTS is True.
 """
 import os
-os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"  # headless VTK rendering
+os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"  
 
 import shutil
 import sys
@@ -43,26 +33,31 @@ import yabplot as yab
 
 # Configure
 DATA_PATH    = "data/compiled_dataset.csv"
-PARCELLATIONS = ["dk", "s400"]    # parcellations to map, top to bottom
+ATLASES = ["dk", "s400"]    # atlases to map, top to bottom in fig
 YAB_ATLAS    = {"s400": "schaefer400", "dk": "desikan_killiany"}
 ATLAS_TITLE  = {"s400": "Schaefer-400", "dk": "Desikan-Killiany"}
 OUTPUT_DIR   = Path("figures")
+TABLE_DIR    = Path("tables")     # CSV result tables for the R Markdown write-up
+TABLE_TOP_N  = 8                  # cap each atlas's table at the top N significants (by raw p)
+TABLE_COLS   = ["atlas", "roi", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n"]
 
-MAKE_BRAIN_PLOTS = False    # False: run + print the models only, skip the (slow) surface rendering
+MAKE_BRAIN_PLOTS   = False   # True makes the plot
 
-TIMEPOINT_COL      = "timepoint"
-BASELINE_TIMEPOINT = 1
+# Restricted sample (optional): amyloid-positive, MCI/AD subjects
+RESTRICT_AMYLOID_STATUS = 1
+RESTRICT_DIAGNOSIS      = ["MCI", "AD"]
+
 CONTINUOUS  = ["amyloid_centiloids", "age_at_fmri", "edu"]
 CATEGORICAL = ["diagnosis", "sex", "cohort"]
 
-PVAL_CMAP  = "autumn"     # red-to-yellow keeps every survivor visible, yellow = smallest p
-BETA_CMAP  = "RdBu_r"     # diverging, centred on 0: red = positive, blue = negative
+PVAL_CMAP  = "autumn"     
+BETA_CMAP  = "RdBu_r"     
 FDR_METHOD = "fdr_bh"
-FDR_ALPHA  = 0.05         # only regions with p_fdr below this are mapped
+FDR_ALPHA  = 0.05         
 
 
 def zscore(series: pd.Series) -> pd.Series:
-    """Standardizes a numeric series to zero mean and unit variance.
+    """Standardizes a given variable.
 
     Args:
         series: Numeric values to standardize.
@@ -73,167 +68,303 @@ def zscore(series: pd.Series) -> pd.Series:
     return (series - series.mean()) / series.std(ddof=0)
 
 
-def resolve_parcels(parcellation: str) -> list:
+def model_formula(terms: str, outcome: str, categorical: list = None) -> str:
+    """Builds the full model formula: outcome ~ terms + all covariates.
+
+    Used both to fit (with outcome="y" on the renamed frame) and to display the
+    exact model above each printed table.
+
+    Args:
+        terms: The predictor term(s) of interest, e.g. "H * baseline_tau" or "H".
+        outcome: The dependent-variable column name.
+        categorical: Categorical covariates to adjust for (defaults to CATEGORICAL).
+
+    Returns:
+        The patsy formula string, with continuous and categorical covariates appended.
+    """
+    categorical = CATEGORICAL if categorical is None else categorical
+    covariates = CONTINUOUS + [f"C({c})" for c in categorical]
+    return f"{outcome} ~ {terms} + " + " + ".join(covariates)
+
+
+def _result_row(roi_name: str, fit, term: str) -> dict:
+    """Extracts the standardized stats for one model term into a result row.
+
+    Args:
+        roi_name: The ROI's anatomical name.
+        fit: A fitted statsmodels OLS result.
+        term: The design-matrix term to report (e.g. "H:baseline_tau" or "H").
+
+    Returns:
+        A dict with the ROI name, beta, 95% CI, raw p-value, model R^2 and n.
+    """
+    ci_lo, ci_hi = fit.conf_int().loc[term]
+    return {
+        "roi":   roi_name,
+        "beta":  fit.params[term],
+        "ci_lo": ci_lo,
+        "ci_hi": ci_hi,
+        "p_raw": fit.pvalues[term],
+        "r2":    fit.rsquared,
+        "n":     int(fit.nobs),
+    }
+
+
+def _fdr_frame(rows: list) -> pd.DataFrame:
+    """Assembles per-ROI result rows into an FDR-corrected, p-sorted frame.
+
+    Args:
+        rows: Result dicts from _result_row, one per ROI.
+
+    Returns:
+        A results data frame with an added p_fdr column, sorted by raw p-value.
+    """
+    res = pd.DataFrame(rows)
+    res["p_fdr"] = multipletests(res["p_raw"], method=FDR_METHOD)[1]
+    return res.sort_values("p_raw").reset_index(drop=True)
+
+
+def print_result(res: pd.DataFrame, title: str, formula: str) -> None:
+    """Prints a results table with its full model formula and FDR summary.
+
+    Args:
+        res: A results frame from run_analysis / run_single (sorted by raw p).
+        title: A short label for the block (e.g. atlas or subgroup name).
+        formula: The full model formula fit for every ROI in the block.
+    """
+    n_sig = int((res["p_fdr"] < FDR_ALPHA).sum())
+    print(f"\n{title} — n={res['n'].iloc[0]}, {n_sig} / {len(res)} regions "
+          f"FDR-sig (q < {FDR_ALPHA})  [top 10 by raw p]")
+    print(f"  model: {formula}")
+    with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
+        print(res.head(10).to_string(index=False))
+
+
+def load_base() -> pd.DataFrame:
+    """Loads the baseline-row from DATA_PATH.
+
+    Returns:
+        The baseline-timepoint rows of the compiled dataset.
+    """
+    base = pd.read_csv(DATA_PATH)
+    return base[base["timepoint"] == 1]
+
+
+def resolve_rois(atlas: str) -> list:
     """Matches SUVR outcome and Hurst predictor ROIs by anatomical name.
 
     Args:
-        parcellation: Parcellation identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk" or "s400").
 
     Returns:
         A list of dicts with keys name, outcome_index and predictor_index (1-based
         column indices) for every ROI present in both maps.
     """
-    if parcellation == "dk":
+    if atlas == "dk":
         outcome_names   = dk_roi_names(DK_ATLAS_FILE, include_subcortical=False)  # 68 cortical
         predictor_names = dk_roi_names(DK_ATLAS_FILE, include_subcortical=True)   # 82 incl. subcortical
     else:
         outcome_names = predictor_names = list(
-            yab.get_atlas_regions(atlas=YAB_ATLAS[parcellation], category="cortical"))
+            yab.get_atlas_regions(atlas=YAB_ATLAS[atlas], category="cortical"))
     pred_idx = {name: i for i, name in enumerate(predictor_names, start=1)}
     return [{"name": name, "outcome_index": i, "predictor_index": pred_idx[name]}
             for i, name in enumerate(outcome_names, start=1) if name in pred_idx]
 
 
-def fit_interaction(base: pd.DataFrame, parcel: dict, parcellation: str,
+def fit_interaction(base: pd.DataFrame, roi: dict, atlas: str,
                     categorical: list = None) -> dict:
-    """Fits the H by baseline-tau OLS for one parcel.
+    """Fits H:baseline-tau interaction in a linear reg for one ROI.
 
     Args:
         base: Baseline-row data frame (one row per subject).
-        parcel: A parcel entry from resolve_parcels.
-        parcellation: Parcellation identifier ("dk" or "s400").
-        categorical: Categorical covariates to adjust for; defaults to CATEGORICAL.
-            The cross-cohort replication passes CATEGORICAL without "cohort", which is
-            constant within a single cohort.
+        roi: A ROI entry from resolve_rois.
+        atlas: Atlas identifier ("dk" or "s400").
+        categorical: Categorical covariates to adjust for.
 
     Returns:
-        A dict with the parcel name, the standardized H:baseline_tau interaction beta,
+        A dict with the ROI name, the standardized H:baseline_tau interaction beta,
         its raw p-value and the number of subjects fit.
     """
     categorical = CATEGORICAL if categorical is None else categorical
-    p = parcellation
+    p = atlas
     src = {
-        "y":            f"suvr_change_{p}_{parcel['outcome_index']}",
-        "H":            f"hurst_{p}_{parcel['predictor_index']}",
-        "baseline_tau": f"suvr_{p}_{parcel['outcome_index']}",
+        "y":            f"suvr_change_{p}_{roi['outcome_index']}",
+        "H":            f"hurst_{p}_{roi['predictor_index']}",
+        "baseline_tau": f"suvr_{p}_{roi['outcome_index']}",
     }
     work = base[list(src.values()) + CONTINUOUS + categorical].dropna().copy()
     work = work.rename(columns={v: k for k, v in src.items()})
     for col in ["y", "H", "baseline_tau"] + CONTINUOUS:
         work[col] = zscore(work[col])
 
-    formula = "y ~ H * baseline_tau + " + " + ".join(CONTINUOUS + [f"C({c})" for c in categorical])
-    fit = smf.ols(formula, data=work).fit()
-    return {
-        "parcel": parcel["name"],
-        "beta":   fit.params["H:baseline_tau"],
-        "p_raw":  fit.pvalues["H:baseline_tau"],
-        "n":      int(work.shape[0]),
-    }
+    fit = smf.ols(model_formula("H * baseline_tau", "y", categorical), data=work).fit()
+    return _result_row(roi["name"], fit, "H:baseline_tau")
 
 
-def run_analysis(parcellation: str) -> pd.DataFrame:
-    """Fits the interaction model for every parcel and adds FDR-corrected p-values.
+def run_analysis(atlas: str) -> pd.DataFrame:
+    """Fits the interaction model for every ROI and adds FDR-corrected p-values.
 
     Args:
-        parcellation: Parcellation identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk" or "s400").
 
     Returns:
-        A results data frame (parcel, beta, p_raw, n, p_fdr) sorted by raw p-value.
+        A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
     """
-    base = pd.read_csv(DATA_PATH)
-    base = base[base[TIMEPOINT_COL] == BASELINE_TIMEPOINT]
-    res = pd.DataFrame([fit_interaction(base, pc, parcellation) for pc in resolve_parcels(parcellation)])
-    res["p_fdr"] = multipletests(res["p_raw"], method=FDR_METHOD)[1]
-    return res.sort_values("p_raw").reset_index(drop=True)
+    base = load_base()
+    return _fdr_frame([fit_interaction(base, pc, atlas) for pc in resolve_rois(atlas)])
 
 
-def fit_single(base: pd.DataFrame, parcel: dict, parcellation: str, predictor: str) -> dict:
-    """Fits a single-predictor OLS (suvr_change ~ predictor + covariates) for one parcel.
+def fit_single(base: pd.DataFrame, roi: dict, atlas: str, predictor: str,
+               outcome: str = "suvr_change") -> dict:
+    """Fits a single-predictor linear reg (outcome ~ predictor + covariates) for one ROI.
 
     Companion to fit_interaction: the same covariate adjustment and z-scoring, but with
-    just one main predictor and no interaction. Used for the reference models
-    tau change ~ baseline_tau and tau change ~ H.
+    just one main predictor and no interaction. 
 
     Args:
         base: Baseline-row data frame (one row per subject).
-        parcel: A parcel entry from resolve_parcels.
-        parcellation: Parcellation identifier ("dk" or "s400").
-        predictor: "baseline_tau" or "H" — the sole main predictor to report.
+        roi: A ROI entry from resolve_rois.
+        atlas: Atlas identifier ("dk" or "s400").
+        predictor: "baseline_tau" or "H". 
+        outcome: "suvr_change" or "baseline_tau".
 
     Returns:
-        A dict with the parcel name, the standardized predictor beta, its raw p-value
-        and the number of subjects fit.
+        A dict with the ROI name, beta, 95% CI, raw p-value, R^2 and n.
     """
-    p = parcellation
+    p = atlas
     col = {
-        "y":            f"suvr_change_{p}_{parcel['outcome_index']}",
-        "baseline_tau": f"suvr_{p}_{parcel['outcome_index']}",
-        "H":            f"hurst_{p}_{parcel['predictor_index']}",
+        "suvr_change":  f"suvr_change_{p}_{roi['outcome_index']}",
+        "baseline_tau": f"suvr_{p}_{roi['outcome_index']}",
+        "H":            f"hurst_{p}_{roi['predictor_index']}",
     }
-    src = {"y": col["y"], predictor: col[predictor]}
+    src = {"y": col[outcome], predictor: col[predictor]}
     work = base[list(src.values()) + CONTINUOUS + CATEGORICAL].dropna().copy()
     work = work.rename(columns={v: k for k, v in src.items()})
     for c in ["y", predictor] + CONTINUOUS:
         work[c] = zscore(work[c])
 
-    formula = f"y ~ {predictor} + " + " + ".join(CONTINUOUS + [f"C({c})" for c in CATEGORICAL])
-    fit = smf.ols(formula, data=work).fit()
-    return {
-        "parcel": parcel["name"],
-        "beta":   fit.params[predictor],
-        "p_raw":  fit.pvalues[predictor],
-        "n":      int(work.shape[0]),
-    }
+    fit = smf.ols(model_formula(predictor, "y", CATEGORICAL), data=work).fit()
+    return _result_row(roi["name"], fit, predictor)
 
 
-def run_single(parcellation: str, predictor: str) -> pd.DataFrame:
-    """Fits a single-predictor reference model for every parcel and FDR-corrects.
+def run_single(atlas: str, predictor: str, outcome: str = "suvr_change") -> pd.DataFrame:
+    """Fits a single-predictor reference model for every ROI and FDR-corrects.
 
     Args:
-        parcellation: Parcellation identifier ("dk" or "s400").
-        predictor: "baseline_tau" or "H" — the main predictor to report.
+        atlas: Atlas identifier ("dk" or "s400").
+        predictor: "baseline_tau" or "H".
+        outcome: "suvr_change" or "baseline_tau".
 
     Returns:
-        A results data frame (parcel, beta, p_raw, n, p_fdr) sorted by raw p-value.
+        A results df (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
     """
-    base = pd.read_csv(DATA_PATH)
-    base = base[base[TIMEPOINT_COL] == BASELINE_TIMEPOINT]
-    res = pd.DataFrame([fit_single(base, pc, parcellation, predictor) for pc in resolve_parcels(parcellation)])
-    res["p_fdr"] = multipletests(res["p_raw"], method=FDR_METHOD)[1]
-    return res.sort_values("p_raw").reset_index(drop=True)
+    base = load_base()
+    return _fdr_frame([fit_single(base, pc, atlas, predictor, outcome)
+                       for pc in resolve_rois(atlas)])
 
 
-def run_replication(parcellation: str) -> None:
-    """Fits the H x baseline_tau interaction independently within each cohort and prints
-    the top 10 parcels (by raw p) for each.
-
-    Same model as run_analysis but split by cohort, so the interaction can be inspected
-    separately in each cohort. The cohort covariate is dropped (constant within a cohort).
-
+def run_replication(atlas: str) -> None:
+    """Fits the H x baseline_tau interaction split by cohort.
+    
     Args:
-        parcellation: Parcellation identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk" or "s400").
     """
-    base = pd.read_csv(DATA_PATH)
-    base = base[base[TIMEPOINT_COL] == BASELINE_TIMEPOINT]
-    parcels = resolve_parcels(parcellation)
-    cats = [c for c in CATEGORICAL if c != "cohort"]   # cohort is constant within a cohort
+    base = load_base()
+    rois = resolve_rois(atlas)
+    cats = [c for c in CATEGORICAL if c != "cohort"]   # Exclude cohort from covariates
+    formula = model_formula("H * baseline_tau", "suvr_change", categorical=cats)
 
     for cohort in sorted(base["cohort"].dropna().unique()):
         sub = base[base["cohort"] == cohort]
-        res = pd.DataFrame([fit_interaction(sub, pc, parcellation, categorical=cats) for pc in parcels])
-        res["p_fdr"] = multipletests(res["p_raw"], method=FDR_METHOD)[1]
-        res = res.sort_values("p_raw").reset_index(drop=True)
-        n_sig = int((res["p_fdr"] < FDR_ALPHA).sum())
-        print(f"\n  [{cohort}] n={res['n'].iloc[0]} — {n_sig} / {len(res)} regions "
-              f"FDR-sig (q < {FDR_ALPHA})  [top 10 by raw p]")
-        with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
-            print(res.head(10).to_string(index=False))
+        res = _fdr_frame([fit_interaction(sub, pc, atlas, categorical=cats) for pc in rois])
+        print_result(res, f"[{cohort}]", formula)
+
+
+def run_restricted(base: pd.DataFrame, atlas: str) -> pd.DataFrame:
+    """Fits the H x baseline_tau interaction on a restricted sample (e.g. amyloid-positive, 
+    or MCI/AD).
+
+    Args:
+        base: A (subset) baseline-row data frame.
+        atlas: Atlas identifier ("dk" or "s400").
+
+    Returns:
+        A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
+    """
+    res = _fdr_frame([fit_interaction(base, pc, atlas) for pc in resolve_rois(atlas)])
+    print_result(res, f"--- {ATLAS_TITLE[atlas]} ---",
+                 model_formula("H * baseline_tau", "suvr_change"))
+    return res
+
+
+def _mean_over(base: pd.DataFrame, prefix: str) -> pd.Series:
+    """Per-subject mean of every column whose name starts with prefix.
+
+    Args:
+        base: Baseline-row data frame.
+        prefix: Column-name prefix (e.g. "suvr_dk_" or "suvr_change_dk_").
+
+    Returns:
+        A per-subject Series of the row means over the matching columns.
+    """
+    cols = [c for c in base.columns if c.startswith(prefix)]
+    return base[cols].mean(axis=1)
+
+
+def run_subgroup(subset: pd.DataFrame, description: str) -> dict:
+    """Prints a section header and fits the interaction per atlas on a subgroup.
+
+    Args:
+        subset: The subgroup's baseline-row data frame.
+        description: Text describing the subgroup, printed as the section header.
+
+    Returns:
+        Mapping of atlas identifier to its results frame.
+    """
+    print("\n" + "=" * 70)
+    print(description)
+    return {atlas: run_restricted(subset, atlas) for atlas in ATLASES}
+
+
+def export_table(res_by_parc: dict, out_file: Path, top_n: int = None,
+                 sig_only: bool = False) -> Path:
+    """Writes a tidy CSV of per-atlas results for the R Markdown write-up.
+
+    Row selection per atlas (applied in this order):
+      - sig_only: keep only FDR-surviving ROIs (p_fdr < FDR_ALPHA).
+      - top_n: keep the top_n smallest-raw-p ROIs.
+      - neither: keep every ROI.
+
+    Args:
+        res_by_parc: Mapping of atlas identifier to its results frame.
+        out_file: Destination CSV path.
+        top_n: Optional cap on the number of smallest-raw-p ROIs per atlas.
+        sig_only: If True, keep only FDR-significant ROIs before applying top_n.
+
+    Returns:
+        The path to the saved CSV.
+    """
+    frames = []
+    for atlas, res in res_by_parc.items():
+        rows = res[res["p_fdr"] < FDR_ALPHA] if sig_only else res
+        rows = rows.sort_values("p_raw")
+        if top_n is not None:
+            rows = rows.head(top_n)
+        rows = rows.copy()
+        rows.insert(0, "atlas", ATLAS_TITLE[atlas])
+        frames.append(rows[TABLE_COLS])
+    table = pd.concat(frames, ignore_index=True)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(out_file, index=False)
+    print(f"Saved table: {out_file}  ({len(table)} rows)")
+    return out_file
 
 
 def render_views(roi_values: dict, cortical_atlas: str, colormap, vminmax: list,
                  temp_path: Path, style: str = "matte") -> list:
-    """Renders the four cortical views for one map and returns the trimmed images.
+    """Paints one roi->value map onto the brain and returns the view images. Once per panel.
+
+    Renders the cortical views for one analysis type.
 
     Args:
         roi_values: Mapping of ROI name to the value to colour.
@@ -244,8 +375,8 @@ def render_views(roi_values: dict, cortical_atlas: str, colormap, vminmax: list,
         style: yabplot rendering style.
 
     Returns:
-        A list of four trimmed image arrays (left lateral, left medial, right medial,
-        right lateral).
+        A list of five trimmed image arrays (left lateral, left medial, inferior,
+        right medial, right lateral).
     """
     yab_cortical = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     cortical_data = {r: roi_values[r] for r in yab_cortical if r in roi_values}
@@ -265,51 +396,46 @@ def render_views(roi_values: dict, cortical_atlas: str, colormap, vminmax: list,
     return arrs
 
 
-def build_panel(res: pd.DataFrame, parcellation: str, kind: str, temp_root: Path) -> dict:
-    """Renders one panel (a p-value or a beta map) for one parcellation.
+def build_panel(res: pd.DataFrame, atlas: str, kind: str, temp_root: Path) -> dict:
+    """Picks the colours/scale for one atlas (pval vs beta), then calls render_views. Once per panel.
 
-    Only FDR-surviving regions are coloured; the beta panel uses the same survivor
-    set as the matching p-value panel so the direction of every significant effect
-    is visible.
+    Renders one panel (a p-value or a beta map) for one atlas.
 
     Args:
         res: Results frame from run_analysis.
-        parcellation: Parcellation identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk" or "s400").
         kind: "pval" for -log10(p) or "beta" for the signed interaction beta.
         temp_root: Scratch directory root for the rendered views.
 
     Returns:
         A dict with the rendered image arrays, colormap, vmin, vmax and colorbar label.
     """
-    survivors = res[res["p_fdr"] < FDR_ALPHA]
-    if survivors.empty:
-        raise ValueError(f"No regions survive FDR (q < {FDR_ALPHA}) for {parcellation}; nothing to map.")
+    sigs = res[res["p_fdr"] < FDR_ALPHA]
+    if sigs.empty:
+        raise ValueError(f"No regions survive FDR (q < {FDR_ALPHA}) for {atlas}; nothing to map.")
 
     if kind == "pval":
-        roi_values = {r.parcel: -np.log10(r.p_raw) for r in survivors.itertuples()}
+        roi_values = {r.roi: -np.log10(r.p_raw) for r in sigs.itertuples()}
         colormap = plt.colormaps[PVAL_CMAP]
         vals = np.array(list(roi_values.values()), float)
         vmin, vmax = float(vals.min()), float(vals.max())
         label = "-log10(raw p)"
     else:
-        roi_values = {r.parcel: r.beta for r in survivors.itertuples()}
+        roi_values = {r.roi: r.beta for r in sigs.itertuples()}
         colormap = plt.colormaps[BETA_CMAP]
         vabs = float(np.max(np.abs(list(roi_values.values()))))
         vmin, vmax = -vabs, vabs   # symmetric so white = 0
         label = "interaction β"
 
-    temp_path = temp_root / f"{parcellation}_{kind}"
+    temp_path = temp_root / f"{atlas}_{kind}"
     temp_path.mkdir(parents=True, exist_ok=True)
-    cortical_atlas = ATLAS_YABPLOT[YAB_ATLAS[parcellation]]
+    cortical_atlas = ATLAS_YABPLOT[YAB_ATLAS[atlas]]
     arrs = render_views(roi_values, cortical_atlas, colormap, [vmin, vmax], temp_path)
     return {"arrs": arrs, "cmap": colormap, "vmin": vmin, "vmax": vmax, "label": label}
 
 
 def assemble_panels(panels: list, out_file: Path) -> Path:
-    """Stacks the rendered panels into a single labelled figure.
-
-    Each panel is a row of four brain views followed by its own colorbar, tagged with
-    a bold letter and the parcellation name on the left.
+    """Lays out the rendered panels into one labelled figure and saves it. Once per figure.
 
     Args:
         panels: Panel dicts from build_panel, each with an added "letter" and "title".
@@ -365,49 +491,96 @@ def assemble_panels(panels: list, out_file: Path) -> Path:
     return out_file
 
 
-def main() -> None:
-    """Runs and prints the interaction and reference models per parcellation, and
-    (when MAKE_BRAIN_PLOTS) maps the interaction p-values and betas onto the surface."""
-    temp_root = OUTPUT_DIR / "temp_interaction"
-    if MAKE_BRAIN_PLOTS:
-        temp_root.mkdir(parents=True, exist_ok=True)
+def render_panel_figure(res_by_parc: dict, out_file: Path, temp_root: Path) -> None:
+    """Orchestrator: loops atlases x kinds -> build_panel, then assemble_panels. Once per figure.
 
-    letters = iter("abcdefgh")
+    Builds the pval and beta panels for every atlas and assembles one figure.
+
+    Args:
+        res_by_parc: Mapping of atlas identifier to its interaction results frame.
+        out_file: Destination PNG path for the assembled figure.
+        temp_root: Scratch directory root for the rendered views.
+    """
+    temp_root.mkdir(parents=True, exist_ok=True)
+    letters = iter("abcd")
     panels = []
-    for parcellation in PARCELLATIONS:
-        res = run_analysis(parcellation)
-        survivors = res[res["p_fdr"] < FDR_ALPHA]
-        print(f"\nH x baseline_tau on annual SUVR change ({parcellation}, n={res['n'].iloc[0]}) — "
-              f"{len(survivors)} / {len(res)} regions FDR-sig (q < {FDR_ALPHA})  [top 10 by raw p]")
-        with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
-            print(res.head(10).to_string(index=False))
+    for atlas in ATLASES:
+        for kind in ("pval", "beta"):
+            panel = build_panel(res_by_parc[atlas], atlas, kind, temp_root)
+            panel["letter"] = next(letters)
+            panel["title"]  = ATLAS_TITLE[atlas]
+            panels.append(panel)
+    assemble_panels(panels, out_file)
+    shutil.rmtree(temp_root)
 
-        # Reference single-predictor models (printed only, not mapped).
-        for predictor, label in [("baseline_tau", "baseline_tau"), ("H", "H")]:
-            simple = run_single(parcellation, predictor)
-            n_sig = int((simple["p_fdr"] < FDR_ALPHA).sum())
-            print(f"\ntau change ~ {label} ({parcellation}, n={simple['n'].iloc[0]}) — "
-                  f"{n_sig} / {len(simple)} regions FDR-sig (q < {FDR_ALPHA})  [top 10 by raw p]")
-            with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
-                print(simple.head(10).to_string(index=False))
 
-        if MAKE_BRAIN_PLOTS:
-            for kind in ("pval", "beta"):
-                panel = build_panel(res, parcellation, kind, temp_root)
-                panel["letter"] = next(letters)
-                panel["title"]  = ATLAS_TITLE[parcellation]
-                panels.append(panel)
+def main() -> None:
+    """Runs and prints the models per atlas, and creates the surface plot."""
+    full_res = {}
+    h_res = {}
+    bt_res = {}
+    
+    # Run the main interaction analysis and the single-predictor reference models
+    for atlas in ATLASES:
+        res = run_analysis(atlas)
+        full_res[atlas] = res
+        print_result(res, f"H x baseline_tau on annual SUVR change ({atlas})",
+                     model_formula("H * baseline_tau", "suvr_change"))
+        for predictor in ["baseline_tau", "H"]:
+            simple = run_single(atlas, predictor)
+            (h_res if predictor == "H" else bt_res)[atlas] = simple
+            print_result(simple, f"suvr_change ~ {predictor} ({atlas})",
+                         model_formula(predictor, "suvr_change"))
 
+    export_table(full_res, TABLE_DIR / "interaction_wholecohort.csv",
+                 top_n=10, sig_only=True)
+    export_table(h_res, TABLE_DIR / "hurst_tauchange_top.csv", top_n=5)
+    export_table(bt_res, TABLE_DIR / "baselinetau_tauchange_top.csv", top_n=8)
+
+    # Run the single-predictor reference model for baseline tau ~ H
+    h_baseline_res = {}
+    for atlas in ATLASES:
+        simple = run_single(atlas, "H", outcome="baseline_tau")
+        h_baseline_res[atlas] = simple
+        print_result(simple, f"baseline_tau ~ H ({atlas})",
+                     model_formula("H", "baseline_tau"))
+    export_table(h_baseline_res, TABLE_DIR / "hurst_baselinetau_top.csv", top_n=5)
+
+    # Render surface plots 
     if MAKE_BRAIN_PLOTS:
-        assemble_panels(panels, OUTPUT_DIR / "hurst_baseline_tau_interaction_panels.png")
-        shutil.rmtree(temp_root)
+        render_panel_figure(full_res, OUTPUT_DIR / "hurst_baseline_tau_interaction_panels.png",
+                            OUTPUT_DIR / "temp_interaction")
 
-    # H x baseline_tau interaction fit separately within each cohort.
+    # H x baseline_tau interaction fit separately within each cohort
     print("\n" + "=" * 70)
     print("H x baseline_tau split by cohort (fit within each cohort)")
-    for parcellation in PARCELLATIONS:
-        print(f"\n--- {ATLAS_TITLE[parcellation]} ---")
-        run_replication(parcellation)
+    for atlas in ATLASES:
+        print(f"\n--- {ATLAS_TITLE[atlas]} ---")
+        run_replication(atlas)
+
+    # H x baseline_tau interaction within various subgroups of the baseline sample
+    base = load_base()
+    run_subgroup(base[base["amyloid_status"] == RESTRICT_AMYLOID_STATUS],
+                 f"Amyloid-positive only (amyloid_status == {RESTRICT_AMYLOID_STATUS})")
+    run_subgroup(base[base["diagnosis"].isin(RESTRICT_DIAGNOSIS)],
+                 f"MCI/dementia only (diagnosis in {'/'.join(RESTRICT_DIAGNOSIS)})")
+
+    tau_slope = _mean_over(base, "suvr_change_dk_")
+    run_subgroup(base[tau_slope > 0], "Tau accumulators only (mean cortical tau slope > 0)")
+    run_subgroup(base[tau_slope < 0], "Non-accumulators only (mean cortical tau slope < 0)")
+
+    baseline_tau = _mean_over(base, "suvr_dk_")
+    high_res = run_subgroup(base[baseline_tau > baseline_tau.median()],
+                            "Top half of average baseline tau (median split)")
+    export_table(high_res, TABLE_DIR / "interaction_high_baseline_tau.csv",
+                 top_n=TABLE_TOP_N, sig_only=True)
+    if MAKE_BRAIN_PLOTS:
+        render_panel_figure(high_res, OUTPUT_DIR / "hurst_baseline_tau_interaction_high_tau_panels.png",
+                            OUTPUT_DIR / "temp_interaction_high_tau")
+
+    low_res = run_subgroup(base[baseline_tau < baseline_tau.median()],
+                           "Bottom half of average baseline tau (median split)")
+    export_table(low_res, TABLE_DIR / "interaction_low_baseline_tau.csv")
 
 
 if __name__ == "__main__":
