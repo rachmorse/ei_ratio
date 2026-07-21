@@ -9,8 +9,9 @@ tau accumulators, and baseline-tau median splits). Results are printed and writt
 Brain-surface figures are written only when MAKE_BRAIN_PLOTS is True.
 """
 import os
-os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"  
+os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
 
+import re
 import shutil
 import sys
 from pathlib import Path
@@ -40,6 +41,25 @@ OUTPUT_DIR   = Path("figures")
 TABLE_DIR    = Path("tables")     # CSV result tables for the R Markdown write-up
 TABLE_TOP_N  = 8                  # cap each atlas's table at the top N significants (by raw p)
 TABLE_COLS   = ["atlas", "roi", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n"]
+META_TABLE_COLS = ["model", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
+
+# Meta temporal ROI columns, renamed to short model names
+META_RENAME = {
+    "hurst_meta_temporal":       "H",
+    "suvr_meta_temporal":        "baseline_tau",
+    "suvr_change_meta_temporal": "tau_change",
+}
+
+# Meta ROI models: (outcome, terms, reported term, label)
+META_SPECS = [
+    ("baseline_tau", "H",                      "H",                    "Baseline tau ~ H"),
+    ("tau_change",   "H",                      "H",                    "Tau change ~ H"),
+    ("tau_change",   "baseline_tau",           "baseline_tau",         "Tau change ~ baseline tau"),
+    ("tau_change",   "H * baseline_tau",       "H:baseline_tau",       "Tau change ~ baseline tau × H"),
+    ("tau_change",   "amyloid_centiloids",     "amyloid_centiloids",   "Tau change ~ amyloid (CL)"),
+    ("tau_change",   "H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ amyloid × H"),
+]
+META_DROP_AMYLOID = {"Tau change ~ amyloid (CL)", "Tau change ~ amyloid × H"}
 
 MAKE_BRAIN_PLOTS   = False   # True makes the plot
 
@@ -263,6 +283,108 @@ def run_single(atlas: str, predictor: str, outcome: str = "suvr_change") -> pd.D
                        for pc in resolve_rois(atlas)])
 
 
+def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str,
+             drop_amyloid: bool = False) -> dict:
+    """Fits one meta ROI model and returns the stats for the term of interest.
+
+    Args:
+        base: Baseline-row data frame (one row per subject).
+        outcome: Outcome column ("baseline_tau" or "tau_change").
+        terms: Predictor term(s), e.g. "H" or "H * baseline_tau".
+        term: The design-matrix term to report (e.g. "H:baseline_tau").
+        label: Readable model name for the table.
+        drop_amyloid: Drops amyloid from the covariates when it is the predictor.
+
+    Returns:
+        A dict with the model label, beta, 95% CI, raw p-value, R^2 and n.
+    """
+    continuous = [c for c in CONTINUOUS if not (drop_amyloid and c == "amyloid_centiloids")]
+    work = base.rename(columns=META_RENAME)
+
+    term_vars = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", terms)
+    cols = list({outcome, *term_vars} | set(continuous) | set(CATEGORICAL))
+    work = work[cols].dropna().copy()
+    for col in {outcome, *term_vars} | set(continuous):
+        work[col] = zscore(work[col])
+
+    formula = f"{outcome} ~ " + " + ".join([terms] + continuous +
+                                           [f"C({c})" for c in CATEGORICAL])
+    fit = smf.ols(formula, data=work).fit()
+    ci_lo, ci_hi = fit.conf_int().loc[term]
+    return {"model": label, "beta": fit.params[term], "ci_lo": ci_lo, "ci_hi": ci_hi,
+            "p_raw": fit.pvalues[term], "r2": fit.rsquared, "n": int(fit.nobs)}
+
+
+def run_meta(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Fits the six meta temporal ROI models (no FDR, single ROI).
+
+    Args:
+        base: Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        A results frame with one row per model, in table display order.
+    """
+    base = load_base() if base is None else base
+    rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
+            for o, t, term, lab in META_SPECS]
+    return pd.DataFrame(rows)[META_TABLE_COLS]
+
+
+def run_meta_split() -> None:
+    """Prints the meta ROI models within the high and low halves of the meta
+    ROI baseline tau (median split). Exploratory print only.
+    """
+    base = load_base()
+    tau = base["suvr_meta_temporal"]
+    median = tau.median()
+    groups = [("High meta baseline tau", base[tau > median]),
+              ("Low meta baseline tau",  base[tau < median])]
+    for label, subset in groups:
+        res = run_meta(subset)
+        print(f"\n{label} (median split, n={len(subset)}):")
+        with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
+            print(res.to_string(index=False))
+
+
+def drop_meta_influential(base: pd.DataFrame, n_drop: int) -> pd.DataFrame:
+    """Drops the n_drop subjects with the largest Cook's distance in the meta ROI interaction fit.
+
+    Influence is ranked from the H x baseline-tau interaction model on the meta
+    temporal ROI, so the same subjects are removed for every meta model.
+
+    Args:
+        base: Baseline-row data frame (one row per subject).
+        n_drop: Number of highest-influence subjects to drop.
+
+    Returns:
+        The baseline-row frame with the n_drop most influential subjects removed.
+    """
+    work = base.rename(columns=META_RENAME)
+    fit_cols = ["tau_change", "H", "baseline_tau"] + CONTINUOUS
+    work = work[fit_cols + CATEGORICAL].dropna().copy()
+    for col in fit_cols:
+        work[col] = zscore(work[col])
+    formula = ("tau_change ~ H * baseline_tau + "
+               + " + ".join(CONTINUOUS + [f"C({c})" for c in CATEGORICAL]))
+    cooks = smf.ols(formula, data=work).fit().get_influence().cooks_distance[0]
+    return base.drop(work.index[np.argsort(cooks)[-n_drop:]])
+
+
+def print_meta(res: pd.DataFrame, label: str, out: Path) -> None:
+    """Prints a meta ROI results frame and writes it to CSV.
+
+    Args:
+        res: A meta results frame from run_meta.
+        label: A short label for the block header.
+        out: Destination CSV path.
+    """
+    print(f"\n{label} (n={int(res['n'].iloc[0])}):")
+    with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
+        print(res.to_string(index=False))
+    res.to_csv(out, index=False)
+    print(f"Saved table: {out}  ({len(res)} rows)")
+
+
 def run_replication(atlas: str) -> None:
     """Fits the H x baseline_tau interaction split by cohort.
     
@@ -281,7 +403,7 @@ def run_replication(atlas: str) -> None:
 
 
 def run_restricted(base: pd.DataFrame, atlas: str) -> pd.DataFrame:
-    """Fits the H x baseline_tau interaction on a restricted sample (e.g. amyloid-positive, 
+    """Fits the H x baseline_tau interaction on a restricted sample (e.g. amyloid-positive,
     or MCI/AD).
 
     Args:
@@ -546,7 +668,31 @@ def main() -> None:
                      model_formula("H", "baseline_tau"))
     export_table(h_baseline_res, TABLE_DIR / "hurst_baselinetau_top.csv", top_n=5)
 
-    # Render surface plots 
+    # Meta temporal ROI models 
+    meta_res = run_meta()
+    print("\nMeta temporal ROI models:")
+    with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
+        print(meta_res.to_string(index=False))
+    meta_out = TABLE_DIR / "meta_temporal_models.csv"
+    meta_res.to_csv(meta_out, index=False)
+    print(f"Saved table: {meta_out}  ({len(meta_res)} rows)")
+
+    # Meta ROI models within high vs low meta baseline tau 
+    print("\nMeta temporal ROI: high vs low baseline tau (median split)")
+    run_meta_split()
+
+    # Meta ROI models in cognitively normal subjects only
+    meta_base = load_base()
+    print_meta(run_meta(meta_base[meta_base["diagnosis"] == "CN"]),
+               "Meta temporal ROI models: cognitively normal only",
+               TABLE_DIR / "meta_temporal_models_cognitively_normal.csv")
+
+    # Meta ROI models dropping the most influential subjects
+    print_meta(run_meta(drop_meta_influential(meta_base, 2)),
+               "Meta temporal ROI models: most influential subjects dropped",
+               TABLE_DIR / "meta_temporal_models_drop_top.csv")
+
+    # Render surface plots
     if MAKE_BRAIN_PLOTS:
         render_panel_figure(full_res, OUTPUT_DIR / "hurst_baseline_tau_interaction_panels.png",
                             OUTPUT_DIR / "temp_interaction")
