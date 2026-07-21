@@ -6,7 +6,7 @@ output:
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_knit$set(root.dir = "~/Downloads/hurst_report")
+knitr::opts_knit$set(root.dir = "~/hurst_exponent")
 knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
 library(knitr)
 
@@ -132,6 +132,7 @@ LOW   <- "tables/interaction_low_baseline_tau.csv"
 H_TOP <- "tables/hurst_tauchange_top.csv"
 H_BASE <- "tables/hurst_baselinetau_top.csv"
 BT_TOP <- "tables/baselinetau_tauchange_top.csv"
+META  <- "tables/meta_temporal_models.csv"
 ```
 
 ```{css, echo=FALSE}
@@ -261,6 +262,22 @@ include_graphics("figures/hurst_baseline_tau_interaction_jn_wholecohort.png")
 include_graphics("figures/hurst_baseline_tau_interaction_jn_hightau.png")
 ```
 
-# Summary 
+# Meta temporal ROI
 
-Higher H (greater relative inhibition) is associated with a less positive association between baseline tau and tau slopes. In the presence of greater relative excitation, having higher baseline tau is associated with accumulating more tau longitudinally. While in the presence of greater relative inhibition, baseline tau is not associate with tau accumulation or is associated with less tau accumulation. 
+```{r meta-temporal-models, results='asis'}
+m <- read.csv(META, stringsAsFactors = FALSE)
+meta_disp <- data.frame(
+  Model    = m$model,
+  b        = formatC(m$beta, format = "f", digits = 2),
+  `95% CI` = sprintf("[%.2f, %.2f]", m$ci_lo, m$ci_hi),
+  p        = fmt_p(m$p_raw),
+  `R²`     = formatC(m$r2, format = "f", digits = 2),
+  n        = m$n,
+  check.names = FALSE
+)
+cat(kable(meta_disp, format = "html", align = "lrlrrr", escape = FALSE, row.names = FALSE))
+```
+
+# Summary
+
+Higher H (greater relative inhibition) is associated with a less positive association between baseline tau and tau slopes. In the presence of greater relative excitation, having higher baseline tau is associated with accumulating more tau longitudinally. While in the presence of greater relative inhibition, baseline tau is not associate with tau accumulation or is associated with less tau accumulation.
