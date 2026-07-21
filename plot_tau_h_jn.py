@@ -59,25 +59,17 @@ def ranked_results(base: pd.DataFrame, atlas: str, top_n: int) -> pd.DataFrame:
     return res.sort_values("p_raw").head(top_n)
 
 
-def jn_curve(base: pd.DataFrame, roi: dict, atlas: str, n: int = 250) -> dict:
-    """Builds the covariate-adjusted JN slope curve for one ROI.
+def jn_slope_curve(work: pd.DataFrame, n: int = 250) -> dict:
+    """Builds the covariate-adjusted JN slope curve from a prepared work frame.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        roi: An ROI entry from HB.resolve_rois.
-        atlas: Atlas identifier ("dk" or "s400").
+        work: A frame with columns y, H, baseline_tau and the model covariates.
         n: Number of H grid points at which to evaluate the slope.
 
     Returns:
-        A dict with the H grid, the slope and its 95% CI, and the
-        Johnson-Neyman cutpoints where the slope's CI crosses zero.
+        A dict with the H grid, the slope and its 95% CI, the interaction
+        p-value, and the Johnson-Neyman cutpoints where the CI crosses zero.
     """
-    src = {"y":            f"suvr_change_{atlas}_{roi['outcome_index']}",
-           "H":            f"hurst_{atlas}_{roi['predictor_index']}",
-           "baseline_tau": f"suvr_{atlas}_{roi['outcome_index']}"}
-    work = base[list(src.values()) + HB.CONTINUOUS + HB.CATEGORICAL].dropna().copy()
-    work = work.rename(columns={v: k for k, v in src.items()})
-
     # Fit the interaction with all covariates in one model
     covariates = HB.CONTINUOUS + [f"C({c})" for c in HB.CATEGORICAL]
     fit = smf.ols("y ~ baseline_tau * H + " + " + ".join(covariates), data=work).fit()
@@ -102,18 +94,42 @@ def jn_curve(base: pd.DataFrame, roi: dict, atlas: str, n: int = 250) -> dict:
     disc = B ** 2 - 4 * A * C
     roots = sorted([(-B - np.sqrt(disc)) / (2 * A), (-B + np.sqrt(disc)) / (2 * A)]) \
         if disc >= 0 and A != 0 else []
-    return dict(grid=grid, slope=slope, lo=lo, hi=hi, roots=roots)
+    return dict(grid=grid, slope=slope, lo=lo, hi=hi, roots=roots,
+                p_int=fit.pvalues["baseline_tau:H"])
 
 
-def panel(ax, curve: dict, name: str, p_fdr: float, sig_color: str) -> None:
+def jn_curve(base: pd.DataFrame, roi: dict, atlas: str, n: int = 250) -> dict:
+    """Builds the covariate-adjusted JN slope curve for one ROI.
+
+    Args:
+        base: Baseline-row data frame (one row per subject).
+        roi: An ROI entry from HB.resolve_rois.
+        atlas: Atlas identifier ("dk" or "s400").
+        n: Number of H grid points at which to evaluate the slope.
+
+    Returns:
+        A dict with the H grid, the slope and its 95% CI, and the
+        Johnson-Neyman cutpoints where the slope's CI crosses zero.
+    """
+    src = {"y":            f"suvr_change_{atlas}_{roi['outcome_index']}",
+           "H":            f"hurst_{atlas}_{roi['predictor_index']}",
+           "baseline_tau": f"suvr_{atlas}_{roi['outcome_index']}"}
+    work = base[list(src.values()) + HB.CONTINUOUS + HB.CATEGORICAL].dropna().copy()
+    work = work.rename(columns={v: k for k, v in src.items()})
+    return jn_slope_curve(work, n)
+
+
+def panel(ax, curve: dict, name: str, pval: float, sig_color: str,
+          p_label: str = "p_{FDR}") -> None:
     """Draws one JN panel.
 
     Args:
         ax: The Matplotlib axis to draw on.
         curve: A JN curve dict from jn_curve.
         name: The ROI's anatomical name (panel title).
-        p_fdr: The ROI's FDR-corrected interaction p-value (panel title).
+        pval: The interaction p-value shown in the panel title.
         sig_color: Fill colour for the significant (JN) region of the CI band.
+        p_label: LaTeX label for the p-value (e.g. "p_{FDR}" or "p").
     """
     sig = (curve["lo"] > 0) | (curve["hi"] < 0)
     ax.fill_between(curve["grid"], curve["lo"], curve["hi"], color=BAND, lw=0)
@@ -124,7 +140,7 @@ def panel(ax, curve: dict, name: str, p_fdr: float, sig_color: str) -> None:
     for root in curve["roots"]:
         if curve["grid"].min() <= root <= curve["grid"].max():
             ax.axvline(root, color=CUT, lw=1.1, ls=":")
-    ax.set_title(f"{name}\n" + rf"$p_{{FDR}}$={p_fdr:.2g}", fontsize=8)
+    ax.set_title(f"{name}\n" + rf"${p_label}$={pval:.2g}", fontsize=8)
     ax.tick_params(labelsize=7)
     for s in ("top", "right"):
         ax.spines[s].set_visible(False)
@@ -171,13 +187,46 @@ def make_figure(base: pd.DataFrame, out: Path, label: str) -> Path:
     return out
 
 
+def make_meta_figure(base: pd.DataFrame, out: Path) -> Path:
+    """Builds the single-panel JN figure for the meta temporal ROI.
+
+    Args:
+        base: Baseline-row data frame (one row per subject).
+        out: Destination PNG path.
+
+    Returns:
+        The path to the saved figure.
+    """
+    src = {"y":            "suvr_change_meta_temporal",
+           "H":            "hurst_meta_temporal",
+           "baseline_tau": "suvr_meta_temporal"}
+    work = base[list(src.values()) + HB.CONTINUOUS + HB.CATEGORICAL].dropna().copy()
+    work = work.rename(columns={v: k for k, v in src.items()})
+    print(f"Meta temporal ROI: n={len(work)}")
+
+    curve = jn_slope_curve(work)
+    fig, ax = plt.subplots(figsize=(3.8, 3.4))
+    panel(ax, curve, "Meta temporal ROI", curve["p_int"], SIG["dk"], p_label="p")
+    ax.set_ylabel("covariate-adjusted slope\nof baseline tau", fontsize=8)
+    ax.set_xlabel("Hurst exponent", fontsize=8)
+
+    fig.tight_layout()
+    out = Path(out)
+    out.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(out, dpi=300, bbox_inches="tight")
+    plt.close(fig)
+    print(f"Saved {out}")
+    return out
+
+
 def main() -> None:
-    """Builds the whole-cohort and high baseline-tau JN figures."""
+    """Builds the whole-cohort, high baseline-tau, and meta temporal ROI JN figures."""
     base = HB.load_base()
     make_figure(base, OUTPUT_DIR / "hurst_baseline_tau_interaction_jn_wholecohort.png",
                 "Whole cohort")
     make_figure(high_baseline_tau(base), OUTPUT_DIR / "hurst_baseline_tau_interaction_jn_hightau.png",
                 "High baseline-tau subgroup")
+    make_meta_figure(base, OUTPUT_DIR / "hurst_baseline_tau_interaction_jn_meta_temporal.png")
 
 
 if __name__ == "__main__":
