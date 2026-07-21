@@ -1,8 +1,8 @@
 """Builds a single meta temporal ROI and extracts its Hurst exponent and tau SUVR.
 
 Included regions (bilateral): entorhinal, amygdala, parahippocampal, inferior
-temporal, middle temporal, and fusiform. Run compile_dataset.py first so the
-meta columns can be appended to it.
+temporal, middle temporal, and fusiform from Fonseca et al., 2025 (doi: 10.1002/alz.71076). 
+Run compile_dataset.py first so the meta columns can be appended to it.
 """
 
 import os
@@ -23,6 +23,7 @@ SESSION_HURST   = "1"                # fMRI session used for Hurst (baseline onl
 MATCH_THRESHOLD = 180                # days: must match extract_suvr.py / compile_dataset.py
 MULTI           = True               # True enables parallel processing
 N_WORKERS       = 20
+SUBJECT_FILTER  = None               # Set to a subject id string to run just that one subject or None
 
 # Stage toggles so the script can be re run in parts
 RUN_TIMESERIES  = True
@@ -51,7 +52,7 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 # Meta temporal ROI: bilateral DK / aparc+aseg labels merged into one region
 META_LABELS = {
     1006, 2006,   # entorhinal
-    18,   54,     # amygdala (subcortical aseg)
+    18,   54,     # amygdala
     1016, 2016,   # parahippocampal
     1009, 2009,   # inferior temporal
     1015, 2015,   # middle temporal
@@ -60,7 +61,7 @@ META_LABELS = {
 META_NAME       = "meta_temporal"
 META_MASK_VALUE = 1                  # single label all constituent voxels collapse to
 
-# Output tree, mirrors the per atlas layout (data/<atlas>/native_space/...)
+# Output tree - mirrors the per atlas layout (data/<atlas>/native_space/...)
 META_DIR        = DATA_DIR / META_NAME / "native_space"
 TIMESERIES_DIR  = META_DIR / "timeseries"
 HURST_DIR       = META_DIR / "hurst_exponent"
@@ -77,8 +78,7 @@ def build_meta_mask(atlas_path: Path, out_path: Path) -> int:
     """Collapses the meta ROI labels of an atlas into a single label mask.
 
     Every voxel whose atlas label is in META_LABELS is set to META_MASK_VALUE,
-    all other voxels are set to zero. The affine and header are preserved so the
-    mask stays aligned to whatever space the source atlas is in.
+    all other voxels are set to zero. 
 
     Args:
         atlas_path (Path): Path to the source DK / aparc+aseg atlas NIfTI.
@@ -89,7 +89,9 @@ def build_meta_mask(atlas_path: Path, out_path: Path) -> int:
     """
     atlas_img  = nib.load(str(atlas_path))
     atlas_data = atlas_img.get_fdata().astype(np.int32)
+    # Flag every meta label as 1 and everything else as 0 to make one merged ROI
     mask = np.where(np.isin(atlas_data, list(META_LABELS)), META_MASK_VALUE, 0).astype(np.int32)
+    # Keep the source affine and header so the mask stays aligned to the atlas
     mask_img = nib.Nifti1Image(mask, atlas_img.affine, atlas_img.header)
     nib.save(mask_img, str(out_path))
     return int((mask > 0).sum())
@@ -97,6 +99,7 @@ def build_meta_mask(atlas_path: Path, out_path: Path) -> int:
 
 def _temp_mask_path() -> Path:
     """Creates a unique temporary NIfTI path for a per subject mask.
+    Allows reuse of funcs from fMRI and PET pipelines.
 
     Returns:
         Path: Path to an empty temporary .nii file the caller must remove.
@@ -108,9 +111,7 @@ def _temp_mask_path() -> Path:
 
 def hurst_subjects() -> List[Tuple[str, str]]:
     """Lists subjects with a denoised 4D BOLD file, discovered from disk.
-
-    Mirrors the discovery in extract_timeseries.py by globbing the CONN denoised
-    BOLD files so unprocessed or excluded subjects are skipped.
+    Skips unprocessed or excluded subjects.
 
     Returns:
         List[Tuple[str, str]]: (subject, cohort) pairs for the Hurst session.
@@ -122,6 +123,8 @@ def hurst_subjects() -> List[Tuple[str, str]]:
         subjects = sorted(f.parents[1].name for f in cohort_dir.glob(f"*/rest_1/{prefix}*.nii.gz"))
         print(f"{cohort}: {len(subjects)} denoised subject(s) found")
         pairs += [(subject, cohort) for subject in subjects]
+    if SUBJECT_FILTER:
+        pairs = [p for p in pairs if p[0] == SUBJECT_FILTER]
     return pairs
 
 
@@ -138,6 +141,8 @@ def suvr_sessions() -> List[Tuple[str, str, int, Path]]:
         for subject, subject_sessions in get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD):
             for ses_num, _pet_date, pet_path in subject_sessions:
                 sessions.append((subject, cohort, ses_num, pet_path))
+    if SUBJECT_FILTER:
+        sessions = [s for s in sessions if s[0] == SUBJECT_FILTER]
     return sessions
 
 
@@ -223,7 +228,9 @@ def process_meta_hurst(args) -> None:
         f"[H,~,~] = bfn_mfin_ml(X,'filter','Haar','lb',[-0.5,0],'ub',[1.5,10]); "
         f"writematrix(H', '{out_file}');"
     )
-    result = subprocess.run(['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd])
+    result = subprocess.run(
+        ['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd]
+    )
     if result.returncode != 0:
         print(f"  ERROR for {subject} (see output above)")
 
@@ -272,6 +279,7 @@ def process_meta_suvr(args) -> Optional[str]:
         mask_path.unlink(missing_ok=True)
 
     print(f"Saving meta SUVR to {out_path}")
+    # Force the value into a single row so every session file has the same shape
     np.savetxt(out_path, np.atleast_1d(suvr).reshape(1, -1), delimiter=",")
     return None
 
@@ -288,12 +296,15 @@ def compute_meta_change() -> None:
     saved = 0
     for cohort in COHORTS:
         for subject, subject_sessions in get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD):
+            if SUBJECT_FILTER and subject != SUBJECT_FILTER:
+                continue
             out_path = SUVR_CHANGE_DIR / f"{subject}_{META_NAME}_suvr_change.csv"
             if out_path.exists():
                 continue
 
             suvr_rows = []
             times_yr  = []
+            # First session is the reference point so all times are measured from it
             baseline_date = subject_sessions[0][1]
 
             for ses_num, pet_date, _pet_path in subject_sessions:
@@ -345,6 +356,8 @@ def merge_into_dataset() -> None:
 
     df = pd.read_csv(DATASET)
 
+    # Each helper looks up one saved value for a given dataset row using its
+    # id and timepoint, so df.apply can fill a whole column row by row
     def hurst_value(row):
         ses = int(row["timepoint"])
         return _load_single_value(
@@ -362,9 +375,16 @@ def merge_into_dataset() -> None:
             SUVR_CHANGE_DIR / f"{row['id']}_{META_NAME}_suvr_change.csv"
         )
 
-    df[f"hurst_{META_NAME}"]       = df.apply(hurst_value, axis=1)
-    df[f"suvr_{META_NAME}"]        = df.apply(suvr_value, axis=1)
-    df[f"suvr_change_{META_NAME}"] = df.apply(change_value, axis=1)
+    # Build the three meta columns together and add them in one step so the
+    # wide dataset is not fragmented by repeated single column inserts
+    meta_cols = pd.DataFrame({
+        f"hurst_{META_NAME}":       df.apply(hurst_value, axis=1),
+        f"suvr_{META_NAME}":        df.apply(suvr_value, axis=1),
+        f"suvr_change_{META_NAME}": df.apply(change_value, axis=1),
+    })
+    # Drop any earlier meta columns first so a re run replaces rather than duplicates them
+    df = df.drop(columns=meta_cols.columns, errors="ignore")
+    df = pd.concat([df, meta_cols], axis=1)
 
     df.to_csv(DATASET, index=False)
     n_h = df[f"hurst_{META_NAME}"].notna().sum()
@@ -382,7 +402,7 @@ def _run_stage(name: str, func, args_list) -> None:
         args_list: List of args tuples to map over.
     """
     print("-------------------------")
-    print(f"{name}: {len(args_list)} item(s)")
+    print(f"{name}: {len(args_list)} to process")
     print("-------------------------")
 
     if MULTI:
@@ -393,7 +413,7 @@ def _run_stage(name: str, func, args_list) -> None:
 
     warnings = [r for r in results if r]
     if warnings:
-        print(f"\n{name} flagged {len(warnings)} item(s):")
+        print(f"\n{name} flagged {len(warnings)} to review:")
         for msg in warnings:
             print(f"  {msg}")
 
