@@ -1,0 +1,254 @@
+---
+output:
+  html_document:
+    toc: false
+    df_print: kable
+---
+
+```{r setup, include=FALSE}
+knitr::opts_knit$set(root.dir = "~/hurst_exponent")
+knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+library(knitr)
+
+# --- formatting helpers -------------------------------------------------------
+
+# p-values: 3 decimals, or "m x 10^-e" superscript notation below 0.001
+fmt_p <- function(p) {
+  out <- formatC(p, format = "f", digits = 3)
+  small <- !is.na(p) & p < 0.001
+  if (any(small)) {
+    e    <- formatC(p[small], format = "e", digits = 1)
+    mant <- sub("e.*$", "", e)
+    expo <- as.integer(sub(".*e", "", e))
+    out[small] <- sprintf("%s × 10<sup>%d</sup>", mant, expo)
+  }
+  out
+}
+
+# Tidy Desikan-Killiany region labels for display
+clean_region <- function(x) {
+  x <- sub("^R_", "Right ", x)
+  x <- sub("^L_", "Left ",  x)
+  x
+}
+
+# Create one styled table inside the shared table wrapper
+render_table <- function(df, align, title = NULL) {
+  cat('<div class="tbl-row"><div class="tbl-col">')
+  if (!is.null(title)) cat('<h4>', title, '</h4>')
+  cat(kable(df, format = "html", align = align, escape = FALSE, row.names = FALSE))
+  cat('</div></div>')
+}
+
+# Read one per-ROI analysis CSV (Desikan-Killiany) and return a display frame
+display_table <- function(path) {
+  d <- read.csv(path, stringsAsFactors = FALSE)
+  d <- d[d$atlas == "Desikan-Killiany", ]
+  d <- d[order(d$p_raw), ]
+  data.frame(
+    Region   = clean_region(d$roi),
+    b        = formatC(d$beta, format = "f", digits = 2),
+    `95% CI` = sprintf("[%.2f, %.2f]", d$ci_lo, d$ci_hi),
+    p        = fmt_p(d$p_raw),
+    `p (FDR)`= fmt_p(d$p_fdr),
+    `R²`     = formatC(d$r2, format = "f", digits = 2),
+    check.names = FALSE
+  )
+}
+
+display_pair <- function(path) render_table(display_table(path), "lrlrrr")
+
+# Grid of surface images, one figure per panel
+surface_grid <- function(files) {
+  cat('<div class="fig-grid">')
+  for (f in files) {
+    cat(sprintf('<figure><img src="%s"></figure>', f))
+  }
+  cat('</div>')
+}
+
+# Import result tables
+DEMO   <- "tables/demographics.csv"
+META   <- "tables/meta_temporal_models.csv"
+SENS   <- "tables/meta_temporal_sensitivity.csv"
+WHOLE  <- "tables/interaction_wholecohort.csv"
+H_BASE <- "tables/hurst_baselinetau_top.csv"
+H_TOP  <- "tables/hurst_tauchange_top.csv"
+BT     <- "tables/baselinetau_tauchange.csv"
+```
+
+```{css, echo=FALSE}
+.main-container { max-width: 1100px; }
+.tbl-row { display: flex; gap: 40px; align-items: flex-start; flex-wrap: nowrap; overflow-x: auto; }
+.tbl-col h4 { margin: 0 0 8px; font-size: 1.05em; }
+.tbl-col table { border-collapse: collapse; font-size: 13px; margin: 0; }
+.tbl-col th, .tbl-col td { padding: 5px 14px; text-align: right; white-space: nowrap; }
+.tbl-col th:first-child, .tbl-col td:first-child { text-align: left; }
+.tbl-col thead th { border-bottom: 2px solid #666; }
+.tbl-col tbody tr { border-bottom: 1px solid #e2e2e2; }
+.note { font-size: 0.85em; color: #555; margin: 6px 0 0; }
+.fig-grid { display: flex; flex-wrap: wrap; gap: 16px 24px; }
+.fig-grid figure { flex: 0 0 46%; margin: 0; text-align: center; }
+.fig-grid img { width: 100%; height: auto; }
+.fig-grid figcaption { font-size: 0.9em; color: #555; margin-top: 4px; }
+```
+
+# Participants
+
+```{r demographics, results='asis'}
+demo <- read.csv(DEMO, check.names = FALSE, stringsAsFactors = FALSE)
+n_row <- demo[demo$Variable == "n", ]
+colnames(demo) <- c("Variable",
+                    sprintf("Total (n=%s)", n_row$Total),
+                    sprintf("ADNI (n=%s)",  n_row$ADNI),
+                    sprintf("BACS (n=%s)",  n_row$BACS),
+                    "p")
+demo <- demo[demo$Variable != "n", ]
+render_table(demo, "lrrrr")
+```
+<p class="note">Values are mean (SD) or n (%). <em>p</em> compares ADNI vs BACS (Welch
+<em>t</em>-test or chi-square). The cohort is all participants with a valid Hurst exponent and
+baseline tau; the longitudinal models use the subset with repeat tau PET.</p>
+
+# Cortical surface maps
+
+### Hurst exponent
+
+```{r surf-hurst, results='asis'}
+surface_grid(c("figures/hurst_surface_aparc_adni.png",
+               "figures/hurst_surface_aparc_bacs.png"))
+```
+
+### Baseline tau (SUVR)
+
+```{r surf-suvr, results='asis'}
+surface_grid(c("figures/suvr_surface_desikan_killiany_adni.png",
+               "figures/suvr_surface_desikan_killiany_bacs.png"))
+```
+
+### Annual tau change
+
+```{r surf-change, results='asis'}
+surface_grid(c("figures/change_surface_desikan_killiany_adni.png",
+               "figures/change_surface_desikan_killiany_bacs.png"))
+```
+
+# Meta temporal region tau accumulation
+
+```{r meta-load, include=FALSE}
+m <- read.csv(META, stringsAsFactors = FALSE)
+s <- read.csv(SENS, stringsAsFactors = FALSE)
+
+# Formatted beta / p pulled from a named row of a stat table
+stat_b <- function(d, key, col = "model") formatC(d$beta[d[[col]] == key], format = "f", digits = 2)
+stat_p <- function(d, key, col = "model") fmt_p(d$p_raw[d[[col]] == key])
+```
+
+When modeled together, though both are independent predictors, baseline tau 
+is a stronger predictor of tau accumulation than baseline amyloid
+(standardized b = `r stat_b(m, "Tau change ~ baseline tau")` vs
+`r stat_b(m, "Tau change ~ amyloid")`). The Hurst exponent on its own predicts
+neither the level of tau nor its rate of change.
+
+```{r meta-main, results='asis'}
+build_meta <- function(d) data.frame(
+  Model    = gsub("\\bH\\b", "Hurst exponent", d$model),
+  b        = formatC(d$beta, format = "f", digits = 2),
+  `95% CI` = sprintf("[%.2f, %.2f]", d$ci_lo, d$ci_hi),
+  p        = fmt_p(d$p_raw),
+  `R²`     = formatC(d$r2, format = "f", digits = 2),
+  n        = d$n,
+  check.names = FALSE
+)
+main <- m[!grepl("×", m$model, fixed = TRUE), ]
+# Show the Hurst exponent main-effect models last
+is_h <- grepl("~ H$", main$model)
+render_table(build_meta(rbind(main[!is_h, ], main[is_h, ])), "lrlrrr")
+```
+<p class="note">All continuous terms are z-scored and every model adjusts for amyloid, age,
+education, diagnosis, sex, and cohort. </p>
+
+## Hurst exponent, baseline-tau, and tau-change
+
+$$\text{tau change} \sim \text{Hurst exponent} \times \text{baseline tau} + \text{amyloid} + \text{age} + \text{education} + \text{diagnosis} + \text{sex} + \text{cohort}$$
+
+The Hurst exponent moderates the coupling between baseline tau and subsequent accumulation
+(b = `r stat_b(m, "Tau change ~ baseline tau × H")`, p = `r stat_p(m, "Tau change ~ baseline tau × H")`). When the Hurst exponent is low (indicating greater relative excitation), higher baseline tau
+predicts faster accumulation, and this coupling is non-significant when the Hurst exponent is high. The Hurst exponent does not moderate the amyloid-tau change relationship
+(b = `r stat_b(m, "Tau change ~ amyloid × H")`, p = `r stat_p(m, "Tau change ~ amyloid × H")`), indicating an amyloid independent moderation.
+
+```{r meta-int, results='asis'}
+render_table(build_meta(m[grepl("×", m$model, fixed = TRUE), ]), "lrlrrr")
+```
+
+The Johnson-Neyman plot shows the covariate-adjusted slope of baseline tau on tau change across
+the observed range of the Hurst exponent. The vertical line marks the transition point, beyond which
+the slope is no longer significant.
+
+```{r jn-meta, fig.cap="Johnson-Neyman slope of baseline tau across the Hurst exponent, meta temporal ROI.", out.width="46%", fig.align="center"}
+include_graphics("figures/hurst_baseline_tau_interaction_jn_meta_temporal.png")
+```
+
+## Sensitivity analyses
+
+The Hurst exponent × baseline-tau interaction was significant in the amyloid-positive and high baseline-tau subgroups,
+non-significant in the cognitively normal and low baseline-tau subgroups, and reduced to a
+non-significant trend after excluding the two most influential subjects
+(p = `r stat_p(s, "Influential dropped", "sample")`).
+
+```{r meta-sens, results='asis'}
+sens_disp <- data.frame(
+  Sample   = s$sample,
+  b        = formatC(s$beta, format = "f", digits = 2),
+  `95% CI` = sprintf("[%.2f, %.2f]", s$ci_lo, s$ci_hi),
+  p        = fmt_p(s$p_raw),
+  n        = s$n,
+  check.names = FALSE
+)
+render_table(sens_disp, "lrlrr")
+```
+<p class="note">Each row refits the Hurst exponent × baseline-tau interaction in a subsample. High and low
+baseline tau are a median split on mean meta-ROI tau.</p>
+
+# Interaction across the cortex
+
+```{r xcortex-stats, include=FALSE}
+# Smallest FDR p-value for a per-ROI reference analysis (BH p is monotone in raw p, so the
+# minimum sits in the top-ranked rows the export keeps)
+fdr_min <- function(path) {
+  d <- read.csv(path, stringsAsFactors = FALSE)
+  min(d$p_fdr[d$atlas == "Desikan-Killiany"])
+}
+bt     <- read.csv(BT, stringsAsFactors = FALSE)
+bt     <- bt[bt$atlas == "Desikan-Killiany", ]
+bt_sig <- bt[bt$p_fdr < 0.05, ]
+n_int  <- nrow(read.csv(WHOLE, stringsAsFactors = FALSE))
+```
+
+Across individual Desikan-Killiany regions, the Hurst exponent similarly did not predict baseline tau
+(all p~FDR~ ≥ `r fmt_p(fdr_min(H_BASE))`) or tau change (all p~FDR~ ≥ `r fmt_p(fdr_min(H_TOP))`), 
+whereas baseline tau predicted tau change in regions concentrated 
+in temporal cortex (p~FDR~ from `r fmt_p(min(bt_sig$p_fdr))` to
+`r fmt_p(max(bt_sig$p_fdr))`). The Hurst exponent × baseline-tau interaction survived correction for multiple
+comparisons in `r n_int` temporal and limbic regions, with the largest effects in the right fusiform, lingual, and inferior
+and middle temporal cortex. All significant interactions were negative, indicating that with
+lower Hurst exponent or greater relative excitation, baseline tau more strongly predicts tau accumulation.
+Panel (a) shows -log10 raw p and panel (b) the interaction beta across these regions.
+
+```{r interaction-fig, fig.cap="Hurst exponent × baseline-tau interaction on annual tau change, whole cohort. (a) -log10 raw p, (b) interaction beta, over the FDR-significant regions.", out.width="80%", fig.align="center"}
+include_graphics("figures/hurst_baseline_tau_interaction_panels.png")
+```
+
+```{r whole-table, results='asis'}
+display_pair(WHOLE)
+```
+
+# Summary
+
+Higher Hurst exponent (greater relative inhibition) is associated with a less positive coupling between
+baseline tau and tau accumulation. Under greater relative excitation, high baseline tau predicts
+faster accumulation; under greater relative inhibition, baseline tau predicts little or no
+additional accumulation. The Hurst exponent itself does not predict the level or rate of tau, and the moderation
+is specific to tau rather than amyloid, so the Hurst exponent appears to shape how existing tau propagates rather
+than whether tau is present.
+```
