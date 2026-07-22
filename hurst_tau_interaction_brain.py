@@ -3,10 +3,10 @@
 amyloid_centiloids + age_at_fmri + edu + C(diagnosis) + C(sex) + C(cohort). It also fits
 single-predictor reference models (tau change ~ H, tau change ~ baseline_tau, baseline_tau ~ H).
 
-All continuous terms are z-scored. Every model is run for both the Desikan-Killiany and the
-Schaefer-400 atlases, across the whole cohort and several subgroups (per cohort, amyloid+, MCI/AD,
-tau accumulators, and baseline-tau median splits). Results are printed and written as CSV tables.
-Brain-surface figures are written only when MAKE_BRAIN_PLOTS is True.
+All continuous terms are z-scored. Every model is run in the Desikan-Killiany atlas, across the
+whole cohort and several subgroups (per cohort, amyloid+, MCI/AD, tau accumulators, and
+baseline-tau median splits). Results are printed and written as CSV tables. Brain-surface figures
+are written only when MAKE_BRAIN_PLOTS is True.
 """
 import os
 os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
@@ -34,14 +34,15 @@ import yabplot as yab
 
 # Configure
 DATA_PATH    = "data/compiled_dataset.csv"
-ATLASES = ["dk", "s400"]    # atlases to map, top to bottom in fig
-YAB_ATLAS    = {"s400": "schaefer400", "dk": "desikan_killiany"}
-ATLAS_TITLE  = {"s400": "Schaefer-400", "dk": "Desikan-Killiany"}
+ATLASES      = ["dk"]    # atlases to map, top to bottom in fig
+YAB_ATLAS    = {"dk": "desikan_killiany"}
+ATLAS_TITLE  = {"dk": "Desikan-Killiany"}
 OUTPUT_DIR   = Path("figures")
 TABLE_DIR    = Path("tables")     # CSV result tables for the R Markdown write-up
 TABLE_TOP_N  = 8                  # cap each atlas's table at the top N significants (by raw p)
 TABLE_COLS   = ["atlas", "roi", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n"]
 META_TABLE_COLS = ["model", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
+META_SENS_COLS  = ["sample", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
 
 # Meta temporal ROI columns, renamed to short model names
 META_RENAME = {
@@ -55,11 +56,11 @@ META_SPECS = [
     ("baseline_tau", "H",                      "H",                    "Baseline tau ~ H"),
     ("tau_change",   "H",                      "H",                    "Tau change ~ H"),
     ("tau_change",   "baseline_tau",           "baseline_tau",         "Tau change ~ baseline tau"),
+    ("tau_change",   "baseline_tau",           "amyloid_centiloids",   "Tau change ~ amyloid"),
     ("tau_change",   "H * baseline_tau",       "H:baseline_tau",       "Tau change ~ baseline tau × H"),
-    ("tau_change",   "amyloid_centiloids",     "amyloid_centiloids",   "Tau change ~ amyloid (CL)"),
     ("tau_change",   "H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ amyloid × H"),
 ]
-META_DROP_AMYLOID = {"Tau change ~ amyloid (CL)", "Tau change ~ amyloid × H"}
+META_DROP_AMYLOID = {"Tau change ~ amyloid × H"}
 
 MAKE_BRAIN_PLOTS   = False   # True makes the plot
 
@@ -174,18 +175,14 @@ def resolve_rois(atlas: str) -> list:
     """Matches SUVR outcome and Hurst predictor ROIs by anatomical name.
 
     Args:
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
 
     Returns:
         A list of dicts with keys name, outcome_index and predictor_index (1-based
         column indices) for every ROI present in both maps.
     """
-    if atlas == "dk":
-        outcome_names   = dk_roi_names(DK_ATLAS_FILE, include_subcortical=False)  # 68 cortical
-        predictor_names = dk_roi_names(DK_ATLAS_FILE, include_subcortical=True)   # 82 incl. subcortical
-    else:
-        outcome_names = predictor_names = list(
-            yab.get_atlas_regions(atlas=YAB_ATLAS[atlas], category="cortical"))
+    outcome_names   = dk_roi_names(DK_ATLAS_FILE, include_subcortical=False)  # 68 cortical
+    predictor_names = dk_roi_names(DK_ATLAS_FILE, include_subcortical=True)   # 82 incl. subcortical
     pred_idx = {name: i for i, name in enumerate(predictor_names, start=1)}
     return [{"name": name, "outcome_index": i, "predictor_index": pred_idx[name]}
             for i, name in enumerate(outcome_names, start=1) if name in pred_idx]
@@ -198,7 +195,7 @@ def fit_interaction(base: pd.DataFrame, roi: dict, atlas: str,
     Args:
         base: Baseline-row data frame (one row per subject).
         roi: A ROI entry from resolve_rois.
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
         categorical: Categorical covariates to adjust for.
 
     Returns:
@@ -225,7 +222,7 @@ def run_analysis(atlas: str) -> pd.DataFrame:
     """Fits the interaction model for every ROI and adds FDR-corrected p-values.
 
     Args:
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
 
     Returns:
         A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
@@ -244,7 +241,7 @@ def fit_single(base: pd.DataFrame, roi: dict, atlas: str, predictor: str,
     Args:
         base: Baseline-row data frame (one row per subject).
         roi: A ROI entry from resolve_rois.
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
         predictor: "baseline_tau" or "H". 
         outcome: "suvr_change" or "baseline_tau".
 
@@ -271,7 +268,7 @@ def run_single(atlas: str, predictor: str, outcome: str = "suvr_change") -> pd.D
     """Fits a single-predictor reference model for every ROI and FDR-corrects.
 
     Args:
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
         predictor: "baseline_tau" or "H".
         outcome: "suvr_change" or "baseline_tau".
 
@@ -385,11 +382,39 @@ def print_meta(res: pd.DataFrame, label: str, out: Path) -> None:
     print(f"Saved table: {out}  ({len(res)} rows)")
 
 
+def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Refits the H x baseline-tau meta interaction across robustness subsamples.
+
+    Args:
+        base: Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        A frame with one row per subsample for the H:baseline_tau interaction term.
+    """
+    base = load_base() if base is None else base
+    tau = base["suvr_meta_temporal"]
+    median = tau.median()
+    samples = [
+        ("Whole cohort",        base),
+        ("Cognitively normal",  base[base["diagnosis"] == "CN"]),
+        ("Amyloid-positive",    base[base["amyloid_status"] == RESTRICT_AMYLOID_STATUS]),
+        ("High baseline tau",   base[tau > median]),
+        ("Low baseline tau",    base[tau < median]),
+        ("Influential dropped", drop_meta_influential(base, 2)),
+    ]
+    rows = []
+    for name, subset in samples:
+        r = fit_meta(subset, "tau_change", "H * baseline_tau", "H:baseline_tau", name)
+        r["sample"] = r.pop("model")
+        rows.append(r)
+    return pd.DataFrame(rows)[META_SENS_COLS]
+
+
 def run_replication(atlas: str) -> None:
     """Fits the H x baseline_tau interaction split by cohort.
     
     Args:
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
     """
     base = load_base()
     rois = resolve_rois(atlas)
@@ -408,7 +433,7 @@ def run_restricted(base: pd.DataFrame, atlas: str) -> pd.DataFrame:
 
     Args:
         base: A (subset) baseline-row data frame.
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
 
     Returns:
         A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
@@ -525,7 +550,7 @@ def build_panel(res: pd.DataFrame, atlas: str, kind: str, temp_root: Path) -> di
 
     Args:
         res: Results frame from run_analysis.
-        atlas: Atlas identifier ("dk" or "s400").
+        atlas: Atlas identifier ("dk").
         kind: "pval" for -log10(p) or "beta" for the signed interaction beta.
         temp_root: Scratch directory root for the rendered views.
 
@@ -657,7 +682,7 @@ def main() -> None:
     export_table(full_res, TABLE_DIR / "interaction_wholecohort.csv",
                  top_n=10, sig_only=True)
     export_table(h_res, TABLE_DIR / "hurst_tauchange_top.csv", top_n=5)
-    export_table(bt_res, TABLE_DIR / "baselinetau_tauchange_top.csv", top_n=8)
+    export_table(bt_res, TABLE_DIR / "baselinetau_tauchange.csv")   # all regions, for FDR counts
 
     # Run the single-predictor reference model for baseline tau ~ H
     h_baseline_res = {}
@@ -677,7 +702,13 @@ def main() -> None:
     meta_res.to_csv(meta_out, index=False)
     print(f"Saved table: {meta_out}  ({len(meta_res)} rows)")
 
-    # Meta ROI models within high vs low meta baseline tau 
+    # Interaction robustness across subsamples
+    sens = run_meta_sensitivity()
+    sens_out = TABLE_DIR / "meta_temporal_sensitivity.csv"
+    sens.to_csv(sens_out, index=False)
+    print(f"Saved table: {sens_out}  ({len(sens)} rows)")
+
+    # Meta ROI models within high vs low meta baseline tau
     print("\nMeta temporal ROI: high vs low baseline tau (median split)")
     run_meta_split()
 
