@@ -26,7 +26,7 @@ LINE = "#1d3557"                # slope line
 BAND = "#dfe3e8"                # non-significant CI band
 CUT  = "#e76f51"                # JN cutpoint verticals
 ZERO = "#8d99ae"                # zero-slope reference
-SIG  = {"dk": "#2a9d8f", "s400": "#7b6aa0"}   # significant CI band, one color per atlas
+SIG  = {"dk": "#2a9d8f"}   # significant CI band color
 
 def high_baseline_tau(base: pd.DataFrame) -> pd.DataFrame:
     """Keeps the top half of subjects by mean cortical baseline tau (DK median split).
