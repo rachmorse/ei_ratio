@@ -6,6 +6,7 @@ import nibabel as nib
 import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
+import matplotlib.ticker as mticker
 from matplotlib.colors import Normalize
 from matplotlib.image import imread
 from pathlib import Path
@@ -182,7 +183,8 @@ def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
         sessions:  List of session strings (e.g. ["1", "2"]) to include. None includes all.
 
     Returns:
-        1D numpy array of mean Hurst exponent per ROI.
+        A tuple of the 1D numpy array of mean Hurst exponent per ROI and the
+        number of subjects averaged.
     """
     # Gather files
     all_files = sorted(Path(hurst_dir).glob("*_hurst_results.csv"))
@@ -203,7 +205,7 @@ def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
         raise ValueError(f"Hurst result files have inconsistent ROI counts: {lengths}. Check for mixed atlas versions.")
     
     print(f"  Averaging Hurst exponents across {len(all_H)} subjects ({', '.join(cohorts)}).")
-    return np.nanmean(all_H, axis=0)
+    return np.nanmean(all_H, axis=0), len(all_H)
 
 
 def plot_hurst_surface(
@@ -247,7 +249,7 @@ def plot_hurst_surface(
     yab_cortical_regions   = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
 
-    mean_H    = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions)
+    mean_H, n_sub = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions)
     roi_names = dk_roi_names(include_subcortical=True) if is_dk else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 
@@ -321,26 +323,28 @@ def plot_hurst_surface(
             plotter.close()
             all_arrs.append(_trim_whitespace(_crop_colorbar(imread(str(png)))))
 
-    # Assemble figure
+    # Assemble figure with a wide colorbar and a title strip carrying the cohort and n
     max_h_px = max(arr.shape[0] for arr in all_arrs)
     scale    = 3.0 / max_h_px
     widths   = [arr.shape[1] * scale for arr in all_arrs]
     heights  = [arr.shape[0] * scale for arr in all_arrs]
     row_h    = max(heights)
     gap_in   = 0.25
-    cbar_w   = 0.4
+    cbar_w   = 1.2
+    title_h  = 0.9
     fig_w    = sum(widths) + gap_in * (len(all_arrs) - 1) + cbar_w + gap_in
+    fig_h    = row_h + title_h
 
-    fig      = plt.figure(figsize=(fig_w, row_h))
+    fig      = plt.figure(figsize=(fig_w, fig_h))
     x_cursor = 0.0
 
     for arr, w_in, h_in in zip(all_arrs, widths, heights):
         y_off = (row_h - h_in) / 2
         ax = fig.add_axes([
             x_cursor / fig_w,
-            y_off    / row_h,
+            y_off    / fig_h,
             w_in     / fig_w,
-            h_in     / row_h,
+            h_in     / fig_h,
         ])
         ax.imshow(arr)
         ax.axis("off")
@@ -348,19 +352,25 @@ def plot_hurst_surface(
 
     # Colorbar
     cbar_ax = fig.add_axes([
-        (x_cursor + 0.05) / fig_w,
-        0.15,
-        (cbar_w * 0.3)   / fig_w,
-        0.7,
+        (x_cursor + 0.05)   / fig_w,
+        (row_h * 0.05)      / fig_h,
+        0.16                / fig_w,
+        (row_h * 0.9)       / fig_h,
     ])
     sm = cm.ScalarMappable(cmap=colormap, norm=Normalize(vmin=vmin, vmax=vmax))
     sm.set_array([])
     cbar = fig.colorbar(sm, cax=cbar_ax)
-    cbar.set_label("Hurst exponent (H)", fontsize=10)
+    cbar.set_label("Hurst\nexponent (H)", fontsize=20, labelpad=18)
+    cbar.ax.tick_params(labelsize=18)
+    cbar.ax.yaxis.set_major_locator(mticker.MaxNLocator(nbins=7))
+
+    fig.text(0.01, (row_h + title_h * 0.45) / fig_h,
+             f"{' + '.join(c.upper() for c in cohorts)}  (n = {n_sub})",
+             fontsize=30, fontweight="bold", va="center", ha="left")
 
     cohort_label = "_".join(cohorts)
     out_file = output_path / f"hurst_surface_{cortical_atlas}_{cohort_label}.png"
-    plt.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.1)
+    plt.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.3)
     print(f"  Saved: {out_file}")
     shutil.rmtree(temp_path)
     return fig

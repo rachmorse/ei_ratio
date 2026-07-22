@@ -5,6 +5,7 @@ import sys
 import numpy as np
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
+import matplotlib.ticker as mticker
 from matplotlib.colors import Normalize
 from matplotlib.image import imread
 from pathlib import Path
@@ -29,8 +30,8 @@ SESSIONS = ["1"]                # Session 1 = PET closest to fMRI; 2, 3 = follow
 CHANGE   = True                 # True: plot annual SUVR change; False: plot mean SUVR
 VMIN     = None                 # Set to None to use data min  (mean SUVR mode)
 VMAX     = None                 # Set to None to use data max  (mean SUVR mode)
-VMIN_CHANGE = None              # Set to None for a symmetric range about 0  (change mode)
-VMAX_CHANGE = None              # Set to None for a symmetric range about 0  (change mode)
+VMIN_CHANGE = 0                 # Change colorbar min. 0 removes negatives, None uses data min
+VMAX_CHANGE = None              # Change colorbar max. None uses the per-cohort data max
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/")
@@ -49,7 +50,8 @@ def load_and_average_change(suvr_dir, atlas, cohorts):
         cohorts:  List of cohort names to include.
 
     Returns:
-        1D numpy array of mean annual SUVR change per ROI.
+        A tuple of the 1D numpy array of mean annual SUVR change per ROI and the
+        number of subjects averaged.
     """
     files = [
         f for f in sorted(Path(suvr_dir).glob(f"*_{atlas}_suvr_change.csv"))
@@ -72,7 +74,7 @@ def load_and_average_change(suvr_dir, atlas, cohorts):
     mean_change = np.nanmean(all_change, axis=0)
     print(f"  Averaging annual change across {len(all_change)} subjects ({', '.join(cohorts)}).")
     print(f"  Mean change: {np.nanmean(mean_change):.4f}/yr, range: {np.nanmin(mean_change):.4f}–{np.nanmax(mean_change):.4f}/yr")
-    return mean_change
+    return mean_change, len(all_change)
 
 
 def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None):
@@ -87,7 +89,8 @@ def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None):
         sessions: List of session strings (e.g. ["1", "2"]). None includes all.
 
     Returns:
-        1D numpy array of mean SUVR per ROI.
+        A tuple of the 1D numpy array of mean SUVR per ROI and the number of
+        subject-sessions averaged.
     """
     all_files = []
     for ses_dir in sorted(Path(suvr_dir).glob("ses-0*")):
@@ -111,7 +114,7 @@ def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None):
     mean_suvr = np.nanmean(all_suvr, axis=0)
     print(f"  Averaging SUVR across {len(all_suvr)} subject-sessions ({', '.join(cohorts)}).")
     print(f"  Mean SUVR: {np.nanmean(mean_suvr):.3f}, range: {np.nanmin(mean_suvr):.3f}–{np.nanmax(mean_suvr):.3f}")
-    return mean_suvr
+    return mean_suvr, len(all_suvr)
 
 
 def plot_suvr_surface(
@@ -153,9 +156,9 @@ def plot_suvr_surface(
 
     # Load data — either annual change or mean SUVR (both from per-subject CSVs)
     if change:
-        mean_suvr = load_and_average_change(change_dir, atlas, cohorts)
+        mean_suvr, n_sub = load_and_average_change(change_dir, atlas, cohorts)
     else:
-        mean_suvr = load_and_average_suvr(suvr_dir, atlas, cohorts, sessions)
+        mean_suvr, n_sub = load_and_average_suvr(suvr_dir, atlas, cohorts, sessions)
 
     colormap = plt.colormaps[cmap]
 
@@ -211,46 +214,55 @@ def plot_suvr_surface(
         plotter.close()
         all_arrs.append(_trim_whitespace(_crop_colorbar(imread(str(png)))))
 
-    # Assemble figure
+    # Assemble figure with a wide colorbar and a title strip carrying the cohort and n
     max_h_px = max(arr.shape[0] for arr in all_arrs)
     scale    = 3.0 / max_h_px
     widths   = [arr.shape[1] * scale for arr in all_arrs]
     heights  = [arr.shape[0] * scale for arr in all_arrs]
     row_h    = max(heights)
     gap_in   = 0.25
-    cbar_w   = 0.4
+    cbar_w   = 1.2
+    title_h  = 0.9
     fig_w    = sum(widths) + gap_in * (len(all_arrs) - 1) + cbar_w + gap_in
+    fig_h    = row_h + title_h
 
-    fig      = plt.figure(figsize=(fig_w, row_h))
+    fig      = plt.figure(figsize=(fig_w, fig_h))
     x_cursor = 0.0
 
     for arr, w_in, h_in in zip(all_arrs, widths, heights):
         y_off = (row_h - h_in) / 2
         ax = fig.add_axes([
             x_cursor / fig_w,
-            y_off    / row_h,
+            y_off    / fig_h,
             w_in     / fig_w,
-            h_in     / row_h,
+            h_in     / fig_h,
         ])
         ax.imshow(arr)
         ax.axis("off")
         x_cursor += w_in + gap_in
 
     cbar_ax = fig.add_axes([
-        (x_cursor + 0.05) / fig_w,
-        0.15,
-        (cbar_w * 0.3)   / fig_w,
-        0.7,
+        (x_cursor + 0.05)   / fig_w,
+        (row_h * 0.05)      / fig_h,
+        0.16                / fig_w,
+        (row_h * 0.9)       / fig_h,
     ])
     sm = cm.ScalarMappable(cmap=colormap, norm=Normalize(vmin=vmin, vmax=vmax))
     sm.set_array([])
     cbar = fig.colorbar(sm, cax=cbar_ax)
-    cbar.set_label("Annual FTP SUVR change (/yr)" if change else "FTP SUVR", fontsize=10)
+    cbar.set_label("Annual FTP SUVR\nchange (/yr)" if change else "FTP SUVR",
+                   fontsize=20, labelpad=18)
+    cbar.ax.tick_params(labelsize=18)
+    cbar.ax.yaxis.set_major_locator(mticker.MaxNLocator(nbins=7))
+
+    fig.text(0.01, (row_h + title_h * 0.45) / fig_h,
+             f"{' + '.join(c.upper() for c in cohorts)}  (n = {n_sub})",
+             fontsize=30, fontweight="bold", va="center", ha="left")
 
     cohort_label = "_".join(cohorts)
     suffix   = "change" if change else "suvr"
     out_file = output_path / f"{suffix}_surface_{atlas}_{cohort_label}.png"
-    plt.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.1)
+    plt.savefig(out_file, dpi=300, bbox_inches="tight", pad_inches=0.3)
     print(f"  Saved: {out_file}")
     shutil.rmtree(temp_path)
     return fig
@@ -272,20 +284,22 @@ def shared_change_range(atlas, cohorts):
     change_dir = Path(str(SUVR_BASE_DIR).format(atlas=atlas)) / "change"
     vmins, vmaxs = [], []
     for cohort in cohorts:
-        m = load_and_average_change(change_dir, atlas, [cohort])
+        m, _ = load_and_average_change(change_dir, atlas, [cohort])
         vmins.append(float(np.nanmin(m)))
         vmaxs.append(float(np.nanmax(m)))
     return min(vmins), max(vmaxs)
 
 
 if __name__ == "__main__":
-    # Regenerate all change figures with a per-atlas colorbar shared across cohorts
-    ATLASES = ["desikan_killiany", "schaefer400"]
+    # Regenerate the change figures. Each cohort gets its own colorbar unless SHARED_SCALE,
+    # which spans one colorbar across all cohorts per atlas (via shared_change_range)
+    ATLASES        = ["desikan_killiany"]   # add "schaefer400" to also render it
     CHANGE_COHORTS = ["adni", "bacs"]
+    SHARED_SCALE   = False
 
     for atlas in ATLASES:
-        vmin, vmax = shared_change_range(atlas, CHANGE_COHORTS)
-        print(f"{atlas}: shared change colorbar {vmin:.4f} – {vmax:.4f}/yr")
+        # SHARED_SCALE overrides the ceiling with the max across cohorts
+        vmax = shared_change_range(atlas, CHANGE_COHORTS)[1] if SHARED_SCALE else VMAX_CHANGE
         for cohort in CHANGE_COHORTS:
             plot_suvr_surface(
                 output_dir=OUTPUT_DIR,
@@ -293,7 +307,7 @@ if __name__ == "__main__":
                 atlas=atlas,
                 sessions=SESSIONS,
                 change=True,
-                vmin=vmin,
+                vmin=VMIN_CHANGE,
                 vmax=vmax,
                 cmap="OrRd",
                 style="matte",
