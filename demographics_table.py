@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Builds the Table 1 demographics table for the analysis cohort."""
+
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+from scipy import stats
+
+# Configure
+DATA_PATH = Path("data/compiled_dataset.csv")
+OUT_FILE  = Path("tables/demographics.csv")
+
+# Subs need these variables to be in the analysis cohort
+SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal"]
+APOE_CARRIERS = ["E3E4", "E4E4"]
+
+
+def load_sample() -> tuple:
+    """Loads the baseline analysis sample and its full longitudinal rows.
+
+    Returns:
+        A tuple of the baseline analysis frame (one row per subject) and the
+        longitudinal frame holding every timepoint of those same subjects.
+    """
+    df = pd.read_csv(DATA_PATH)
+    base = df[df["timepoint"] == 1].dropna(subset=SAMPLE_VARS)
+    longitudinal = df[df["id"].isin(base["id"])]
+    return base, longitudinal
+
+
+def mean_sd(series: pd.Series, digits: int = 1) -> str:
+    """Formats a numeric series as 'mean (SD)'.
+
+    Args:
+        series: Numeric values to summarize.
+        digits: Decimal places to show, raised for small-scale measures.
+
+    Returns:
+        The formatted 'mean (SD)' string.
+    """
+    return f"{series.mean():.{digits}f} ({series.std():.{digits}f})"
+
+
+def n_pct(mask: pd.Series) -> str:
+    """Formats a boolean mask as 'count (percent%)'.
+
+    Args:
+        mask: Boolean values flagging the subjects of interest.
+
+    Returns:
+        The formatted 'count (percent%)' string.
+    """
+    return f"{mask.sum()} ({100 * mask.mean():.0f}%)"
+
+
+def cont_p(base: pd.DataFrame, col: str) -> float:
+    """Welch t-test of a continuous variable between the two cohorts.
+
+    Args:
+        base: Baseline analysis frame.
+        col: Continuous column to test.
+
+    Returns:
+        The two-sided p-value.
+    """
+    adni = base.loc[base["cohort"] == "adni", col].dropna()
+    bacs = base.loc[base["cohort"] == "bacs", col].dropna()
+    return stats.ttest_ind(adni, bacs, equal_var=False).pvalue
+
+
+def cat_p(base: pd.DataFrame, mask: pd.Series) -> float:
+    """Chi-square test of a binary feature against cohort.
+
+    Args:
+        base: Baseline analysis frame.
+        mask: Boolean feature to cross-tabulate with cohort.
+
+    Returns:
+        The chi-square p-value.
+    """
+    table = pd.crosstab(base["cohort"], mask)
+    return stats.chi2_contingency(table)[1]
+
+
+def fmt_p(p: float) -> str:
+    """Formats a p-value with three decimals, or '<0.001' when tiny.
+
+    Args:
+        p: The p-value to format.
+
+    Returns:
+        The formatted p-value string.
+    """
+    return "<0.001" if p < 0.001 else f"{p:.3f}"
+
+
+def build_row(label: str, fn, base: pd.DataFrame, p: str = "") -> dict:
+    """Assembles one display row across Total, ADNI, and BACS.
+
+    Args:
+        label: The variable label shown in the first column.
+        fn: A summary function mapping a sub-frame to its display string.
+        base: Baseline analysis frame.
+        p: The p-value cell (blank for header or spacer rows).
+
+    Returns:
+        A dict with the label, the three cohort cells, and the p cell.
+    """
+    return {"Variable": label,
+            "Total": fn(base),
+            "ADNI": fn(base[base["cohort"] == "adni"]),
+            "BACS": fn(base[base["cohort"] == "bacs"]),
+            "p": p}
+
+
+def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
+    """Builds the full demographics table.
+
+    Args:
+        base: Baseline analysis frame (one row per subject).
+        longitudinal: All timepoints of the analysis subjects.
+
+    Returns:
+        The demographics table as a display-ready frame.
+    """
+    carrier = base["apoe_e4"].isin(APOE_CARRIERS)
+
+    # Follow-up is a per subject property, so map each subject's PET count and last visit
+    # back onto the baseline frame. Only subjects with repeat tau PET enter the follow-up rows
+    n_pet = longitudinal.groupby("id").size()
+    max_time = longitudinal.groupby("id")["time"].max()
+    base = base.assign(n_pet=base["id"].map(n_pet), followup=base["id"].map(max_time),
+                       longitudinal=base["suvr_change_meta_temporal"].notna())
+    fu = base[base["longitudinal"]]
+
+    rows = [
+        build_row("n", lambda g: str(len(g)), base),
+        build_row("Baseline age, years", lambda g: mean_sd(g["age_at_fmri"]), base,
+                  fmt_p(cont_p(base, "age_at_fmri"))),
+        build_row("Sex, female", lambda g: n_pct(g["sex"] == "F"), base,
+                  fmt_p(cat_p(base, base["sex"] == "F"))),
+        build_row("Education, years", lambda g: mean_sd(g["edu"]), base,
+                  fmt_p(cont_p(base, "edu"))),
+        build_row("APOE e4 carrier", lambda g: n_pct(g["apoe_e4"].isin(APOE_CARRIERS)), base,
+                  fmt_p(cat_p(base, carrier))),
+        build_row("Amyloid positive", lambda g: n_pct(g["amyloid_status"] == 1), base,
+                  fmt_p(cat_p(base, base["amyloid_status"] == 1))),
+        build_row("Amyloid burden, centiloids", lambda g: mean_sd(g["amyloid_centiloids"]), base,
+                  fmt_p(cont_p(base, "amyloid_centiloids"))),
+        build_row("Cognitively normal", lambda g: n_pct(g["diagnosis"] == "CN"), base,
+                  fmt_p(cat_p(base, base["diagnosis"] == "CN"))),
+        build_row("MCI", lambda g: n_pct(g["diagnosis"] == "MCI"), base),
+        build_row("Dementia", lambda g: n_pct(g["diagnosis"] == "AD"), base),
+        build_row("With longitudinal tau PET", lambda g: n_pct(g["longitudinal"]), base,
+                  fmt_p(cat_p(base, base["longitudinal"]))),
+        build_row("PET follow-up, years", lambda g: mean_sd(g["followup"]), fu,
+                  fmt_p(cont_p(fu, "followup"))),
+        build_row("PET scans, n",
+                  lambda g: f"{g['n_pet'].mean():.1f} ({int(g['n_pet'].min())}-{int(g['n_pet'].max())})",
+                  fu, fmt_p(cont_p(fu, "n_pet"))),
+        build_row("Hurst exponent (H)", lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
+                  fmt_p(cont_p(base, "hurst_meta_temporal"))),
+        build_row("Baseline tau, SUVR", lambda g: mean_sd(g["suvr_meta_temporal"], 2), base,
+                  fmt_p(cont_p(base, "suvr_meta_temporal"))),
+        build_row("Annual tau change, SUVR/year",
+                  lambda g: mean_sd(g["suvr_change_meta_temporal"], 3), fu,
+                  fmt_p(cont_p(fu, "suvr_change_meta_temporal"))),
+    ]
+    return pd.DataFrame(rows)
+
+
+def main() -> None:
+    """Builds and saves the demographics table."""
+    base, longitudinal = load_sample()
+    table = build_table(base, longitudinal)
+    OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(OUT_FILE, index=False)
+    print(table.to_string(index=False))
+    print(f"\nSaved table: {OUT_FILE}  ({len(table)} rows)")
+
+
+if __name__ == "__main__":
+    main()
