@@ -28,6 +28,11 @@ ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/hurst_exponent/".format(atlas=ATLAS))
 OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
+# Compiled dataset defining the final analysis cohort to restrict the group-mean 
+# surface figures to subjects with H and tau
+COMPILED_DATASET   = Path(ROOT + "hurst_exponent/data/compiled_dataset.csv")
+COHORT_SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal"]
+
 # Native DK reslice mask defining the ROI order of the CSVs
 DK_ATLAS_FILE = str(next(Path(ROOT + "hurst_exponent/data/fmri/preproc")
                          .glob("*/*/struct_1/reslicedtorest_*_raparc+aseg.nii")))
@@ -174,13 +179,51 @@ def _matches_cohort(filepath, cohort):
     return False
 
 
-def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
+def final_cohort_ids(dataset_path=COMPILED_DATASET, sample_vars=COHORT_SAMPLE_VARS):
+    """Subject IDs of the final analysis cohort: baseline subjects with all sample_vars present.
+
+    Args:
+        dataset_path: Path to the compiled dataset CSV.
+        sample_vars:  Columns that must all be non-null (H and baseline tau).
+
+    Returns:
+        A set of subject-id strings.
+    """
+    df = pd.read_csv(dataset_path)
+    base = df[df["timepoint"] == 1].dropna(subset=list(sample_vars))
+    return set(base["id"].astype(str))
+
+
+def filter_files_to_cohort(files, keep_ids, label="subjects"):
+    """Keeps only per-subject files whose subject ID is in keep_ids.
+
+    IDs prefix the filename, so a file is kept when its name starts with '<id>_'.
+
+    Args:
+        files:    Per-subject file paths.
+        keep_ids: Allowed subject-id set. None keeps every file.
+        label:    Noun used in the printed drop report.
+
+    Returns:
+        The filtered list of files.
+    """
+    if keep_ids is None:
+        return files
+    kept = [f for f in files if any(Path(f).name.startswith(f"{sid}_") for sid in keep_ids)]
+    dropped = len(files) - len(kept)
+    if dropped:
+        print(f"  Final-cohort filter: kept {len(kept)}, dropped {dropped} {label} not in cohort.")
+    return kept
+
+
+def load_and_average_hurst(hurst_dir, cohorts, sessions=None, keep_ids=None):
     """Gets the mean H across subjects for the given cohort(s).
 
     Args:
         hurst_dir: Directory containing per-subject *_hurst_results.csv files.
         cohorts:   List of cohort names to include.
         sessions:  List of session strings (e.g. ["1", "2"]) to include. None includes all.
+        keep_ids:  Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
         A tuple of the 1D numpy array of mean Hurst exponent per ROI and the
@@ -193,6 +236,8 @@ def load_and_average_hurst(hurst_dir, cohorts, sessions=None):
     # Filter by sessions
     if sessions is not None:
         files = [f for f in files if any(f"ses-0{s}" in f.stem for s in sessions)]
+
+    files = filter_files_to_cohort(files, keep_ids)
 
     # Check file existence
     if not files:
@@ -219,6 +264,7 @@ def plot_hurst_surface(
     cortical_atlas="schaefer400",
     style="glossy",
     include_subcortical=None,
+    keep_ids=None,
 ):
     """Plot mean Hurst exponent per ROI on the brain surface.
 
@@ -230,6 +276,7 @@ def plot_hurst_surface(
         cmap:           Matplotlib colormap name.
         cortical_atlas: yabplot atlas identifier.
         style:          yabplot rendering style.
+        keep_ids:       Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
         Matplotlib figure.
@@ -249,7 +296,7 @@ def plot_hurst_surface(
     yab_cortical_regions   = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
 
-    mean_H, n_sub = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions)
+    mean_H, n_sub = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions, keep_ids=keep_ids)
     roi_names = dk_roi_names(include_subcortical=True) if is_dk else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 
@@ -387,4 +434,5 @@ if __name__ == "__main__":
         cortical_atlas=ATLAS_YABPLOT[ATLAS],
         cmap="RdBu_r",
         style="matte",
+        keep_ids=final_cohort_ids(),
     )
