@@ -25,10 +25,14 @@ import pandas as pd
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent / "fmri_hurst"))
 from plot_hurst_brain import (
     ATLAS_YABPLOT, DK_ATLAS_FILE, dk_roi_names, _trim_whitespace, _crop_colorbar,
+    DK_LABEL_NAMES, DK_SUBCORTICAL_NAMES,
 )
+from meta_temporal_roi import META_LABELS
+from extract_amygdala_suvr import AMYGDALA_ROIS
 import yabplot as yab
 
 
@@ -145,20 +149,24 @@ def _fdr_frame(rows: list) -> pd.DataFrame:
     return res.sort_values("p_raw").reset_index(drop=True)
 
 
-def print_result(res: pd.DataFrame, title: str, formula: str) -> None:
+def print_result(res: pd.DataFrame, title: str, formula: str,
+                 show_all: bool = False) -> None:
     """Prints a results table with its full model formula and FDR summary.
 
     Args:
         res: A results frame from run_analysis / run_single (sorted by raw p).
         title: A short label for the block (e.g. atlas or subgroup name).
         formula: The full model formula fit for every ROI in the block.
+        show_all: If True, print every region instead of only the top 10.
     """
     n_sig = int((res["p_fdr"] < FDR_ALPHA).sum())
+    caption = "all regions" if show_all else "top 10 by raw p"
     print(f"\n{title} — n={res['n'].iloc[0]}, {n_sig} / {len(res)} regions "
-          f"FDR-sig (q < {FDR_ALPHA})  [top 10 by raw p]")
+          f"FDR-sig (q < {FDR_ALPHA})  [{caption}]")
     print(f"  model: {formula}")
+    to_show = res if show_all else res.head(10)
     with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
-        print(res.head(10).to_string(index=False))
+        print(to_show.to_string(index=False))
 
 
 def load_base() -> pd.DataFrame:
@@ -280,9 +288,46 @@ def run_single(atlas: str, predictor: str, outcome: str = "suvr_change") -> pd.D
                        for pc in resolve_rois(atlas)])
 
 
+def meta_constituent_rois(atlas: str) -> list:
+    """Finds the ROIs in the meta temporal ROI.
+
+    Args:
+        atlas: Atlas identifier ("dk").
+
+    Returns:
+        A list of ROI entries (name, outcome_index, predictor_index).
+    """
+    cortical = set()
+    for lab in META_LABELS:
+        if 1001 <= lab <= 1035:
+            cortical.add(f"L_{DK_LABEL_NAMES[lab - 1000]}")
+        elif 2001 <= lab <= 2035:
+            cortical.add(f"R_{DK_LABEL_NAMES[lab - 2000]}")
+
+    hurst_names = dk_roi_names(DK_ATLAS_FILE, include_subcortical=True)
+    amygdala = [{"name": region, "outcome_index": idx,
+                 "predictor_index": hurst_names.index(DK_SUBCORTICAL_NAMES[label]) + 1}
+                for region, (label, idx) in AMYGDALA_ROIS.items()]
+
+    return [roi for roi in resolve_rois(atlas) if roi["name"] in cortical] + amygdala
+
+
+def run_meta_constituents(atlas: str) -> pd.DataFrame:
+    """Fits the H x baseline_tau interaction for each meta ROI constituent region.
+
+    Args:
+        atlas: Atlas identifier ("dk").
+
+    Returns:
+        A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
+    """
+    base = load_base()
+    return _fdr_frame([fit_interaction(base, roi, atlas) for roi in meta_constituent_rois(atlas)])
+
+
 def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str,
              drop_amyloid: bool = False) -> dict:
-    """Fits one meta ROI model and returns the stats for the term of interest.
+    """Fits one meta temporal ROI model and returns the stats for the term of interest.
 
     Args:
         base: Baseline-row data frame (one row per subject).
@@ -454,7 +499,10 @@ def _mean_over(base: pd.DataFrame, prefix: str) -> pd.Series:
     Returns:
         A per-subject Series of the row means over the matching columns.
     """
-    cols = [c for c in base.columns if c.startswith(prefix)]
+    # Exclude the appended amygdala columns so the mean stays over the 68 cortical ROIs
+    amygdala = {f"suvr_dk_{i}" for _, i in AMYGDALA_ROIS.values()} | \
+               {f"suvr_change_dk_{i}" for _, i in AMYGDALA_ROIS.values()}
+    cols = [c for c in base.columns if c.startswith(prefix) and c not in amygdala]
     return base[cols].mean(axis=1)
 
 
@@ -701,6 +749,14 @@ def main() -> None:
     meta_out = TABLE_DIR / "meta_temporal_models.csv"
     meta_res.to_csv(meta_out, index=False)
     print(f"Saved table: {meta_out}  ({len(meta_res)} rows)")
+
+    # H x baseline_tau per region composing the meta temporal ROI
+    for atlas in ATLASES:
+        constituents = run_meta_constituents(atlas)
+        print_result(constituents, f"Meta ROI constituent regions ({atlas})",
+                     model_formula("H * baseline_tau", "suvr_change"),
+                     show_all=True)
+        export_table({atlas: constituents}, TABLE_DIR / "meta_constituents_interaction.csv")
 
     # Interaction robustness across subsamples
     sens = run_meta_sensitivity()
