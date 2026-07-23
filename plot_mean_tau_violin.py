@@ -25,7 +25,7 @@ def load_groups() -> tuple:
     """
     d = pd.read_csv(DATA_PATH)
     d = d[d["timepoint"] == BASELINE_TP]
-    tau_cols = [c for c in d.columns if c.startswith("suvr_dk_")]
+    tau_cols = [f"suvr_dk_{i}" for i in range(1, 69)]   # 68 cortical DK, excludes appended amygdala 69/70
     mean_tau = d[tau_cols].mean(axis=1)
 
     analytic = (d["hurst_dk_1"].notna() & d["suvr_change_dk_1"].notna()
