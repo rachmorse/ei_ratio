@@ -74,23 +74,25 @@ DATASET = DATA_DIR / "compiled_dataset.csv"
 DK_BOLD_ATLAS = ATLAS_TEMPLATES["desikan_killiany"]
 
 
-def build_meta_mask(atlas_path: Path, out_path: Path) -> int:
-    """Collapses the meta ROI labels of an atlas into a single label mask.
+def build_meta_mask(atlas_path: Path, out_path: Path, labels=None) -> int:
+    """Collapses the given atlas labels into a single label mask.
 
-    Every voxel whose atlas label is in META_LABELS is set to META_MASK_VALUE,
-    all other voxels are set to zero. 
+    Every voxel whose atlas label is in labels is set to META_MASK_VALUE,
+    all other voxels are set to zero.
 
     Args:
         atlas_path (Path): Path to the source DK / aparc+aseg atlas NIfTI.
         out_path (Path): Path where the single label mask NIfTI is written.
+        labels: Iterable of atlas labels to keep, defaults to META_LABELS.
 
     Returns:
         int: Number of voxels in the merged ROI (0 means no labels were found).
     """
+    labels = META_LABELS if labels is None else labels
     atlas_img  = nib.load(str(atlas_path))
     atlas_data = atlas_img.get_fdata().astype(np.int32)
-    # Flag every meta label as 1 and everything else as 0 to make one merged ROI
-    mask = np.where(np.isin(atlas_data, list(META_LABELS)), META_MASK_VALUE, 0).astype(np.int32)
+    # Flag every wanted label as 1 and everything else as 0 to make one merged ROI
+    mask = np.where(np.isin(atlas_data, list(labels)), META_MASK_VALUE, 0).astype(np.int32)
     # Keep the source affine and header so the mask stays aligned to the atlas
     mask_img = nib.Nifti1Image(mask, atlas_img.affine, atlas_img.header)
     nib.save(mask_img, str(out_path))
