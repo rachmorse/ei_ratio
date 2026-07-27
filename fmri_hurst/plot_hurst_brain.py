@@ -10,15 +10,16 @@ import matplotlib.ticker as mticker
 from matplotlib.colors import Normalize
 from matplotlib.image import imread
 from pathlib import Path
+from typing import Literal
 # pip install git+https://github.com/teanijarv/yabplot.git as needed
 import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS    = "schaefer400"        # Options: "schaefer100", "schaefer400", "desikan_killiany"
-COHORTS  = ["adni"]          # Options: "bbhi", "bbhi senior", "adni", "bacs"
-SESSIONS = ["1"]                     # Options: "1", "2"
-VMIN     = None                      # Set to None to use data min
+ATLAS:    Literal["schaefer100", "schaefer400", "desikan_killiany"] = "schaefer400"
+COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ["adni"]
+SESSIONS: list[Literal["1", "2"]] = ["1"]
+VMIN     = None                       # Set to None to use data min
 VMAX     = None                       # Set to None to use data max
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
@@ -70,7 +71,7 @@ DK_SUBCORTICAL_NAMES = {
 }
 
 
-def dk_roi_names(atlas_file=DK_ATLAS_FILE, include_subcortical=False):
+def dk_roi_names(atlas_file: Path = DK_ATLAS_FILE, include_subcortical: bool = False) -> list:
     """DK ROI names in NiftiLabelsMasker (ascending-label) order.
 
     Reads the atlas so the returned names match the per-subject CSV column order.
@@ -79,11 +80,11 @@ def dk_roi_names(atlas_file=DK_ATLAS_FILE, include_subcortical=False):
     ascending-label order (labels 10-58 < cortical 1001+), giving 82 names.
 
     Args:
-        atlas_file:          Path to the DK aparc+aseg atlas NIfTI.
-        include_subcortical: If True, prepend the 14 aseg subcortical ROIs.
+        atlas_file (Path): Path to the DK aparc+aseg atlas NIfTI.
+        include_subcortical (bool): If True, prepend the 14 aseg subcortical ROIs.
 
     Returns:
-        List of ROI names in CSV order.
+        list: ROI names in CSV order.
     """
     atlas = nib.load(atlas_file).get_fdata().astype(int)
     names = []
@@ -98,14 +99,14 @@ def dk_roi_names(atlas_file=DK_ATLAS_FILE, include_subcortical=False):
 
 
 # Helpers
-def _trim_whitespace(img):
+def _trim_whitespace(img: np.ndarray) -> np.ndarray:
     """Crop whitespace from edges of a rendered brain image.
     
     Args:
-        img: HxWx3 or HxWx4 uint8 or float RGB(A) image array.
+        img (np.ndarray): HxWx3 or HxWx4 uint8 or float RGB(A) image array.
     
     Returns:
-        Cropped image array.
+        np.ndarray: Cropped image array.
     """
     threshold = 250 if img.dtype == np.uint8 else 0.98
     if img.ndim == 3 and img.shape[2] == 4:
@@ -123,17 +124,17 @@ def _trim_whitespace(img):
     return img[rmin:rmax + 1, cmin:cmax + 1]
 
 
-def _crop_colorbar(img):
+def _crop_colorbar(img: np.ndarray) -> np.ndarray:
     """Remove the colorbar and tick labels from the bottom of image.
 
     Runs the tail-colorbar-gap-brain state machine repeatedly until stable,
     stripping each non-white band (tick labels, then colorbar bar) in turn.
 
     Args:
-        img: HxWx3 or HxWx4 uint8 or float RGB(A)
+        img (np.ndarray): HxWx3 or HxWx4 uint8 or float RGB(A)
 
     Returns:
-        Cropped image array.
+        np.ndarray: Cropped image array.
     """
     threshold = 250 if img.dtype == np.uint8 else 0.98
     while True:
@@ -154,12 +155,12 @@ def _crop_colorbar(img):
     return img
 
 
-def _matches_cohort(filepath, cohort):
+def _matches_cohort(filepath: Path, cohort: str) -> bool:
     """Determine which cohort a given filepath belongs to.
     
     Args:
-        filepath: Path to a file.
-        cohort:   Cohort name to check against.
+        filepath (Path): Path to a file.
+        cohort (str): Cohort name to check against.
         
     Returns:
         bool: True if the file belongs to the specified cohort, False otherwise.
@@ -179,33 +180,34 @@ def _matches_cohort(filepath, cohort):
     return False
 
 
-def final_cohort_ids(dataset_path=COMPILED_DATASET, sample_vars=COHORT_SAMPLE_VARS):
+def final_cohort_ids(dataset_path: Path = COMPILED_DATASET,
+                     sample_vars: list = COHORT_SAMPLE_VARS) -> set:
     """Subject IDs of the final analysis cohort: baseline subjects with all sample_vars present.
 
     Args:
-        dataset_path: Path to the compiled dataset CSV.
-        sample_vars:  Columns that must all be non-null (H and baseline tau).
+        dataset_path (Path): Path to the compiled dataset CSV.
+        sample_vars (list): Columns that must all be non-null (H and baseline tau).
 
     Returns:
-        A set of subject-id strings.
+        set: Subject-id strings.
     """
     df = pd.read_csv(dataset_path)
     base = df[df["timepoint"] == 1].dropna(subset=list(sample_vars))
     return set(base["id"].astype(str))
 
 
-def filter_files_to_cohort(files, keep_ids, label="subjects"):
+def filter_files_to_cohort(files: list, keep_ids: set | None, label: str = "subjects") -> list:
     """Keeps only per-subject files whose subject ID is in keep_ids.
 
     IDs prefix the filename, so a file is kept when its name starts with '<id>_'.
 
     Args:
-        files:    Per-subject file paths.
-        keep_ids: Allowed subject-id set. None keeps every file.
-        label:    Noun used in the printed drop report.
+        files (list): Per-subject file paths.
+        keep_ids (set | None): Allowed subject-id set. None keeps every file.
+        label (str): Noun used in the printed drop report.
 
     Returns:
-        The filtered list of files.
+        list: The filtered list of files.
     """
     if keep_ids is None:
         return files
@@ -216,18 +218,19 @@ def filter_files_to_cohort(files, keep_ids, label="subjects"):
     return kept
 
 
-def load_and_average_hurst(hurst_dir, cohorts, sessions=None, keep_ids=None):
+def load_and_average_hurst(hurst_dir: Path, cohorts: list, sessions: list = None,
+                           keep_ids: set = None) -> tuple:
     """Gets the mean H across subjects for the given cohort(s).
 
     Args:
-        hurst_dir: Directory containing per-subject *_hurst_results.csv files.
-        cohorts:   List of cohort names to include.
-        sessions:  List of session strings (e.g. ["1", "2"]) to include. None includes all.
-        keep_ids:  Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        hurst_dir (Path): Directory containing per-subject *_hurst_results.csv files.
+        cohorts (list): List of cohort names to include.
+        sessions (list): List of session strings (e.g. ["1", "2"]) to include. None includes all.
+        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
-        A tuple of the 1D numpy array of mean Hurst exponent per ROI and the
-        number of subjects averaged.
+        tuple: The 1D numpy array of mean Hurst exponent per ROI and the
+            number of subjects averaged.
     """
     # Gather files
     all_files = sorted(Path(hurst_dir).glob("*_hurst_results.csv"))
@@ -254,32 +257,32 @@ def load_and_average_hurst(hurst_dir, cohorts, sessions=None, keep_ids=None):
 
 
 def plot_hurst_surface(
-    hurst_dir,
-    output_dir,
-    cohorts,
-    sessions=None,
-    vmin=None,
-    vmax=None,
-    cmap="plasma",
-    cortical_atlas="schaefer400",
-    style="glossy",
-    include_subcortical=None,
-    keep_ids=None,
-):
+    hurst_dir: Path,
+    output_dir: Path,
+    cohorts: list,
+    sessions: list = None,
+    vmin: float = None,
+    vmax: float = None,
+    cmap: str = "plasma",
+    cortical_atlas: str = "schaefer400",
+    style: str = "glossy",
+    include_subcortical: bool = None,
+    keep_ids: set = None,
+) -> plt.Figure:
     """Plot mean Hurst exponent per ROI on the brain surface.
 
     Args:
-        hurst_dir:      Directory containing per-subject *_hurst_results.csv files.
-        output_dir:     Directory where the output PNG is saved.
-        sessions:       List of session strings (e.g. ["1"]) to include. None includes all.
+        hurst_dir (Path): Directory containing per-subject *_hurst_results.csv files.
+        output_dir (Path): Directory where the output PNG is saved.
+        sessions (list): List of session strings (e.g. ["1"]) to include. None includes all.
         vmin/vmax:      Colormap range. Defaults to data min/max.
-        cmap:           Matplotlib colormap name.
-        cortical_atlas: yabplot atlas identifier.
-        style:          yabplot rendering style.
-        keep_ids:       Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        cmap (str): Matplotlib colormap name.
+        cortical_atlas (str): yabplot atlas identifier.
+        style (str): yabplot rendering style.
+        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
-        Matplotlib figure.
+        plt.Figure: Matplotlib figure.
     """
     # DK data carries 14 subcortical ROIs ahead of the 68 cortical ones. Whether to
     # render them defaults to yes, but can be overridden to show cortex only

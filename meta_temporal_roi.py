@@ -11,14 +11,14 @@ import subprocess
 import tempfile
 from multiprocessing import Pool
 from pathlib import Path
-from typing import List, Optional, Tuple
+from typing import List, Literal, Optional, Tuple
 import numpy as np
 import pandas as pd
 import nibabel as nib
 
 
 # Configure
-COHORTS         = ["adni", "bacs"]   # Options: "adni", "bacs"
+COHORTS: list[Literal["adni", "bacs"]] = ["adni", "bacs"]
 SESSION_HURST   = "1"                # fMRI session used for Hurst (baseline only)
 MATCH_THRESHOLD = 180                # days: must match extract_suvr.py / compile_dataset.py
 MULTI           = True               # True enables parallel processing
@@ -148,16 +148,16 @@ def suvr_sessions() -> List[Tuple[str, str, int, Path]]:
     return sessions
 
 
-def process_meta_timeseries(args) -> Optional[str]:
+def process_meta_timeseries(subject: str, cohort: str) -> Optional[str]:
     """Extracts the meta ROI mean BOLD timeseries for one subject.
 
     Args:
-        args (tuple): (subject, cohort) pair.
+        subject (str): Subject ID.
+        cohort (str): Cohort name (e.g., 'adni', 'bacs').
 
     Returns:
         Optional[str]: A warning or error line if anything was off, else None.
     """
-    subject, cohort = args
     ses = SESSION_HURST
 
     bold_path  = resolve_bold_path(subject, cohort)
@@ -199,13 +199,14 @@ def process_meta_timeseries(args) -> Optional[str]:
     return None
 
 
-def process_meta_hurst(args) -> None:
+def process_meta_hurst(subject: str, _cohort: str) -> None:
     """Runs the MATLAB Hurst estimator on one subject's meta timeseries.
 
     Args:
-        args (tuple): (subject, cohort) pair.
+        subject (str): Subject ID.
+        _cohort (str): Cohort name, unused but kept so the signature matches
+            the (subject, cohort) pairs from hurst_subjects().
     """
-    subject, _cohort = args
     ses = SESSION_HURST
 
     csv_file = TIMESERIES_DIR / f"ses-0{ses}" / f"{subject}_ses-0{ses}_{META_NAME}_timeseries.csv"
@@ -237,16 +238,18 @@ def process_meta_hurst(args) -> None:
         print(f"  ERROR for {subject} (see output above)")
 
 
-def process_meta_suvr(args) -> Optional[str]:
+def process_meta_suvr(subject: str, cohort: str, ses_num: int, pet_path: Path) -> Optional[str]:
     """Extracts the meta ROI mean SUVR for one PET session.
 
     Args:
-        args (tuple): (subject, cohort, ses_num, pet_path).
+        subject (str): Subject ID.
+        cohort (str): Cohort name (e.g., 'adni', 'bacs').
+        ses_num (int): Session number (1 = PET closest to fMRI, 2+ = follow-ups in order).
+        pet_path (Path): Session PET path used to locate the native suvr_cereg.nii.
 
     Returns:
         Optional[str]: A warning or error line if anything was off, else None.
     """
-    subject, cohort, ses_num, pet_path = args
 
     pet_file   = pet_path.with_name(NATIVE_SUVR_NAME)
     atlas_path = resolve_atlas_path("desikan_killiany", cohort, subject, ses_num, pet_file)
@@ -400,8 +403,9 @@ def _run_stage(name: str, func, args_list) -> None:
 
     Args:
         name (str): Stage label for the log header.
-        func: Per item worker function returning a warning line or None.
-        args_list: List of args tuples to map over.
+        func: Per item worker returning a warning line or None, called with one
+            args tuple unpacked into its parameters.
+        args_list (list): List of args tuples to map over.
     """
     print("-------------------------")
     print(f"{name}: {len(args_list)} to process")
@@ -409,9 +413,9 @@ def _run_stage(name: str, func, args_list) -> None:
 
     if MULTI:
         with Pool(N_WORKERS) as pool:
-            results = pool.map(func, args_list)
+            results = pool.starmap(func, args_list)
     else:
-        results = [func(a) for a in args_list]
+        results = [func(*a) for a in args_list]
 
     warnings = [r for r in results if r]
     if warnings:
@@ -433,10 +437,10 @@ def main() -> None:
         subjects = hurst_subjects()
         if MULTI:
             with Pool(N_WORKERS) as pool:
-                pool.map(process_meta_hurst, subjects)
+                pool.starmap(process_meta_hurst, subjects)
         else:
             for s in subjects:
-                process_meta_hurst(s)
+                process_meta_hurst(*s)
 
     if RUN_SUVR:
         _run_stage("Meta SUVR", process_meta_suvr, suvr_sessions())

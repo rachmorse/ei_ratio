@@ -29,10 +29,10 @@ def mean_fd(rp_file: Path) -> float:
     """Compute mean framewise displacement from one realignment file.
 
     Args:
-        rp_file: Path to an SPM rp_*.txt file (6 columns: 3 mm, 3 radians).
+        rp_file (Path): Path to an SPM rp_*.txt file (6 columns: 3 mm, 3 radians).
 
     Returns:
-        The mean FD across frames, in millimetres.
+        float: The mean FD across frames, in millimetres.
     """
     rp = np.loadtxt(rp_file)[:, :6].astype(float)
     rp[:, 3:6] *= ROTATION_RADIUS
@@ -44,7 +44,7 @@ def high_motion_subjects() -> list[tuple[str, str, float]]:
     """Find subjects whose mean FD exceeds the threshold.
 
     Returns:
-        The (cohort, subject, mean_fd) triples above MEAN_FD_THRESHOLD.
+        list[tuple[str, str, float]]: The (cohort, subject, mean_fd) triples above MEAN_FD_THRESHOLD.
     """
     flagged = []
     for cohort in COHORTS:
@@ -60,11 +60,11 @@ def plan_moves(triples: list[tuple[str, str, float]]) -> list[tuple[Path, Path]]
     """Build the source/destination folder pairs for a set of subjects.
 
     Args:
-        triples: The (cohort, subject, mean_fd) triples to quarantine.
+        triples (list[tuple[str, str, float]]): The (cohort, subject, mean_fd) triples to quarantine.
 
     Returns:
-        One (source, destination) folder pair per subject, mapping the
-        preproc folder to its place under excluded_fwd/.
+        list[tuple[Path, Path]]: One (source, destination) folder pair per subject, mapping the
+            preproc folder to its place under excluded_fwd/.
     """
     return [(WORK_DIR / cohort / subject, EXCLUDED_DIR / cohort / subject)
             for cohort, subject, _ in triples]
@@ -77,7 +77,7 @@ def exclude(apply: bool) -> None:
     are skipped, so the script can be re-run.
 
     Args:
-        apply: If True, move the folders; if False, only print the plan.
+        apply (bool): If True, move the folders; if False, only print the plan.
     """
     triples = high_motion_subjects()
     print(f"{len(triples)} subject(s) with mean FD > {MEAN_FD_THRESHOLD} mm.")

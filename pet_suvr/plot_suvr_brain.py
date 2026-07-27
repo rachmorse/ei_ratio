@@ -9,6 +9,7 @@ import matplotlib.ticker as mticker
 from matplotlib.colors import Normalize
 from matplotlib.image import imread
 from pathlib import Path
+from typing import Literal
 import yabplot as yab
 import shutil
 
@@ -26,8 +27,8 @@ from plot_hurst_brain import (
 )
 
 # Configure
-ATLAS    = "desikan_killiany"   # Options: "schaefer400", "desikan_killiany"
-COHORTS  = ["bacs"]             # Options: "adni", "bacs"
+ATLAS:   Literal["schaefer400", "desikan_killiany"] = "desikan_killiany"
+COHORTS: list[Literal["adni", "bacs"]] = ["bacs"]
 SESSIONS = ["1"]                # Session 1 = PET closest to fMRI; 2, 3 = follow-ups
 CHANGE   = True                 # True: plot annual SUVR change; False: plot mean SUVR
 VMIN     = None                 # Set to None to use data min  (mean SUVR mode)
@@ -40,21 +41,22 @@ SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
 
 
-def load_and_average_change(suvr_dir, atlas, cohorts, keep_ids=None):
+def load_and_average_change(suvr_dir: Path, atlas: str, cohorts: list,
+                            keep_ids: set = None) -> tuple:
     """Loads and averages annual SUVR change per ROI from per-subject change CSVs.
 
     Change CSVs are single-row files produced by compute_suvr_change.py,
     saved as {subject}_{atlas}_suvr_change.csv in the suvr_dir root.
 
     Args:
-        suvr_dir: Root suvr directory containing the change CSVs.
-        atlas:    Atlas name (e.g., 'schaefer400', 'desikan_killiany').
-        cohorts:  List of cohort names to include.
-        keep_ids: Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        suvr_dir (Path): Root suvr directory containing the change CSVs.
+        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        cohorts (list): List of cohort names to include.
+        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
-        A tuple of the 1D numpy array of mean annual SUVR change per ROI and the
-        number of subjects averaged.
+        tuple: The 1D numpy array of mean annual SUVR change per ROI and the
+            number of subjects averaged.
     """
     files = [
         f for f in sorted(Path(suvr_dir).glob(f"*_{atlas}_suvr_change.csv"))
@@ -81,21 +83,22 @@ def load_and_average_change(suvr_dir, atlas, cohorts, keep_ids=None):
     return mean_change, len(all_change)
 
 
-def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None, keep_ids=None):
+def load_and_average_suvr(suvr_dir: Path, atlas: str, cohorts: list, sessions: list = None,
+                          keep_ids: set = None) -> tuple:
     """Loads and averages SUVR per ROI from per-subject CSVs.
 
     Each CSV is a single-row file (1 × n_rois) produced by extract_suvr.py.
 
     Args:
-        suvr_dir: Root suvr directory (contains ses-0N subdirectories).
-        atlas:    Atlas name (e.g., 'schaefer400', 'desikan_killiany').
-        cohorts:  List of cohort names to include.
-        sessions: List of session strings (e.g. ["1", "2"]). None includes all.
-        keep_ids: Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        suvr_dir (Path): Root suvr directory (contains ses-0N subdirectories).
+        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        cohorts (list): List of cohort names to include.
+        sessions (list): List of session strings (e.g. ["1", "2"]). None includes all.
+        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
-        A tuple of the 1D numpy array of mean SUVR per ROI and the number of
-        subject-sessions averaged.
+        tuple: The 1D numpy array of mean SUVR per ROI and the number of
+            subject-sessions averaged.
     """
     all_files = []
     for ses_dir in sorted(Path(suvr_dir).glob("ses-0*")):
@@ -124,33 +127,33 @@ def load_and_average_suvr(suvr_dir, atlas, cohorts, sessions=None, keep_ids=None
 
 
 def plot_suvr_surface(
-    output_dir,
-    cohorts,
-    atlas="schaefer400",
-    sessions=None,
-    change=False,
-    vmin=None,
-    vmax=None,
-    cmap="OrRd",
-    style="matte",
-    keep_ids=None,
-):
+    output_dir: Path,
+    cohorts: list,
+    atlas: str = "schaefer400",
+    sessions: list = None,
+    change: bool = False,
+    vmin: float = None,
+    vmax: float = None,
+    cmap: str = "OrRd",
+    style: str = "matte",
+    keep_ids: set = None,
+) -> plt.Figure:
     """Plot mean SUVR or annual SUVR change per ROI on the cortical surface.
 
     Args:
-        output_dir: Directory where the output PNG is saved.
-        cohorts:    List of cohort names to include.
-        atlas:      Atlas identifier ('schaefer400' or 'desikan_killiany').
-        sessions:   List of session strings (e.g. ["1"]). None includes all.
-        change:     If True, plot annual SUVR change (from compute_suvr_change.py
+        output_dir (Path): Directory where the output PNG is saved.
+        cohorts (list): List of cohort names to include.
+        atlas (str): Atlas identifier ('schaefer400' or 'desikan_killiany').
+        sessions (list): List of session strings (e.g. ["1"]). None includes all.
+        change (bool): If True, plot annual SUVR change (from compute_suvr_change.py
                     output) instead of mean SUVR.
         vmin/vmax:  Colormap range. Defaults to data min/max.
-        cmap:       Matplotlib colormap name.
-        style:      yabplot rendering style.
-        keep_ids:   Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        cmap (str): Matplotlib colormap name.
+        style (str): yabplot rendering style.
+        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
-        Matplotlib figure.
+        plt.Figure: Matplotlib figure.
     """
     cortical_atlas = ATLAS_YABPLOT[atlas]
 
@@ -276,19 +279,19 @@ def plot_suvr_surface(
     return fig
 
 
-def shared_change_range(atlas, cohorts, keep_ids=None):
+def shared_change_range(atlas: str, cohorts: list, keep_ids: set = None) -> tuple:
     """Combined (vmin, vmax) of mean annual change across cohorts, for a shared colorbar.
 
     Computes each cohort's mean-change map separately, then takes the lowest min
     and highest max across cohorts so every cohort figure shares one scale.
 
     Args:
-        atlas:    Atlas name (e.g., 'schaefer400', 'desikan_killiany').
-        cohorts:  List of cohort names to span (e.g., ['adni', 'bacs']).
-        keep_ids: Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        cohorts (list): List of cohort names to span (e.g., ['adni', 'bacs']).
+        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
-        (vmin, vmax) tuple.
+        tuple: (vmin, vmax) tuple.
     """
     change_dir = Path(str(SUVR_BASE_DIR).format(atlas=atlas)) / "change"
     vmins, vmaxs = [], []

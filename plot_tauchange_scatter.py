@@ -50,8 +50,8 @@ def load_frame() -> pd.DataFrame:
     """Loads the baseline rows, renames the meta ROI columns and z-scores continuously.
 
     Returns:
-        A complete-case baseline frame carrying z-scored tau_change, baseline_tau,
-        amyloid and continuous covariates plus the categorical covariates.
+        pd.DataFrame: A complete-case baseline frame carrying z-scored tau_change, baseline_tau,
+            amyloid and continuous covariates plus the categorical covariates.
     """
     base = load_base().rename(columns={v: k for k, v in COLS.items()})
     keep = list(COLS) + CONT_COVARS + CAT_COVARS
@@ -65,12 +65,12 @@ def residualize(df: pd.DataFrame, col: str, extra_cont: list) -> np.ndarray:
     """Regresses one column on the covariates and returns its residuals.
 
     Args:
-        df: The complete-case frame.
-        col: The column to residualize (e.g. "tau_change" or "amyloid").
-        extra_cont: Extra continuous covariates to add (e.g. ["amyloid"]).
+        df (pd.DataFrame): The complete-case frame.
+        col (str): The column to residualize (e.g. "tau_change" or "amyloid").
+        extra_cont (list): Extra continuous covariates to add (e.g. ["amyloid"]).
 
     Returns:
-        The residuals of col after removing the covariate fit.
+        np.ndarray: The residuals of col after removing the covariate fit.
     """
     cont = extra_cont + CONT_COVARS
     formula = f"{col} ~ " + " + ".join(cont + [f"C({c})" for c in CAT_COVARS])
@@ -81,10 +81,10 @@ def _format_p(p: float) -> str:
     """Formats a p-value as mathtext, using scientific notation when small.
 
     Args:
-        p: The p-value.
+        p (float): The p-value.
 
     Returns:
-        A mathtext string such as "0.015" or "1.5\\times10^{-4}".
+        str: A mathtext string such as "0.015" or "1.5\\times10^{-4}".
     """
     if p < 1e-3:
         exp  = int(np.floor(np.log10(p)))
@@ -98,18 +98,18 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
     """Renders one regression jointplot, with different shapes by diagnosis, to an image array.
 
     Args:
-        x: Predictor values.
-        y: Outcome values.
-        dx: Per-point diagnosis labels (CN, MCI, AD).
-        xlabel: X-axis label.
-        ylabel: Y-axis label.
-        title: Panel title.
-        n: Number of subjects plotted (shown in the title).
-        beta: Standardized regression coefficient from the meta model table.
-        p: Raw p-value from the meta model table.
+        x (np.ndarray): Predictor values.
+        y (np.ndarray): Outcome values.
+        dx (np.ndarray): Per-point diagnosis labels (CN, MCI, AD).
+        xlabel (str): X-axis label.
+        ylabel (str): Y-axis label.
+        title (str): Panel title.
+        n (int): Number of subjects plotted (shown in the title).
+        beta (float): Standardized regression coefficient from the meta model table.
+        p (float): Raw p-value from the meta model table.
 
     Returns:
-        An HxWx4 RGBA float image array of the rendered jointplot.
+        np.ndarray: An HxWx4 RGBA float image array of the rendered jointplot.
     """
     grid = sns.JointGrid(x=x, y=y, height=5)
     grid.ax_joint.axhline(0, color="0.7", linewidth=0.8, zorder=0)
@@ -143,9 +143,9 @@ def save_panel_figure(panels: list, out_path: Path, suptitle: str) -> None:
     """Assembles the rendered jointplots into one multi-panel figure (2 columns).
 
     Args:
-        panels: List of HxWx4 image arrays, one per analysis.
-        out_path: Path to write the combined PNG.
-        suptitle: Figure-level title.
+        panels (list): List of HxWx4 image arrays, one per analysis.
+        out_path (Path): Path to write the combined PNG.
+        suptitle (str): Figure-level title.
     """
     ncols = 2
     nrows = math.ceil(len(panels) / ncols)

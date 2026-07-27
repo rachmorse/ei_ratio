@@ -72,11 +72,11 @@ def input_paths(subject: str, cohort: str) -> tuple[Path, Path, Path, Path, Path
     """Build the per-subject input and output paths.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
 
     Returns:
-        Paths to (mean BOLD, T1, GM, WM, rp motion params, output PNG).
+        tuple[Path, Path, Path, Path, Path, Path]: Paths to (mean BOLD, T1, GM, WM, rp motion params, output PNG).
     """
     struct = WORK_DIR / cohort / subject / "struct_1"
     bold = struct / f"{COREG_PREFIX[cohort]}{subject}{MEANFUNC_SUFFIX}"
@@ -92,11 +92,11 @@ def framewise_displacement_pct(rp_path: Path) -> float | None:
     """Compute the percent of volumes exceeding the FD motion threshold.
 
     Args:
-        rp_path: Path to the SPM rp motion-parameters file.
+        rp_path (Path): Path to the SPM rp motion-parameters file.
 
     Returns:
-        Percent of volumes with FD > FD_THRESHOLD_MM, or None if the file is
-        missing or unreadable.
+        float | None: Percent of volumes with FD > FD_THRESHOLD_MM, or None if the file is
+            missing or unreadable.
     """
     if not rp_path.exists():
         return None
@@ -116,11 +116,11 @@ def read_mincost(subject: str, cohort: str) -> float | None:
     """Read the BBR coregistration min-cost for a subject.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
 
     Returns:
-        The min-cost value, or None if the log is missing or unreadable.
+        float | None: The min-cost value, or None if the log is missing or unreadable.
     """
     path = (WORK_DIR / cohort / subject / "struct_1"
             / f"{COREG_PREFIX[cohort]}{subject}{BBR_MINCOST_SUFFIX}")
@@ -136,11 +136,11 @@ def flag_reasons(mincost: float | None, fd_pct: float | None) -> list[str]:
     """List the reasons a subject is flagged for review.
 
     Args:
-        mincost: BBR coregistration min-cost, or None if unknown.
-        fd_pct: Percent of high-motion volumes, or None if unknown.
+        mincost (float | None): BBR coregistration min-cost, or None if unknown.
+        fd_pct (float | None): Percent of high-motion volumes, or None if unknown.
 
     Returns:
-        Reasons (bad coreg and/or high motion); empty if the subject is clean.
+        list[str]: Reasons (bad coreg and/or high motion); empty if the subject is clean.
     """
     reasons = []
     if mincost is not None and mincost > BBR_MINCOST_FLAG:
@@ -154,10 +154,10 @@ def _largest_blob(mask: np.ndarray) -> np.ndarray:
     """Keep only the largest connected component of a binary mask.
 
     Args:
-        mask: Binary mask.
+        mask (np.ndarray): Binary mask.
 
     Returns:
-        The mask reduced to its largest connected component.
+        np.ndarray: The mask reduced to its largest connected component.
     """
     labels, n = ndimage.label(mask)
     if n > 1:
@@ -169,11 +169,11 @@ def cortical_outline_mask(gm_data: np.ndarray, wm_data: np.ndarray) -> np.ndarra
     """Build a smoothed GM+WM brain mask for the cortical contour.
 
     Args:
-        gm_data: Gray-matter probability map on the BOLD grid.
-        wm_data: White-matter probability map on the BOLD grid.
+        gm_data (np.ndarray): Gray-matter probability map on the BOLD grid.
+        wm_data (np.ndarray): White-matter probability map on the BOLD grid.
 
     Returns:
-        Smoothed float mask; contour it at 0.5 to get the cortical line.
+        np.ndarray: Smoothed float mask; contour it at 0.5 to get the cortical line.
     """
     mask = ndimage.binary_fill_holes((gm_data + wm_data) > BRAIN_PROB_THRESHOLD)
     mask = _largest_blob(mask)
@@ -184,10 +184,10 @@ def head_outline_mask(t1_data: np.ndarray) -> np.ndarray:
     """Build a smoothed head mask from the T1 for the scalp contour.
 
     Args:
-        t1_data: T1 intensities on the BOLD grid.
+        t1_data (np.ndarray): T1 intensities on the BOLD grid.
 
     Returns:
-        Smoothed float mask; contour it at 0.5 to get the scalp line.
+        np.ndarray: Smoothed float mask; contour it at 0.5 to get the scalp line.
     """
     robust_max = np.percentile(t1_data[t1_data > 0], HEAD_ROBUST_MAX_PERCENTILE)
     mask = ndimage.binary_fill_holes(t1_data > HEAD_INTENSITY_FRACTION * robust_max)
@@ -201,12 +201,12 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     Skips rendering if the PNG already exists, unless force is True.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
-        force: Re-render even if the PNG already exists.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
+        force (bool): Re-render even if the PNG already exists.
 
     Returns:
-        Path to the PNG, or None if a required input is missing.
+        Path | None: Path to the PNG, or None if a required input is missing.
     """
     bold_path, t1_path, gm_path, wm_path, rp_path, png = input_paths(subject, cohort)
     if png.exists() and not force:
@@ -298,7 +298,7 @@ def acknowledge_flags(flags: list[str]) -> None:
     """Print the flag reasons and block until the user acknowledges them.
 
     Args:
-        flags: Reasons the subject was flagged.
+        flags (list[str]): Reasons the subject was flagged.
     """
     print("  *** FLAGGED ***")
     for reason in flags:
@@ -311,7 +311,7 @@ def rate_all(df: pd.DataFrame) -> None:
     """Render, open, and rate each unrated, fully processed subject in turn.
 
     Args:
-        df: Subjects to consider for rating.
+        df (pd.DataFrame): Subjects to consider for rating.
     """
     rated = already_rated(RATINGS_CSV)
     todo = [(r["id"], r["cohort"]) for _, r in df.iterrows()
@@ -351,7 +351,7 @@ def render_only(df: pd.DataFrame) -> None:
     """Render each done subject's PNG in parallel, without prompting.
 
     Args:
-        df: Subjects to render.
+        df (pd.DataFrame): Subjects to render.
     """
     jobs = [(r["id"], r["cohort"]) for _, r in df.iterrows() if is_done(r)]
     excluded = sum(is_excluded(r) for _, r in df.iterrows())

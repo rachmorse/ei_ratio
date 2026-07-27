@@ -43,10 +43,10 @@ def high_baseline_tau(base: pd.DataFrame) -> pd.DataFrame:
     """Keeps the top half of subjects by mean cortical baseline tau (DK median split).
 
     Args:
-        base: Baseline-row data frame (one row per subject).
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
 
     Returns:
-        The rows whose mean DK cortical baseline tau exceeds the cohort median.
+        pd.DataFrame: The rows whose mean DK cortical baseline tau exceeds the cohort median.
     """
     tau_cols = [f"suvr_dk_{i}" for i in range(1, 69)]   # 68 cortical DK, excludes appended amygdala 69/70
     mean_tau = base[tau_cols].mean(axis=1)
@@ -57,12 +57,12 @@ def ranked_results(base: pd.DataFrame, atlas: str, top_n: int) -> pd.DataFrame:
     """Fits the interaction for every ROI, FDR-corrects, and returns the top-N by p.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        atlas: Atlas identifier ("dk" or "s400").
-        top_n: Number of smallest-raw-p ROIs to keep.
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        atlas (str): Atlas identifier ("dk" or "s400").
+        top_n (int): Number of smallest-raw-p ROIs to keep.
 
     Returns:
-        A results frame (roi, beta, p_raw, p_fdr, ...) for the top_n ROIs by raw p.
+        pd.DataFrame: A results frame (roi, beta, p_raw, p_fdr, ...) for the top_n ROIs by raw p.
     """
     res = pd.DataFrame([HB.fit_interaction(base, roi, atlas)
                         for roi in HB.resolve_rois(atlas)])
@@ -74,12 +74,12 @@ def jn_slope_curve(work: pd.DataFrame, n: int = 250) -> dict:
     """Builds the covariate-adjusted JN slope curve from a prepared work frame.
 
     Args:
-        work: A frame with columns y, H, baseline_tau and the model covariates.
-        n: Number of H grid points at which to evaluate the slope.
+        work (pd.DataFrame): A frame with columns y, H, baseline_tau and the model covariates.
+        n (int): Number of H grid points at which to evaluate the slope.
 
     Returns:
-        A dict with the H grid, the slope and its 95% CI, the interaction
-        p-value, and the Johnson-Neyman cutpoints where the CI crosses zero.
+        dict: The H grid, the slope and its 95% CI, the interaction
+            p-value, and the Johnson-Neyman cutpoints where the CI crosses zero.
     """
     # Fit the interaction with all covariates in one model
     covariates = HB.CONTINUOUS + [f"C({c})" for c in HB.CATEGORICAL]
@@ -113,14 +113,14 @@ def jn_curve(base: pd.DataFrame, roi: dict, atlas: str, n: int = 250) -> dict:
     """Builds the covariate-adjusted JN slope curve for one ROI.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        roi: An ROI entry from HB.resolve_rois.
-        atlas: Atlas identifier ("dk" or "s400").
-        n: Number of H grid points at which to evaluate the slope.
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        roi (dict): An ROI entry from HB.resolve_rois.
+        atlas (str): Atlas identifier ("dk" or "s400").
+        n (int): Number of H grid points at which to evaluate the slope.
 
     Returns:
-        A dict with the H grid, the slope and its 95% CI, and the
-        Johnson-Neyman cutpoints where the slope's CI crosses zero.
+        dict: The H grid, the slope and its 95% CI, and the
+            Johnson-Neyman cutpoints where the slope's CI crosses zero.
     """
     src = {"y":            f"suvr_change_{atlas}_{roi['outcome_index']}",
            "H":            f"hurst_{atlas}_{roi['predictor_index']}",
@@ -134,11 +134,11 @@ def meta_curve(base: pd.DataFrame) -> tuple:
     """Builds the JN slope curve for the meta temporal ROI.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
 
     Returns:
-        A tuple of the JN curve dict from jn_slope_curve and the number of
-        complete-case subjects it was fit on.
+        tuple: The JN curve dict from jn_slope_curve and the number of
+            complete-case subjects it was fit on.
     """
     src = {"y":            "suvr_change_meta_temporal",
            "H":            "hurst_meta_temporal",
@@ -154,11 +154,11 @@ def panel(ax, curve: dict, name: str, pval: float, sig_color: str,
 
     Args:
         ax: The Matplotlib axis to draw on.
-        curve: A JN curve dict from jn_curve.
-        name: The ROI's anatomical name (panel title).
-        pval: The interaction p-value shown in the panel title.
-        sig_color: Fill colour for the significant (JN) region of the CI band.
-        p_label: LaTeX label for the p-value (e.g. "p_{FDR}" or "p").
+        curve (dict): A JN curve dict from jn_curve.
+        name (str): The ROI's anatomical name (panel title).
+        pval (float): The interaction p-value shown in the panel title.
+        sig_color (str): Fill colour for the significant (JN) region of the CI band.
+        p_label (str): LaTeX label for the p-value (e.g. "p_{FDR}" or "p").
     """
     sig = (curve["lo"] > 0) | (curve["hi"] < 0)
     ax.fill_between(curve["grid"], curve["lo"], curve["hi"], color=BAND, lw=0)
@@ -179,12 +179,12 @@ def make_figure(base: pd.DataFrame, out: Path, label: str) -> Path:
     """Builds the 4x5 top-10 JN grid (DK over Schaefer) for the given sample.
 
     Args:
-        base: Baseline-row data frame (one row per subject) for this sample.
-        out: Destination PNG path.
-        label: A short label for the sample (printed with its n).
+        base (pd.DataFrame): Baseline-row data frame (one row per subject) for this sample.
+        out (Path): Destination PNG path.
+        label (str): A short label for the sample (printed with its n).
 
     Returns:
-        The path to the saved figure.
+        Path: The path to the saved figure.
     """
     print(f"{label}: n={len(base)}")
     rows_per_atlas = TOP_N // NCOL           # 10 regions -> 2 grid rows per atlas
@@ -217,16 +217,16 @@ def make_figure(base: pd.DataFrame, out: Path, label: str) -> Path:
 
 
 def render_meta_mask_views(temp_path: Path, fill_color: str = SIG["dk"],
-                           style: str = "matte") -> list:
+                           style: str = "matte") -> dict:
     """Renders the meta ROI as a solid mask on cortical and subcortical surfaces.
 
     Args:
-        temp_path: Directory for the intermediate per view PNGs.
-        fill_color: Hex colour used to fill the ROI regions.
-        style: yabplot rendering style.
+        temp_path (Path): Directory for the intermediate per view PNGs.
+        fill_color (str): Hex colour used to fill the ROI regions.
+        style (str): yabplot rendering style.
 
     Returns:
-        A dict mapping panel name to its trimmed RGBA image array.
+        dict: Mapping of panel name to its trimmed RGBA image array.
     """
     cmap = ListedColormap([fill_color])
     panels = {}
@@ -261,12 +261,12 @@ def make_meta_brain_jn_figure(base: pd.DataFrame, out: Path,
     The lower is the meta temporal ROI surface.
 
     Args:
-        base: Baseline row data frame (one row per subject).
-        out: Destination PNG path.
-        style: yabplot rendering style.
+        base (pd.DataFrame): Baseline row data frame (one row per subject).
+        out (Path): Destination PNG path.
+        style (str): yabplot rendering style.
 
     Returns:
-        The path to the saved figure.
+        Path: The path to the saved figure.
     """
     curve, n = meta_curve(base)
     print(f"Meta temporal ROI brain + JN: n={n}")
@@ -347,11 +347,11 @@ def make_meta_figure(base: pd.DataFrame, out: Path) -> Path:
     """Builds the single-panel JN figure for the meta temporal ROI.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        out: Destination PNG path.
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        out (Path): Destination PNG path.
 
     Returns:
-        The path to the saved figure.
+        Path: The path to the saved figure.
     """
     curve, n = meta_curve(base)
     print(f"Meta temporal ROI: n={n}")

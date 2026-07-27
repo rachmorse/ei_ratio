@@ -50,11 +50,11 @@ def input_paths(subject: str, cohort: str) -> tuple[Path, Path, Path]:
     """Build the per-subject input and output paths.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
 
     Returns:
-        Paths to (resliced aparc+aseg, mean BOLD, output PNG).
+        tuple[Path, Path, Path]: Paths to (resliced aparc+aseg, mean BOLD, output PNG).
     """
     struct = WORK_DIR / cohort / subject / "struct_1"
     aparc = struct / f"{RESLICED_PREFIX}{subject}{APARC_SUFFIX}"
@@ -67,10 +67,10 @@ def load_lut(path: Path) -> tuple[ListedColormap, BoundaryNorm]:
     """Build a discrete colormap and norm from a FreeSurfer LUT.
 
     Args:
-        path: Path to the FreeSurfer color LUT file.
+        path (Path): Path to the FreeSurfer color LUT file.
 
     Returns:
-        A (colormap, norm) pair mapping label values to colors.
+        tuple[ListedColormap, BoundaryNorm]: A (colormap, norm) pair mapping label values to colors.
     """
     colors: dict[int, tuple[float, float, float]] = {}
     for line in path.read_text().splitlines():
@@ -92,10 +92,10 @@ def cortex_mask(aparc: np.ndarray) -> np.ndarray:
     """Mask the cortical parcellation labels, used for slice selection.
 
     Args:
-        aparc: Integer aparc+aseg label volume.
+        aparc (np.ndarray): Integer aparc+aseg label volume.
 
     Returns:
-        Boolean mask of voxels in the cortical label range.
+        np.ndarray: Boolean mask of voxels in the cortical label range.
     """
     lo, hi = CORTEX_LABEL_RANGE
     return (aparc >= lo) & (aparc < hi)
@@ -106,7 +106,7 @@ def draw_outlines(ax, slice2d: np.ndarray) -> None:
 
     Args:
         ax: Matplotlib axes to draw on.
-        slice2d: 2D slice of integer region labels.
+        slice2d (np.ndarray): 2D slice of integer region labels.
     """
     for lbl in np.unique(slice2d):
         if lbl == 0:
@@ -121,12 +121,12 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     Skips rendering if the PNG already exists, unless force is True.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
-        force: Re-render even if the PNG already exists.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
+        force (bool): Re-render even if the PNG already exists.
 
     Returns:
-        Path to the PNG, or None if a required input is missing.
+        Path | None: Path to the PNG, or None if a required input is missing.
     """
     aparc_path, bold_path, png = input_paths(subject, cohort)
     if png.exists() and not force:
@@ -183,8 +183,8 @@ def coreg_acceptable() -> set[tuple[str, str]]:
     """Find subjects that passed the upstream coreg QC.
 
     Returns:
-        The (cohort, subject) pairs rated "acceptable" in the coreg ratings CSV
-        (empty if the file is missing).
+        set[tuple[str, str]]: The (cohort, subject) pairs rated "acceptable" in the coreg ratings CSV
+            (empty if the file is missing).
     """
     if not COREG_RATINGS_CSV.exists():
         return set()
@@ -197,7 +197,7 @@ def rate_all(df: pd.DataFrame) -> None:
     """Render, open, and rate each unrated, coreg-acceptable subject in turn.
 
     Args:
-        df: Subjects to consider for rating.
+        df (pd.DataFrame): Subjects to consider for rating.
     """
     rated = already_rated(RATINGS_CSV)
     acceptable = coreg_acceptable()
@@ -232,7 +232,7 @@ def render_only(df: pd.DataFrame) -> None:
     """Render each coreg-acceptable subject's PNG in parallel, without prompting.
 
     Args:
-        df: Subjects to render.
+        df (pd.DataFrame): Subjects to render.
     """
     acceptable = coreg_acceptable()
     jobs = [(r["id"], r["cohort"]) for _, r in df.iterrows()

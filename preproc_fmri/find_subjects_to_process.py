@@ -172,11 +172,11 @@ def parse_fmri_date(subject: str, cohort: str) -> Optional[datetime]:
     BACS: reads the date from arda_MRI_dir_path.csv in the subject folder.
 
     Args:
-        subject: Subject ID (dashes for ADNI, e.g. '000-S-0001').
-        cohort: Cohort name (e.g. 'bacs', 'adni').
+        subject (str): Subject ID (dashes for ADNI, e.g. '000-S-0001').
+        cohort (str): Cohort name (e.g. 'bacs', 'adni').
 
     Returns:
-        Parsed fMRI scan date, or None if not found.
+        Optional[datetime]: Parsed fMRI scan date, or None if not found.
     """
     if cohort == "adni":
         fmri_root = FMRI_ROOT_DIRECTORIES["adni"]
@@ -219,11 +219,11 @@ def get_pet_dates(subject: str, cohort: str) -> List[Tuple[datetime, str]]:
     """Finds all PET scan dates for a subject by scanning their PET directory.
 
     Args:
-        subject: Subject ID.
-        cohort: Cohort name (e.g. 'bacs', 'adni').
+        subject (str): Subject ID.
+        cohort (str): Cohort name (e.g. 'bacs', 'adni').
 
     Returns:
-        List of (scan_date, tracer) tuples found for the subject.
+        List[Tuple[datetime, str]]: (scan_date, tracer) tuples found for the subject.
     """
     pet_root = PET_ROOT_DIRECTORIES.get(cohort)
     if pet_root is None:
@@ -325,12 +325,12 @@ def find_recon71(subject: str, cohort: str, fmri_date: str) -> str:
     fMRI preproc needs.
 
     Args:
-        subject: Subject ID (ADNI underscores are converted to dashes for squid).
-        cohort: Cohort name ('bacs' or 'adni').
-        fmri_date: fMRI session date as 'YYYY-MM-DD'.
+        subject (str): Subject ID (ADNI underscores are converted to dashes for squid).
+        cohort (str): Cohort name ('bacs' or 'adni').
+        fmri_date (str): fMRI session date as 'YYYY-MM-DD'.
 
     Returns:
-        Path string of the qualifying recon dir, or "" if none.
+        str: Path string of the qualifying recon dir, or "" if none.
     """
     squid_root = PET_ROOT_DIRECTORIES.get(cohort)
     if squid_root is None:
@@ -365,10 +365,10 @@ def select_and_filter(sessions: list) -> pd.DataFrame:
     are looked up once per subject.
 
     Args:
-        sessions: Session dicts from find_bacs / find_adni.
+        sessions (list): Session dicts from find_bacs / find_adni.
 
     Returns:
-        pd.DataFrame with one row per kept subject.
+        pd.DataFrame: pd.DataFrame with one row per kept subject.
     """
     dob_lookup = _load_dob_lookup()
 
@@ -448,11 +448,11 @@ def get_fmri_date(subject: str, cohort: str) -> Optional[datetime]:
     """Returns a subject's earliest qualifying fMRI date from the subject list.
 
     Args:
-        subject: Subject ID.
-        cohort: Cohort name (e.g. 'bacs', 'adni').
+        subject (str): Subject ID.
+        cohort (str): Cohort name (e.g. 'bacs', 'adni').
 
     Returns:
-        The fMRI date selected by main(), or None if the subject is not listed.
+        Optional[datetime]: The fMRI date selected by main(), or None if the subject is not listed.
     """
     return _load_subject_fmri_dates().get((cohort, subject))
 
@@ -463,12 +463,12 @@ def get_subjects_with_pet_sessions(
     """Returns subjects with at least one PET scan within threshold_days of fMRI.
 
     Args:
-        cohort: Cohort name (e.g. 'bacs', 'adni').
-        threshold_days: Maximum days between fMRI and matched PET scan.
+        cohort (str): Cohort name (e.g. 'bacs', 'adni').
+        threshold_days (int): Maximum days between fMRI and matched PET scan.
 
     Returns:
-        List of (subject_id, sessions) where sessions is a list of
-        (session_number, pet_date, pet_path) tuples.
+        List[Tuple[str, List[Tuple[int, datetime, Path]]]]: (subject_id, sessions) where sessions is a list of
+            (session_number, pet_date, pet_path) tuples.
     """
     pet_root = PET_ROOT_DIRECTORIES.get(cohort)
     if pet_root is None:

@@ -72,11 +72,11 @@ def fill_ribbon_holes(labels: np.ndarray, ribbon_data: np.ndarray) -> np.ndarray
     giving the atlas full ribbon coverage. 
 
     Args:
-        labels: Int label volume (0 = unlabeled, 1-200 LH, 201-400 RH).
-        ribbon_data: FreeSurfer ribbon.mgz volume, same grid as labels.
+        labels (np.ndarray): Int label volume (0 = unlabeled, 1-200 LH, 201-400 RH).
+        ribbon_data (np.ndarray): FreeSurfer ribbon.mgz volume, same grid as labels.
 
     Returns:
-        A new label volume with ribbon holes filled.
+        np.ndarray: A new label volume with ribbon holes filled.
     """
     filled = labels.copy()
     for ribbon_val in (3, 42): # lh vs rh in ribbon.mgz
@@ -91,27 +91,35 @@ def fill_ribbon_holes(labels: np.ndarray, ribbon_data: np.ndarray) -> np.ndarray
     return filled
 
 
-def process_subject_session(args: SessionArgs) -> bool:
+def process_subject_session(subject: str, ses_num: int, pet_date: datetime, pet_path: Path,
+                            cohort: str, output_dir: Path, subjects_dir: Path) -> bool:
     """Warps Schaefer atlas annotations to native T1 space for one subject/session.
 
     Thin wrapper around _process_pet_subject_session that ensures no exception can
-    escape a Pool worker, to avoid aborting a batch and discarding results. 
+    escape a Pool worker, to avoid aborting a batch and discarding results.
 
     Args:
-        args: SessionArgs namedtuple of (subject, ses_num, pet_date, pet_path,
-              cohort, output_dir, subjects_dir).
+        subject (str): Subject ID.
+        ses_num (int): Session number (1 = PET closest to fMRI, 2+ = follow-ups in order).
+        pet_date (datetime): Acquisition date of this PET session.
+        pet_path (Path): Session PET path.
+        cohort (str): Cohort name (e.g. 'adni', 'bacs').
+        output_dir (Path): Root output directory.
+        subjects_dir (Path): Shared FreeSurfer subjects directory.
 
     Returns:
-        True on success, False on any failure.
+        bool: True on success, False on any failure.
     """
     try:
-        return _process_pet_subject_session(args)
+        return _process_pet_subject_session(subject, ses_num, pet_date, pet_path,
+                                           cohort, output_dir, subjects_dir)
     except Exception as e:
-        print(f"Unhandled error for {args.subject} ses-0{args.ses_num}: {e!r}")
+        print(f"Unhandled error for {subject} ses-0{ses_num}: {e!r}")
         return False
 
 
-def _process_pet_subject_session(args: SessionArgs) -> bool:
+def _process_pet_subject_session(subject: str, ses_num: int, pet_date: datetime, pet_path: Path,
+                                 cohort: str, output_dir: Path, subjects_dir: Path) -> bool:
     """Warps Schaefer atlas annotations to native PET space for one subject/session.
 
     Gets the MRI run from the PET analysis folder (the rnu.nii symlink points 
@@ -125,14 +133,17 @@ def _process_pet_subject_session(args: SessionArgs) -> bool:
     raparc+aseg to confirm it lands on cortex in PET space.
 
     Args:
-        args: SessionArgs namedtuple of (subject, ses_num, pet_date, pet_path,
-              cohort, output_dir, subjects_dir).
+        subject (str): Subject ID.
+        ses_num (int): Session number (1 = PET closest to fMRI, 2+ = follow-ups in order).
+        pet_date (datetime): Acquisition date of this PET session.
+        pet_path (Path): Session PET path.
+        cohort (str): Cohort name (e.g. 'adni', 'bacs').
+        output_dir (Path): Root output directory.
+        subjects_dir (Path): Shared FreeSurfer subjects directory.
 
     Returns:
-        True on success, False on any failure.
+        bool: True on success, False on any failure.
     """
-    subject, ses_num, pet_date, pet_path, cohort, output_dir, subjects_dir = args
-
     print(f"\n--- Processing {subject} ses-0{ses_num} ({cohort}) ---")
 
     for hemi, annot in ANNOT_FILES.items():
@@ -331,16 +342,18 @@ def _process_pet_subject_session(args: SessionArgs) -> bool:
     return True
 
 
-def process_fmri_subject(args) -> bool:
+def process_fmri_subject(subject: str, cohort: str, recon_path: str, output_dir: Path,
+                         subjects_dir: Path) -> bool:
     """Warps Schaefer to one subject's resting-state space. Pool-worker safe wrapper."""
     try:
-        return _process_fmri_subject(args)
+        return _process_fmri_subject(subject, cohort, recon_path, output_dir, subjects_dir)
     except Exception as e:
-        print(f"Unhandled error for {args[0]} (fMRI): {e!r}")
+        print(f"Unhandled error for {subject} (fMRI): {e!r}")
         return False
 
 
-def _process_fmri_subject(args) -> bool:
+def _process_fmri_subject(subject: str, cohort: str, recon_path: str, output_dir: Path,
+                          subjects_dir: Path) -> bool:
     """Warps Schaefer to one subject's resting-state space.
 
     Uses the FreeSurfer 7.1 recon (recon_path from SUBS_CSV) the BOLD was preprocessed
@@ -350,13 +363,15 @@ def _process_fmri_subject(args) -> bool:
     from preproc (reslicedtorest_*). QC checks Schaefer-on-DK overlap on the BOLD grid.
 
     Args:
-        args: (subject, cohort, recon_path, output_dir, subjects_dir).
+        subject (str): Subject ID.
+        cohort (str): Cohort name (e.g. 'adni', 'bacs').
+        recon_path (str): FreeSurfer 7.1 recon directory the BOLD was preprocessed against.
+        output_dir (Path): Root output directory.
+        subjects_dir (Path): Shared FreeSurfer subjects directory.
 
     Returns:
-        True on success, False on any failure.
+        bool: True on success, False on any failure.
     """
-    subject, cohort, recon_path, output_dir, subjects_dir = args
-
     print(f"\n--- Processing {subject} ({cohort}) [fMRI] ---")
 
     for hemi, annot in ANNOT_FILES.items():
@@ -534,10 +549,10 @@ def excluded_coreg_subjects(cohort: str) -> set[str]:
     so they are not processed.
 
     Args:
-        cohort: Cohort name ('bacs' or 'adni').
+        cohort (str): Cohort name ('bacs' or 'adni').
 
     Returns:
-        Set of unacceptable subject IDs (empty if the ratings CSV is absent).
+        set[str]: Unacceptable subject IDs (empty if the ratings CSV is absent).
     """
     if not RATINGS_CSV.exists():
         print(f"WARNING: coreg ratings CSV not found, no coreg exclusion applied: {RATINGS_CSV}")
@@ -552,10 +567,10 @@ def excluded_fwd_subjects(cohort: str) -> set[str]:
     cohort so they are not processed.
 
     Args:
-        cohort: Cohort name ('bacs' or 'adni').
+        cohort (str): Cohort name ('bacs' or 'adni').
 
     Returns:
-        Set of high-motion subject IDs (empty if the directory is absent).
+        set[str]: High-motion subject IDs (empty if the directory is absent).
     """
     cohort_dir = EXCLUDED_FWD_DIR / cohort
     if not cohort_dir.exists():
@@ -568,10 +583,10 @@ def load_preproc_subjects(cohort: str) -> pd.DataFrame:
     excluded subjects.
 
     Args:
-        cohort: Cohort name ('bacs' or 'adni').
+        cohort (str): Cohort name ('bacs' or 'adni').
 
     Returns:
-        DataFrame of CSV rows for the cohort (filtered to TEST_SUBJECT when set).
+        pd.DataFrame: CSV rows for the cohort (filtered to TEST_SUBJECT when set).
     """
     df = pd.read_csv(SUBS_CSV)
     df = df[df["cohort"] == cohort]
@@ -594,12 +609,12 @@ def get_pet_sessions_to_process(
     preproc CSV, and skips sessions whose PET-space output already exists.
 
     Args:
-        output_dir: Root output directory.
-        cohort: Cohort name (e.g. 'adni', 'bacs').
-        subjects_dir: Shared FreeSurfer subjects directory (contains fsaverage symlink).
+        output_dir (Path): Root output directory.
+        cohort (str): Cohort name (e.g. 'adni', 'bacs').
+        subjects_dir (Path): Shared FreeSurfer subjects directory (contains fsaverage symlink).
 
     Returns:
-        List of SessionArgs ready to pass to process_subject_session.
+        list[SessionArgs]: SessionArgs ready to pass to process_subject_session.
     """
     keep = set(load_preproc_subjects(cohort)["id"])
     all_sessions = [
@@ -687,9 +702,9 @@ def main():
             if MULTI:
                 n_jobs = min(N_JOBS, os.cpu_count() or 1)
                 with Pool(n_jobs) as pool:
-                    results = pool.map(worker, sessions)
+                    results = pool.starmap(worker, sessions)
             else:
-                results = [worker(args) for args in sessions]
+                results = [worker(*args) for args in sessions]
 
             n_ok = sum(results)
             print(f"\n{cohort} [{space}]: {n_ok}/{len(sessions)} succeeded, "

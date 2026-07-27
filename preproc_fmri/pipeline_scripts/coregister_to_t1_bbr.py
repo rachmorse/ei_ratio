@@ -55,10 +55,10 @@ def _run(cmd: list, env: dict, log: Path, timeout: int = 3600) -> None:
     """Run a command, log its output, and echo the output on failure.
 
     Args:
-        cmd: the command and arguments to run.
-        env: the environment to run the command in.
-        log: the log file that the command output is appended to.
-        timeout: seconds before a hung command is killed (turns a stuck
+        cmd (list): the command and arguments to run.
+        env (dict): the environment to run the command in.
+        log (Path): the log file that the command output is appended to.
+        timeout (int): seconds before a hung command is killed (turns a stuck
             FreeSurfer/FSL call into a clean failure instead of a hang).
 
     Raises:
@@ -85,7 +85,7 @@ def _parse_lta_vox2vox(lta_file: Path) -> np.ndarray:
     transform voxels from the EPI space to the rnu space.
 
     Args:
-        lta_file: the LTA file to parse.
+        lta_file (Path): the LTA file to parse.
 
     Returns:
         np.ndarray: the 4x4 voxel-to-voxel matrix.
@@ -116,12 +116,12 @@ def _bbregister_to_rnu(mov: Path, t1_file: Path, recon_path: Path,
     EPI to rnu voxel-to-voxel transform.
 
     Args:
-        mov: the realign mean EPI, or a fallback mean.
-        t1_file: the native T1 (rnu) used as the reference grid.
-        recon_path: the FreeSurfer recon dir for this subject.
-        work: a temporary working directory for intermediate files.
-        log: the log file that command output is appended to.
-        env: the environment with FreeSurfer and FSL on PATH.
+        mov (Path): the realign mean EPI, or a fallback mean.
+        t1_file (Path): the native T1 (rnu) used as the reference grid.
+        recon_path (Path): the FreeSurfer recon dir for this subject.
+        work (Path): a temporary working directory for intermediate files.
+        log (Path): the log file that command output is appended to.
+        env (dict): the environment with FreeSurfer and FSL on PATH.
 
     Returns:
         tuple[np.ndarray, float]: the 4x4 voxel-to-voxel EPI to rnu matrix
@@ -154,19 +154,20 @@ def _bbregister_to_rnu(mov: Path, t1_file: Path, recon_path: Path,
     return _parse_lta_vox2vox(func2rnu), mincost
 
 
-def coregister_to_t1_bbr(rest_dir, struct_dir, subject, t1_file, recon_path,
-                         n_epis, in_prefix, check_flip=False) -> float:
+def coregister_to_t1_bbr(rest_dir: str | Path, struct_dir: str | Path, subject: str,
+                         t1_file: str | Path, recon_path: str | Path, n_epis: int,
+                         in_prefix: str, check_flip: bool = False) -> float:
     """Coregister realigned EPIs to the native T1 with BBR.
 
     Args:
-        rest_dir: subject rest folder holding the realigned EPIs.
-        struct_dir: subject struct folder for the mean functional output.
-        subject: subject ID used in the mean-functional filename.
-        t1_file: native T1 (<subject>_rnu.nii) used as the rnu reference grid.
-        recon_path: FreeSurfer recon dir for this subject.
-        n_epis: expected EPI count used as a sanity check.
-        in_prefix: realigned EPI prefix ('raf' for BACS, 'rf' for ADNI).
-        check_flip: if True, also register the z-flipped mean EPI and keep
+        rest_dir (str | Path): subject rest folder holding the realigned EPIs.
+        struct_dir (str | Path): subject struct folder for the mean functional output.
+        subject (str): subject ID used in the mean-functional filename.
+        t1_file (str | Path): native T1 (<subject>_rnu.nii) used as the rnu reference grid.
+        recon_path (str | Path): FreeSurfer recon dir for this subject.
+        n_epis (int): expected EPI count used as a sanity check.
+        in_prefix (str): realigned EPI prefix ('raf' for BACS, 'rf' for ADNI).
+        check_flip (bool): if True, also register the z-flipped mean EPI and keep
             whichever orientation gives the lower BBR min-cost, reversing the
             EPI slice order when the flip wins. Used for the adni3fmri source,
             whose frames are sometimes reversed.

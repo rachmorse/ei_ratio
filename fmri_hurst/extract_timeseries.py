@@ -1,7 +1,7 @@
 import os
 from multiprocessing import Pool
 from pathlib import Path
-from typing import List, Union, Optional
+from typing import List, Literal, Union, Optional
 import numpy as np
 import pandas as pd
 import nibabel as nib
@@ -9,9 +9,9 @@ from nilearn.maskers import NiftiLabelsMasker
 
 
 # Configure paths
-COHORTS  = ["bacs", "adni"]          # Options: "adni", "bacs"
-SESSIONS = ["1"]                     # Options: "1", "2"
-ATLASES  = ["schaefer400", "desikan_killiany"]  # Options: "schaefer400", "desikan_killiany"
+COHORTS:  list[Literal["adni", "bacs"]] = ["bacs", "adni"]
+SESSIONS: list[Literal["1", "2"]] = ["1"]
+ATLASES:  list[Literal["schaefer400", "desikan_killiany"]] = ["schaefer400", "desikan_killiany"]
 MULTI    = True                      # True enables parallel processing
 TEST_SUBJECT = None                  # Set to a subject ID to process only that subject or put None
 
@@ -53,7 +53,7 @@ def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, lab
         fmri_file (str): Path to the fMRI preprocessed BOLD image file.
 
     Returns:
-        np.ndarray: Extracted timeseries data, or None if an error occurred.
+        Optional[np.ndarray]: Extracted timeseries data, or None if an error occurred.
 
     Raises:
         FileNotFoundError: If the fMRI or atlas file is not found.
@@ -118,7 +118,8 @@ def resolve_bold_path(subject: str, cohort: str) -> Path:
     return Path(BOLD_TEMPLATE.format(cohort=cohort, subject=subject, coreg=COREG[cohort]))
 
 
-def process_subject_extract(args):
+def process_subject_extract(subject: str, ses: str, cohort: str, atlas: str,
+                            output_dir: Path) -> Optional[str]:
     """Processes a single subject. Extracts timeseries and saves it.
 
     Args:
@@ -126,21 +127,13 @@ def process_subject_extract(args):
         ses (str): Timepoint.
         cohort (str): Cohort name (e.g., 'bbhi', 'bbhi senior', 'adni', 'bacs').
         atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
-        output_dir (str): Directory where processed data and any outputs are saved.
+        output_dir (Path): Directory where processed data and any outputs are saved.
 
     Returns:
-        str or None: A warning/error line if anything was off (missing mask, no
+        Optional[str]: A warning/error line if anything was off (missing mask, no
         timeseries, or NaN-filled missing parcels), else None. Collected and
         reprinted as a summary at the end of the run.
     """
-    (
-        subject,
-        ses,
-        cohort,
-        atlas,
-        output_dir,
-    ) = args
-
     bold_path = resolve_bold_path(subject, cohort)
     atlas_file = Path(ATLAS_TEMPLATES[atlas].format(cohort=cohort, subject=subject))
 
@@ -234,7 +227,7 @@ def main(
     atlas: str,
     output_dir: Union[str, Path],
     multi: bool = False,
-):
+) -> List[str]:
     """Processes one cohort/atlas/session's timeseries, sequentially or in parallel.
 
     Args:
@@ -269,9 +262,9 @@ def main(
 
     if multi:
         with Pool(20) as pool:
-            results = pool.map(process_subject_extract, args)
+            results = pool.starmap(process_subject_extract, args)
     else:
-        results = [process_subject_extract(arg) for arg in args]
+        results = [process_subject_extract(*arg) for arg in args]
 
     print("Done.")
     return [msg for msg in results if msg]

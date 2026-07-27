@@ -58,11 +58,11 @@ def input_paths(subject: str, cohort: str) -> tuple[Path, Path, Path, Path]:
     """Build the per-subject input and output paths.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
 
     Returns:
-        Paths to (fMRI-space Schaefer atlas, mean BOLD, DK reslice, output PNG).
+        tuple[Path, Path, Path, Path]: Paths to (fMRI-space Schaefer atlas, mean BOLD, DK reslice, output PNG).
     """
     atlas = (ATLAS_ROOT / cohort / SES / subject
              / f"{subject}_{SES}_{ATLAS}_fmrispace.nii.gz")
@@ -81,10 +81,10 @@ def parcel_cmap(n_parcels: int) -> tuple[ListedColormap, BoundaryNorm]:
     across runs.
 
     Args:
-        n_parcels: Number of parcels (highest label value).
+        n_parcels (int): Number of parcels (highest label value).
 
     Returns:
-        A (colormap, norm) pair mapping label values to colours.
+        tuple[ListedColormap, BoundaryNorm]: A (colormap, norm) pair mapping label values to colours.
     """
     n_colors = n_parcels + 1  # indices 0..n_parcels
     rgba = np.zeros((n_colors, 4))
@@ -102,9 +102,9 @@ def draw_mask_outline(ax, mask2d: np.ndarray, color: str, width: float) -> None:
 
     Args:
         ax: Matplotlib axes to draw on.
-        mask2d: 2D boolean mask.
-        color: Contour colour.
-        width: Contour line width.
+        mask2d (np.ndarray): 2D boolean mask.
+        color (str): Contour colour.
+        width (float): Contour line width.
     """
     if mask2d.any():
         ax.contour(mask2d, levels=[0.5], colors=color, linewidths=width)
@@ -114,11 +114,11 @@ def schaefer_dk_overlap(subject: str, cohort: str) -> float | None:
     """Fraction of Schaefer voxels that land inside the DK cortical ribbon.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
 
     Returns:
-        Overlap fraction, or None if the atlas or DK reslice is missing.
+        float | None: Overlap fraction, or None if the atlas or DK reslice is missing.
     """
     atlas_path, _, dk_path, _ = input_paths(subject, cohort)
     if not (atlas_path.exists() and dk_path.exists()):
@@ -136,12 +136,12 @@ def render_png(subject: str, cohort: str, force: bool = False) -> Path | None:
     Skips rendering if the PNG already exists, unless force is True.
 
     Args:
-        subject: Subject ID.
-        cohort: Subject cohort.
-        force: Re-render even if the PNG already exists.
+        subject (str): Subject ID.
+        cohort (str): Subject cohort.
+        force (bool): Re-render even if the PNG already exists.
 
     Returns:
-        Path to the PNG, or None if a required input is missing.
+        Path | None: Path to the PNG, or None if a required input is missing.
     """
     atlas_path, bold_path, dk_path, png = input_paths(subject, cohort)
     if png.exists() and not force:
@@ -221,8 +221,8 @@ def reslice_acceptable() -> set[tuple[str, str]]:
     """Find subjects that passed the upstream aparc+aseg reslice QC.
 
     Returns:
-        The (cohort, subject) pairs rated "acceptable" in the reslice ratings CSV
-        (empty if the file is missing).
+        set[tuple[str, str]]: The (cohort, subject) pairs rated "acceptable" in the reslice ratings CSV
+            (empty if the file is missing).
     """
     if not RESLICE_RATINGS_CSV.exists():
         return set()
@@ -235,7 +235,7 @@ def rate_all(df: pd.DataFrame) -> None:
     """Render, open, and rate each unrated, reslice-acceptable subject in turn.
 
     Args:
-        df: Subjects to consider for rating.
+        df (pd.DataFrame): Subjects to consider for rating.
     """
     rated = already_rated(RATINGS_CSV)
     acceptable = reslice_acceptable()
@@ -273,7 +273,7 @@ def render_only(df: pd.DataFrame) -> None:
     """Render each reslice-acceptable subject's PNG in parallel, without prompting.
 
     Args:
-        df: Subjects to render.
+        df (pd.DataFrame): Subjects to render.
     """
     acceptable = reslice_acceptable()
     jobs = [(r["id"], r["cohort"]) for _, r in df.iterrows()

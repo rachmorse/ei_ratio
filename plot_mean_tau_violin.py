@@ -20,8 +20,8 @@ def load_groups() -> tuple:
     """Builds the low/high median-split groups on the analytic sample.
 
     Returns:
-        A tuple (mean_tau, masks, median) where mean_tau is a per-subject Series, masks
-        maps "Low"/"High" to a boolean Series, and median is the baseline-tau split value.
+        tuple: (mean_tau, masks, median) where mean_tau is a per-subject Series, masks
+            maps "Low"/"High" to a boolean Series, and median is the baseline-tau split value.
     """
     d = pd.read_csv(DATA_PATH)
     d = d[d["timepoint"] == BASELINE_TP]
@@ -40,16 +40,16 @@ def violin(values: pd.Series, masks: dict, colors: list, ylabel: str, title: str
     """Renders a low-vs-high violin plot and saves it.
 
     Args:
-        values: Per-subject values to plot.
-        masks: Mapping "Low"/"High" to a boolean membership Series over `values`.
-        colors: [low_color, high_color].
-        ylabel: Y-axis label.
-        title: Plot title.
-        out_file: Destination PNG path.
-        refline: Optional (y, label) horizontal reference line.
+        values (pd.Series): Per-subject values to plot.
+        masks (dict): Mapping "Low"/"High" to a boolean membership Series over `values`.
+        colors (list): [low_color, high_color].
+        ylabel (str): Y-axis label.
+        title (str): Plot title.
+        out_file (Path): Destination PNG path.
+        refline (tuple): Optional (y, label) horizontal reference line.
 
     Returns:
-        The path to the saved figure.
+        Path: The path to the saved figure.
     """
     labels = ["Low", "High"]
     data   = [values[masks[k]].to_numpy() for k in labels]

@@ -91,16 +91,16 @@ ATLASES = {
 }
 
 
-def build_parcellation(atlas_key, cfg):
+def build_parcellation(atlas_key: str, cfg: dict) -> tuple | None:
     """Loads the atlas surface parcellation for spinning.
 
     Args:
-        atlas_key: Atlas identifier key into ATLASES (e.g. "schaefer400").
-        cfg:       The ATLASES[atlas_key] config dict (uses its "annot" paths).
+        atlas_key (str): Atlas identifier key into ATLASES (e.g. "schaefer400").
+        cfg (dict): The ATLASES[atlas_key] config dict (uses its "annot" paths).
 
     Returns:
-        Tuple of (left, right) GIFTI label images for nulls.alexander_bloch, or
-        None if the atlas annot files are missing.
+        tuple | None: (left, right) GIFTI label images for nulls.alexander_bloch, or
+            None if the atlas annot files are missing.
     """
     lh, rh = cfg["annot"]
     if not (lh.exists() and rh.exists()):
@@ -110,19 +110,19 @@ def build_parcellation(atlas_key, cfg):
     return images.annot_to_gifti((str(lh), str(rh)))
 
 
-def group_mean_map(df, cols):
+def group_mean_map(df: pd.DataFrame, cols: list) -> tuple:
     """Averages the given columns across subjects, ignoring NaNs.
 
     Args:
-        df:   Rows (subjects) to average over.
-        cols: Column names defining the region values to average.
+        df (pd.DataFrame): Rows (subjects) to average over.
+        cols (list): Column names defining the region values to average.
 
     Returns:
-        Tuple of (values, n_subjects):
-          values:     1D array of length len(cols); all-NaN if no data present.
-          n_subjects: subjects contributing ≥1 finite value to the map. This can
-                      be < len(df) when a measure is missing for some subjects
-                      (e.g. suvr_change needs ≥2 PET sessions).
+        tuple: (values, n_subjects):
+            values:     1D array of length len(cols); all-NaN if no data present.
+            n_subjects: subjects contributing ≥1 finite value to the map. This can
+                        be < len(df) when a measure is missing for some subjects
+                        (e.g. suvr_change needs ≥2 PET sessions).
     """
     sub = df[cols].to_numpy(dtype=float)
     n_subjects = int(np.isfinite(sub).any(axis=1).sum())
@@ -130,18 +130,18 @@ def group_mean_map(df, cols):
         return np.nanmean(sub, axis=0), n_subjects
 
 
-def make_spin_null(h_map, parc):
+def make_spin_null(h_map: np.ndarray, parc: tuple) -> np.ndarray:
     """Builds the spatial-permutation (spin) null distribution for the H map.
 
     These rotated maps are the null that spin_correlation()
     tests the observed H-vs-SUVR correlation against.
 
     Args:
-        h_map: 1D array of group-mean Hurst values, one per region.
-        parc:  (left, right) GIFTI parcellation from build_parcellation().
+        h_map (np.ndarray): 1D array of group-mean Hurst values, one per region.
+        parc (tuple): (left, right) GIFTI parcellation from build_parcellation().
 
     Returns:
-        (n_regions, N_PERM) array of spun H maps.
+        np.ndarray: (n_regions, N_PERM) array of spun H maps.
     """
     print(f"  spinning H map {N_PERM}x (Alexander-Bloch)…")
     return nulls.alexander_bloch(
@@ -150,16 +150,16 @@ def make_spin_null(h_map, parc):
     )
 
 
-def spin_correlation(h_map, other_map, null_h):
+def spin_correlation(h_map: np.ndarray, other_map: np.ndarray, null_h: np.ndarray) -> tuple:
     """Runs a two-tailed Spearman correlation with a spin-based p-value.
 
     Args:
-        h_map:     1D array of group-mean Hurst values, one per region.
-        other_map: 1D array of the comparison map (SUVR or SUVR-change).
-        null_h:    (n_regions, n_perm) spun H maps from nulls.alexander_bloch.
+        h_map (np.ndarray): 1D array of group-mean Hurst values, one per region.
+        other_map (np.ndarray): 1D array of the comparison map (SUVR or SUVR-change).
+        null_h (np.ndarray): (n_regions, n_perm) spun H maps from nulls.alexander_bloch.
 
     Returns:
-        Tuple of (rho_obs, p_spin, p_parametric, n_regions_used).
+        tuple: (rho_obs, p_spin, p_parametric, n_regions_used).
     """
     base = np.isfinite(h_map) & np.isfinite(other_map)
     rho_obs, p_param = spearmanr(h_map[base], other_map[base])
@@ -176,14 +176,14 @@ def spin_correlation(h_map, other_map, null_h):
     return rho_obs, p_spin, p_param, int(base.sum())
 
 
-def _format_p(p_spin):
+def _format_p(p_spin: float) -> str:
     """Formats a spin p-value as mathtext, using scientific notation when small.
 
     Args:
-        p_spin: Spin-based p-value.
+        p_spin (float): Spin-based p-value.
 
     Returns:
-        Mathtext string, e.g. "1.5\\times10^{-4}" or "0.015".
+        str: Mathtext string, e.g. "1.5\\times10^{-4}" or "0.015".
     """
     if p_spin <= 1.0 / (N_PERM + 1):           # at the resolution floor of the spin
         return f"< 10^{{{int(np.floor(np.log10(1.0 / N_PERM)))}}}"
@@ -194,20 +194,21 @@ def _format_p(p_spin):
     return f"{p_spin:.3f}"
 
 
-def _joint_panel(h_map, other_map, atlas_label, measure, rho, p_spin, n_subjects):
+def _joint_panel(h_map: np.ndarray, other_map: np.ndarray, atlas_label: str, measure: str,
+                 rho: float, p_spin: float, n_subjects: int) -> np.ndarray:
     """Renders one regression jointplot to an image array.
 
     Args:
-        h_map:       1D array of group-mean Hurst values.
-        other_map:   1D array of the comparison map.
-        atlas_label: Readable atlas name for the panel title.
-        measure:     Comparison measure name ("suvr" or "suvr_change").
-        rho:         Observed Spearman correlation.
-        p_spin:      Spin-based p-value.
-        n_subjects:  Number of subjects averaged into the maps (shown in the title).
+        h_map (np.ndarray): 1D array of group-mean Hurst values.
+        other_map (np.ndarray): 1D array of the comparison map.
+        atlas_label (str): Readable atlas name for the panel title.
+        measure (str): Comparison measure name ("suvr" or "suvr_change").
+        rho (float): Observed Spearman correlation.
+        p_spin (float): Spin-based p-value.
+        n_subjects (int): Number of subjects averaged into the maps (shown in the title).
 
     Returns:
-        HxWx4 RGBA float image array of the rendered jointplot.
+        np.ndarray: HxWx4 RGBA float image array of the rendered jointplot.
     """
     base = np.isfinite(h_map) & np.isfinite(other_map)
     measure_label = {"suvr": "SUVR", "suvr_change": "SUVR change"}.get(measure, measure)
@@ -233,13 +234,13 @@ def _joint_panel(h_map, other_map, atlas_label, measure, rho, p_spin, n_subjects
     return plt.imread(buf)
 
 
-def save_panel_figure(panels, out_path, suptitle):
+def save_panel_figure(panels: list, out_path: Path, suptitle: str) -> None:
     """Assembles the rendered jointplots into one multi-panel figure (2 columns).
 
     Args:
-        panels:   List of HxWx4 image arrays, one per analysis.
-        out_path: Path to write the combined PNG.
-        suptitle: Figure-level title (subgroup label and subject count).
+        panels (list): List of HxWx4 image arrays, one per analysis.
+        out_path (Path): Path to write the combined PNG.
+        suptitle (str): Figure-level title (subgroup label and subject count).
     """
     ncols = 2
     nrows = math.ceil(len(panels) / ncols)
@@ -257,15 +258,15 @@ def save_panel_figure(panels, out_path, suptitle):
     print(f"\nSaved figure -> {out_path}")
 
 
-def apply_filters(df, filters):
+def apply_filters(df: pd.DataFrame, filters: dict) -> pd.DataFrame:
     """Restricts the dataframe to the active subgroup filters.
 
     Args:
-        df:      Session-filtered dataframe.
-        filters: Mapping of column name -> allowed value(s) or None (keep all).
+        df (pd.DataFrame): Session-filtered dataframe.
+        filters (dict): Mapping of column name -> allowed value(s) or None (keep all).
 
     Returns:
-        The filtered dataframe.
+        pd.DataFrame: The filtered dataframe.
     """
     for col, val in filters.items():
         if val is not None:
@@ -273,14 +274,14 @@ def apply_filters(df, filters):
     return df
 
 
-def filter_label(filters):
+def filter_label(filters: dict) -> str:
     """Builds a filename-safe label describing the active subgroup filters.
 
     Args:
-        filters: Mapping of column name -> allowed value(s) or None.
+        filters (dict): Mapping of column name -> allowed value(s) or None.
 
     Returns:
-        A label such as "all", "dx-CN", "amy-pos", or "dx-CN_sex-F".
+        str: A label such as "all", "dx-CN", "amy-pos", or "dx-CN_sex-F".
     """
     prefix = {"diagnosis": "dx", "amyloid_status": "amy", "sex": "sex"}
     parts = []
@@ -294,16 +295,16 @@ def filter_label(filters):
     return "_".join(parts) if parts else "all"
 
 
-def process_group(df_group, group, label):
+def process_group(df_group: pd.DataFrame, group: str, label: str) -> tuple:
     """Runs the atlas x measure spin pipeline for one subject group.
 
     Args:
-        df_group: Session-filtered rows for this group (e.g. one cohort).
-        group:    Group identifier stored in results and filenames (e.g. 'bacs').
-        label:    Subgroup-filter label for panel titles.
+        df_group (pd.DataFrame): Session-filtered rows for this group (e.g. one cohort).
+        group (str): Group identifier stored in results and filenames (e.g. 'bacs').
+        label (str): Subgroup-filter label for panel titles.
 
     Returns:
-        Tuple of (results, panels) for this group.
+        tuple: (results, panels) for this group.
     """
     results, panels = [], []
     for atlas_key, cfg in ATLASES.items():
@@ -353,7 +354,7 @@ def process_group(df_group, group, label):
     return results, panels
 
 
-def main():
+def main() -> None:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     FIG_DIR.mkdir(parents=True, exist_ok=True)
 

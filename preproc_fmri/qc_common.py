@@ -36,10 +36,10 @@ def axial_index(brain_mask: np.ndarray) -> int:
     """Pick the axial (z) slice AXIAL_SLICE_FRACTION up the brain's extent.
 
     Args:
-        brain_mask: Boolean mask of brain voxels.
+        brain_mask (np.ndarray): Boolean mask of brain voxels.
 
     Returns:
-        Axial slice index, at roughly ventricle level.
+        int: Axial slice index, at roughly ventricle level.
     """
     zs = np.where(brain_mask.any(axis=(0, 1)))[0]
     return int(round(zs[0] + AXIAL_SLICE_FRACTION * (zs[-1] - zs[0])))
@@ -49,10 +49,10 @@ def load_subjects(selector: str | None) -> pd.DataFrame:
     """Load the subjects table, optionally filtered.
 
     Args:
-        selector: A cohort ("bacs"/"adni"), a subject ID, or None for all.
+        selector (str | None): A cohort ("bacs"/"adni"), a subject ID, or None for all.
 
     Returns:
-        Matching rows from the subjects CSV.
+        pd.DataFrame: Matching rows from the subjects CSV.
     """
     df = pd.read_csv(SUBS_CSV)
     if selector in COREG_PREFIX:
@@ -66,10 +66,10 @@ def already_rated(ratings_csv: Path) -> set[tuple[str, str]]:
     """Find subjects that already have a rating.
 
     Args:
-        ratings_csv: Path to the ratings CSV.
+        ratings_csv (Path): Path to the ratings CSV.
 
     Returns:
-        The (cohort, subject) pairs present in the CSV (empty if it is missing).
+        set[tuple[str, str]]: The (cohort, subject) pairs present in the CSV (empty if it is missing).
     """
     if not ratings_csv.exists():
         return set()
@@ -82,11 +82,11 @@ def append_rating(ratings_csv: Path, cohort: str, subject: str,
     """Append one rating row to the CSV, writing the header if the file is new.
 
     Args:
-        ratings_csv: Path to the ratings CSV.
-        cohort: Subject cohort.
-        subject: Subject ID.
-        rating: Rating word (e.g. "acceptable").
-        comment: Free-text note, may be empty.
+        ratings_csv (Path): Path to the ratings CSV.
+        cohort (str): Subject cohort.
+        subject (str): Subject ID.
+        rating (str): Rating word (e.g. "acceptable").
+        comment (str): Free-text note, may be empty.
     """
     ratings_csv.parent.mkdir(parents=True, exist_ok=True)
     new_file = not ratings_csv.exists()
@@ -102,7 +102,7 @@ def prompt_rating() -> str | None:
     """Prompt for a rating, repeating until a valid key is entered.
 
     Returns:
-        The rating word, or None if the user chose to quit.
+        str | None: The rating word, or None if the user chose to quit.
     """
     keys = "/".join(f"[{k}]{v[1:]}" for k, v in RATING_CHOICES.items())
     while True:

@@ -53,9 +53,9 @@ def _print_ad_check(cohort: str, atlas: str, ad_records: list) -> None:
     """Prints the detailed per-subject check for every AD subject.
 
     Args:
-        cohort:     Cohort name.
-        atlas:      Atlas name, passed through to the per-subject check.
-        ad_records: List of (subject, times, suvr_matrix, change, pet_dates, pet_paths).
+        cohort (str): Cohort name.
+        atlas (str): Atlas name, passed through to the per-subject check.
+        ad_records (list): List of (subject, times, suvr_matrix, change, pet_dates, pet_paths).
     """
     if not ad_records:
         return
@@ -69,12 +69,12 @@ def _compute_annual_change(times: np.ndarray, suvr_matrix: np.ndarray) -> np.nda
     """Fits a linear regression of SUVR ~ time per ROI and returns the slope.
 
     Args:
-        times:       1D array of shape (n_sessions,) with time in years from
+        times (np.ndarray): 1D array of shape (n_sessions,) with time in years from
                      the baseline (session 1) PET scan.
-        suvr_matrix: 2D array of shape (n_sessions, n_rois).
+        suvr_matrix (np.ndarray): 2D array of shape (n_sessions, n_rois).
 
     Returns:
-        1D array of shape (n_rois,) with annual SUVR change per ROI.
+        np.ndarray: 1D array of shape (n_rois,) with annual SUVR change per ROI.
     """
     coeffs = np.polyfit(times, suvr_matrix, deg=1)
     return coeffs[0]  # slopes (n_rois,)
@@ -85,13 +85,13 @@ def _print_change_check(subject: str, times: np.ndarray, suvr_matrix: np.ndarray
     """Prints a sanity check of the change computation for a random subject.
 
     Args:
-        subject:     Subject ID.
-        times:       1D array (n_sessions,) of years from baseline.
-        suvr_matrix: 2D array (n_sessions, n_rois) of per-session SUVR.
-        change:      1D array (n_rois,) of computed annual change (OLS slope).
-        atlas:       Atlas name, used to look up the reference ROI columns.
-        pet_dates:   Per-session PET scan dates, aligned to the rows of suvr_matrix.
-        pet_paths:   Per-session PET file paths, aligned to the rows of suvr_matrix.
+        subject (str): Subject ID.
+        times (np.ndarray): 1D array (n_sessions,) of years from baseline.
+        suvr_matrix (np.ndarray): 2D array (n_sessions, n_rois) of per-session SUVR.
+        change (np.ndarray): 1D array (n_rois,) of computed annual change (OLS slope).
+        atlas (str): Atlas name, used to look up the reference ROI columns.
+        pet_dates (list): Per-session PET scan dates, aligned to the rows of suvr_matrix.
+        pet_paths (list): Per-session PET file paths, aligned to the rows of suvr_matrix.
     """
     print(f"  --- CHECK {subject} ---")
     print(f"    times (yr from baseline): {np.round(times, 2).tolist()}")
@@ -112,9 +112,9 @@ def compute_change_from_sessions(cohort: str, atlas: str, suvr_dir: Path) -> Non
     Saves {subject}_{atlas}_suvr_change.csv to suvr_dir root.
 
     Args:
-        cohort:   Cohort name (e.g., 'adni', 'bacs').
-        atlas:    Atlas name (e.g., 'schaefer400', 'desikan_killiany').
-        suvr_dir: Root suvr directory containing ses-0* subdirectories.
+        cohort (str): Cohort name (e.g., 'adni', 'bacs').
+        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        suvr_dir (Path): Root suvr directory containing ses-0* subdirectories.
     """
     all_sessions = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
 
@@ -181,9 +181,9 @@ def main(cohort: str, atlas: str, suvr_dir: Union[str, Path]) -> None:
     """Computes annual FTP SUVR change for all eligible subjects in a cohort.
 
     Args:
-        cohort:   Cohort name.
-        atlas:    Atlas name ('schaefer400' or 'desikan_killiany').
-        suvr_dir: Root output directory.
+        cohort (str): Cohort name.
+        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
+        suvr_dir (Union[str, Path]): Root output directory.
     """
     suvr_dir = Path(suvr_dir)
     suvr_dir.mkdir(parents=True, exist_ok=True)

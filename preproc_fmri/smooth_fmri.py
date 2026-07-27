@@ -47,18 +47,21 @@ def get_subjects(cohort: str) -> list:
     return subjects
 
 
-def process_subject(args):
+def process_subject(subject: str, ses: str, cohort: str) -> str:
     """Smooth one subject's 4D to FWHM mm with SPM, writing 's{FWHM}...nii.gz'
 
     The 4D is gzipped but SPM can't read .gz, so it is unzipped to node-local
-    $TMPDIR. SPM smooths there and only the recompressed result is written 
-    back to the output dir. 
+    $TMPDIR. SPM smooths there and only the recompressed result is written
+    back to the output dir.
 
     Args:
-        args (tuple): (subject, ses, cohort).
-    """
-    subject, ses, cohort = args
+        subject (str): Subject ID.
+        ses (str): Session number as a string (e.g. '1').
+        cohort (str): Cohort name (e.g. 'adni', 'bacs').
 
+    Returns:
+        str: One of "smoothed", "skipped", or "error".
+    """
     src      = Path(SOURCE_TEMPLATES[cohort].format(subject=subject, ses=ses))
     out_file = src.parent / f"s{FWHM}{src.name}"  
 
@@ -114,9 +117,9 @@ def main():
 
             if MULTI:
                 with Pool(N_WORKERS) as pool:
-                    results.update(pool.map(process_subject, args))
+                    results.update(pool.starmap(process_subject, args))
             else:
-                results.update(process_subject(arg) for arg in args)
+                results.update(process_subject(*arg) for arg in args)
 
     # Per-run breakdown 
     print(

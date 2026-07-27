@@ -123,7 +123,7 @@ def matlab_call(call: str) -> None:
         raise RuntimeError(f"MATLAB step failed: {call}")
 
 
-def _write_frames_from_3d(src_files: list, rest_dir: Path, subject: str) -> None:
+def _write_frames_from_3d(src_files: list[Path], rest_dir: Path, subject: str) -> None:
     """Copy sorted 3D EPIs into rest_dir as harmonized f<subject>_NNNN.nii.
     Specifically to harmonize ADNI data. 
 

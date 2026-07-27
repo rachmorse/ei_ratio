@@ -6,6 +6,7 @@ its tau SUVR is extracted here.
 
 import sys
 from pathlib import Path
+from typing import Optional
 import numpy as np
 import pandas as pd
 
@@ -35,16 +36,18 @@ SUVR_DIR        = DATA_DIR / "amygdala" / "native_space" / "suvr"
 SUVR_CHANGE_DIR = SUVR_DIR / "change"
 
 
-def process_suvr(args):
+def process_suvr(subject: str, cohort: str, ses_num: int, pet_path: Path) -> Optional[str]:
     """Extracts the left and right amygdala mean SUVR for one PET session.
 
     Args:
-        args (tuple): (subject, cohort, ses_num, pet_path).
+        subject (str): Subject ID.
+        cohort (str): Cohort name (e.g., 'adni', 'bacs').
+        ses_num (int): Session number (1 = PET closest to fMRI, 2+ = follow-ups in order).
+        pet_path (Path): Session PET path used to locate the native suvr_cereg.nii.
 
     Returns:
         Optional[str]: A warning or error line if anything was off, else None.
     """
-    subject, cohort, ses_num, pet_path = args
     pet_file   = pet_path.with_name(NATIVE_SUVR_NAME)
     atlas_path = resolve_atlas_path("desikan_killiany", cohort, subject, ses_num, pet_file)
 

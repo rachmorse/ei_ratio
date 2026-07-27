@@ -85,10 +85,10 @@ def zscore(series: pd.Series) -> pd.Series:
     """Standardizes a given variable.
 
     Args:
-        series: Numeric values to standardize.
+        series (pd.Series): Numeric values to standardize.
 
     Returns:
-        The standardized series.
+        pd.Series: The standardized series.
     """
     return (series - series.mean()) / series.std(ddof=0)
 
@@ -100,12 +100,12 @@ def model_formula(terms: str, outcome: str, categorical: list = None) -> str:
     exact model above each printed table.
 
     Args:
-        terms: The predictor term(s) of interest, e.g. "H * baseline_tau" or "H".
-        outcome: The dependent-variable column name.
-        categorical: Categorical covariates to adjust for (defaults to CATEGORICAL).
+        terms (str): The predictor term(s) of interest, e.g. "H * baseline_tau" or "H".
+        outcome (str): The dependent-variable column name.
+        categorical (list): Categorical covariates to adjust for (defaults to CATEGORICAL).
 
     Returns:
-        The patsy formula string, with continuous and categorical covariates appended.
+        str: The patsy formula string, with continuous and categorical covariates appended.
     """
     categorical = CATEGORICAL if categorical is None else categorical
     covariates = CONTINUOUS + [f"C({c})" for c in categorical]
@@ -116,12 +116,12 @@ def _result_row(roi_name: str, fit, term: str) -> dict:
     """Extracts the standardized stats for one model term into a result row.
 
     Args:
-        roi_name: The ROI's anatomical name.
+        roi_name (str): The ROI's anatomical name.
         fit: A fitted statsmodels OLS result.
-        term: The design-matrix term to report (e.g. "H:baseline_tau" or "H").
+        term (str): The design-matrix term to report (e.g. "H:baseline_tau" or "H").
 
     Returns:
-        A dict with the ROI name, beta, 95% CI, raw p-value, model R^2 and n.
+        dict: The ROI name, beta, 95% CI, raw p-value, model R^2 and n.
     """
     ci_lo, ci_hi = fit.conf_int().loc[term]
     return {
@@ -139,10 +139,10 @@ def _fdr_frame(rows: list) -> pd.DataFrame:
     """Assembles per-ROI result rows into an FDR-corrected, p-sorted frame.
 
     Args:
-        rows: Result dicts from _result_row, one per ROI.
+        rows (list): Result dicts from _result_row, one per ROI.
 
     Returns:
-        A results data frame with an added p_fdr column, sorted by raw p-value.
+        pd.DataFrame: A results data frame with an added p_fdr column, sorted by raw p-value.
     """
     res = pd.DataFrame(rows)
     res["p_fdr"] = multipletests(res["p_raw"], method=FDR_METHOD)[1]
@@ -154,10 +154,10 @@ def print_result(res: pd.DataFrame, title: str, formula: str,
     """Prints a results table with its full model formula and FDR summary.
 
     Args:
-        res: A results frame from run_analysis / run_single (sorted by raw p).
-        title: A short label for the block (e.g. atlas or subgroup name).
-        formula: The full model formula fit for every ROI in the block.
-        show_all: If True, print every region instead of only the top 10.
+        res (pd.DataFrame): A results frame from run_analysis / run_single (sorted by raw p).
+        title (str): A short label for the block (e.g. atlas or subgroup name).
+        formula (str): The full model formula fit for every ROI in the block.
+        show_all (bool): If True, print every region instead of only the top 10.
     """
     n_sig = int((res["p_fdr"] < FDR_ALPHA).sum())
     caption = "all regions" if show_all else "top 10 by raw p"
@@ -173,7 +173,7 @@ def load_base() -> pd.DataFrame:
     """Loads the baseline-row from DATA_PATH.
 
     Returns:
-        The baseline-timepoint rows of the compiled dataset.
+        pd.DataFrame: The baseline-timepoint rows of the compiled dataset.
     """
     base = pd.read_csv(DATA_PATH)
     return base[base["timepoint"] == 1]
@@ -183,11 +183,11 @@ def resolve_rois(atlas: str) -> list:
     """Matches SUVR outcome and Hurst predictor ROIs by anatomical name.
 
     Args:
-        atlas: Atlas identifier ("dk").
+        atlas (str): Atlas identifier ("dk").
 
     Returns:
-        A list of dicts with keys name, outcome_index and predictor_index (1-based
-        column indices) for every ROI present in both maps.
+        list: Dicts with keys name, outcome_index and predictor_index (1-based
+            column indices) for every ROI present in both maps.
     """
     outcome_names   = dk_roi_names(DK_ATLAS_FILE, include_subcortical=False)  # 68 cortical
     predictor_names = dk_roi_names(DK_ATLAS_FILE, include_subcortical=True)   # 82 incl. subcortical
@@ -201,14 +201,14 @@ def fit_interaction(base: pd.DataFrame, roi: dict, atlas: str,
     """Fits H:baseline-tau interaction in a linear reg for one ROI.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        roi: A ROI entry from resolve_rois.
-        atlas: Atlas identifier ("dk").
-        categorical: Categorical covariates to adjust for.
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        roi (dict): A ROI entry from resolve_rois.
+        atlas (str): Atlas identifier ("dk").
+        categorical (list): Categorical covariates to adjust for.
 
     Returns:
-        A dict with the ROI name, the standardized H:baseline_tau interaction beta,
-        its raw p-value and the number of subjects fit.
+        dict: The ROI name, the standardized H:baseline_tau interaction beta,
+            its raw p-value and the number of subjects fit.
     """
     categorical = CATEGORICAL if categorical is None else categorical
     p = atlas
@@ -230,10 +230,10 @@ def run_analysis(atlas: str) -> pd.DataFrame:
     """Fits the interaction model for every ROI and adds FDR-corrected p-values.
 
     Args:
-        atlas: Atlas identifier ("dk").
+        atlas (str): Atlas identifier ("dk").
 
     Returns:
-        A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
+        pd.DataFrame: A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
     """
     base = load_base()
     return _fdr_frame([fit_interaction(base, pc, atlas) for pc in resolve_rois(atlas)])
@@ -247,14 +247,14 @@ def fit_single(base: pd.DataFrame, roi: dict, atlas: str, predictor: str,
     just one main predictor and no interaction. 
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        roi: A ROI entry from resolve_rois.
-        atlas: Atlas identifier ("dk").
-        predictor: "baseline_tau" or "H". 
-        outcome: "suvr_change" or "baseline_tau".
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        roi (dict): A ROI entry from resolve_rois.
+        atlas (str): Atlas identifier ("dk").
+        predictor (str): "baseline_tau" or "H". 
+        outcome (str): "suvr_change" or "baseline_tau".
 
     Returns:
-        A dict with the ROI name, beta, 95% CI, raw p-value, R^2 and n.
+        dict: The ROI name, beta, 95% CI, raw p-value, R^2 and n.
     """
     p = atlas
     col = {
@@ -276,12 +276,12 @@ def run_single(atlas: str, predictor: str, outcome: str = "suvr_change") -> pd.D
     """Fits a single-predictor reference model for every ROI and FDR-corrects.
 
     Args:
-        atlas: Atlas identifier ("dk").
-        predictor: "baseline_tau" or "H".
-        outcome: "suvr_change" or "baseline_tau".
+        atlas (str): Atlas identifier ("dk").
+        predictor (str): "baseline_tau" or "H".
+        outcome (str): "suvr_change" or "baseline_tau".
 
     Returns:
-        A results df (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
+        pd.DataFrame: A results df (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
     """
     base = load_base()
     return _fdr_frame([fit_single(base, pc, atlas, predictor, outcome)
@@ -292,10 +292,10 @@ def meta_constituent_rois(atlas: str) -> list:
     """Finds the ROIs in the meta temporal ROI.
 
     Args:
-        atlas: Atlas identifier ("dk").
+        atlas (str): Atlas identifier ("dk").
 
     Returns:
-        A list of ROI entries (name, outcome_index, predictor_index).
+        list: ROI entries (name, outcome_index, predictor_index).
     """
     cortical = set()
     for lab in META_LABELS:
@@ -316,10 +316,10 @@ def run_meta_constituents(atlas: str) -> pd.DataFrame:
     """Fits the H x baseline_tau interaction for each meta ROI constituent region.
 
     Args:
-        atlas: Atlas identifier ("dk").
+        atlas (str): Atlas identifier ("dk").
 
     Returns:
-        A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
+        pd.DataFrame: A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
     """
     base = load_base()
     return _fdr_frame([fit_interaction(base, roi, atlas) for roi in meta_constituent_rois(atlas)])
@@ -330,15 +330,15 @@ def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str
     """Fits one meta temporal ROI model and returns the stats for the term of interest.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        outcome: Outcome column ("baseline_tau" or "tau_change").
-        terms: Predictor term(s), e.g. "H" or "H * baseline_tau".
-        term: The design-matrix term to report (e.g. "H:baseline_tau").
-        label: Readable model name for the table.
-        drop_amyloid: Drops amyloid from the covariates when it is the predictor.
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        outcome (str): Outcome column ("baseline_tau" or "tau_change").
+        terms (str): Predictor term(s), e.g. "H" or "H * baseline_tau".
+        term (str): The design-matrix term to report (e.g. "H:baseline_tau").
+        label (str): Readable model name for the table.
+        drop_amyloid (bool): Drops amyloid from the covariates when it is the predictor.
 
     Returns:
-        A dict with the model label, beta, 95% CI, raw p-value, R^2 and n.
+        dict: The model label, beta, 95% CI, raw p-value, R^2 and n.
     """
     continuous = [c for c in CONTINUOUS if not (drop_amyloid and c == "amyloid_centiloids")]
     work = base.rename(columns=META_RENAME)
@@ -361,10 +361,10 @@ def run_meta(base: pd.DataFrame = None) -> pd.DataFrame:
     """Fits the six meta temporal ROI models (no FDR, single ROI).
 
     Args:
-        base: Baseline-row data frame, defaults to the whole baseline sample.
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
 
     Returns:
-        A results frame with one row per model, in table display order.
+        pd.DataFrame: A results frame with one row per model, in table display order.
     """
     base = load_base() if base is None else base
     rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
@@ -395,11 +395,11 @@ def drop_meta_influential(base: pd.DataFrame, n_drop: int) -> pd.DataFrame:
     temporal ROI, so the same subjects are removed for every meta model.
 
     Args:
-        base: Baseline-row data frame (one row per subject).
-        n_drop: Number of highest-influence subjects to drop.
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        n_drop (int): Number of highest-influence subjects to drop.
 
     Returns:
-        The baseline-row frame with the n_drop most influential subjects removed.
+        pd.DataFrame: The baseline-row frame with the n_drop most influential subjects removed.
     """
     work = base.rename(columns=META_RENAME)
     fit_cols = ["tau_change", "H", "baseline_tau"] + CONTINUOUS
@@ -416,9 +416,9 @@ def print_meta(res: pd.DataFrame, label: str, out: Path) -> None:
     """Prints a meta ROI results frame and writes it to CSV.
 
     Args:
-        res: A meta results frame from run_meta.
-        label: A short label for the block header.
-        out: Destination CSV path.
+        res (pd.DataFrame): A meta results frame from run_meta.
+        label (str): A short label for the block header.
+        out (Path): Destination CSV path.
     """
     print(f"\n{label} (n={int(res['n'].iloc[0])}):")
     with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
@@ -431,10 +431,10 @@ def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
     """Refits the H x baseline-tau meta interaction across robustness subsamples.
 
     Args:
-        base: Baseline-row data frame, defaults to the whole baseline sample.
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
 
     Returns:
-        A frame with one row per subsample for the H:baseline_tau interaction term.
+        pd.DataFrame: A frame with one row per subsample for the H:baseline_tau interaction term.
     """
     base = load_base() if base is None else base
     tau = base["suvr_meta_temporal"]
@@ -459,7 +459,7 @@ def run_replication(atlas: str) -> None:
     """Fits the H x baseline_tau interaction split by cohort.
     
     Args:
-        atlas: Atlas identifier ("dk").
+        atlas (str): Atlas identifier ("dk").
     """
     base = load_base()
     rois = resolve_rois(atlas)
@@ -477,11 +477,11 @@ def run_restricted(base: pd.DataFrame, atlas: str) -> pd.DataFrame:
     or MCI/AD).
 
     Args:
-        base: A (subset) baseline-row data frame.
-        atlas: Atlas identifier ("dk").
+        base (pd.DataFrame): A (subset) baseline-row data frame.
+        atlas (str): Atlas identifier ("dk").
 
     Returns:
-        A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
+        pd.DataFrame: A results data frame (ROI, beta, p_raw, n, p_fdr) sorted by raw p-value.
     """
     res = _fdr_frame([fit_interaction(base, pc, atlas) for pc in resolve_rois(atlas)])
     print_result(res, f"--- {ATLAS_TITLE[atlas]} ---",
@@ -493,11 +493,11 @@ def _mean_over(base: pd.DataFrame, prefix: str) -> pd.Series:
     """Per-subject mean of every column whose name starts with prefix.
 
     Args:
-        base: Baseline-row data frame.
-        prefix: Column-name prefix (e.g. "suvr_dk_" or "suvr_change_dk_").
+        base (pd.DataFrame): Baseline-row data frame.
+        prefix (str): Column-name prefix (e.g. "suvr_dk_" or "suvr_change_dk_").
 
     Returns:
-        A per-subject Series of the row means over the matching columns.
+        pd.Series: A per-subject Series of the row means over the matching columns.
     """
     # Exclude the appended amygdala columns so the mean stays over the 68 cortical ROIs
     amygdala = {f"suvr_dk_{i}" for _, i in AMYGDALA_ROIS.values()} | \
@@ -510,11 +510,11 @@ def run_subgroup(subset: pd.DataFrame, description: str) -> dict:
     """Prints a section header and fits the interaction per atlas on a subgroup.
 
     Args:
-        subset: The subgroup's baseline-row data frame.
-        description: Text describing the subgroup, printed as the section header.
+        subset (pd.DataFrame): The subgroup's baseline-row data frame.
+        description (str): Text describing the subgroup, printed as the section header.
 
     Returns:
-        Mapping of atlas identifier to its results frame.
+        dict: Atlas identifier to its results frame.
     """
     print("\n" + "=" * 70)
     print(description)
@@ -531,13 +531,13 @@ def export_table(res_by_parc: dict, out_file: Path, top_n: int = None,
       - neither: keep every ROI.
 
     Args:
-        res_by_parc: Mapping of atlas identifier to its results frame.
-        out_file: Destination CSV path.
-        top_n: Optional cap on the number of smallest-raw-p ROIs per atlas.
-        sig_only: If True, keep only FDR-significant ROIs before applying top_n.
+        res_by_parc (dict): Mapping of atlas identifier to its results frame.
+        out_file (Path): Destination CSV path.
+        top_n (int): Optional cap on the number of smallest-raw-p ROIs per atlas.
+        sig_only (bool): If True, keep only FDR-significant ROIs before applying top_n.
 
     Returns:
-        The path to the saved CSV.
+        Path: The path to the saved CSV.
     """
     frames = []
     for atlas, res in res_by_parc.items():
@@ -562,16 +562,16 @@ def render_views(roi_values: dict, cortical_atlas: str, colormap, vminmax: list,
     Renders the cortical views for one analysis type.
 
     Args:
-        roi_values: Mapping of ROI name to the value to colour.
-        cortical_atlas: yabplot cortical mesh identifier.
+        roi_values (dict): Mapping of ROI name to the value to colour.
+        cortical_atlas (str): yabplot cortical mesh identifier.
         colormap: Matplotlib colormap object.
-        vminmax: [vmin, vmax] colour range.
-        temp_path: Scratch directory for the per-view PNGs.
-        style: yabplot rendering style.
+        vminmax (list): [vmin, vmax] colour range.
+        temp_path (Path): Scratch directory for the per-view PNGs.
+        style (str): yabplot rendering style.
 
     Returns:
-        A list of five trimmed image arrays (left lateral, left medial, inferior,
-        right medial, right lateral).
+        list: Five trimmed image arrays (left lateral, left medial, inferior,
+            right medial, right lateral).
     """
     yab_cortical = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     cortical_data = {r: roi_values[r] for r in yab_cortical if r in roi_values}
@@ -597,13 +597,13 @@ def build_panel(res: pd.DataFrame, atlas: str, kind: str, temp_root: Path) -> di
     Renders one panel (a p-value or a beta map) for one atlas.
 
     Args:
-        res: Results frame from run_analysis.
-        atlas: Atlas identifier ("dk").
-        kind: "pval" for -log10(p) or "beta" for the signed interaction beta.
-        temp_root: Scratch directory root for the rendered views.
+        res (pd.DataFrame): Results frame from run_analysis.
+        atlas (str): Atlas identifier ("dk").
+        kind (str): "pval" for -log10(p) or "beta" for the signed interaction beta.
+        temp_root (Path): Scratch directory root for the rendered views.
 
     Returns:
-        A dict with the rendered image arrays, colormap, vmin, vmax and colorbar label.
+        dict: The rendered image arrays, colormap, vmin, vmax and colorbar label.
     """
     sigs = res[res["p_fdr"] < FDR_ALPHA]
     if sigs.empty:
@@ -633,11 +633,11 @@ def assemble_panels(panels: list, out_file: Path) -> Path:
     """Lays out the rendered panels into one labelled figure and saves it. Once per figure.
 
     Args:
-        panels: Panel dicts from build_panel, each with an added "letter" and "title".
-        out_file: Destination PNG path.
+        panels (list): Panel dicts from build_panel, each with an added "letter" and "title".
+        out_file (Path): Destination PNG path.
 
     Returns:
-        The path to the saved figure.
+        Path: The path to the saved figure.
     """
     ROW_H, GAP, ROW_GAP, LABEL_W, CBAR_W = 3.0, 0.25, 0.4, 0.55, 0.55
 
@@ -692,9 +692,9 @@ def render_panel_figure(res_by_parc: dict, out_file: Path, temp_root: Path) -> N
     Builds the pval and beta panels for every atlas and assembles one figure.
 
     Args:
-        res_by_parc: Mapping of atlas identifier to its interaction results frame.
-        out_file: Destination PNG path for the assembled figure.
-        temp_root: Scratch directory root for the rendered views.
+        res_by_parc (dict): Mapping of atlas identifier to its interaction results frame.
+        out_file (Path): Destination PNG path for the assembled figure.
+        temp_root (Path): Scratch directory root for the rendered views.
     """
     temp_root.mkdir(parents=True, exist_ok=True)
     letters = iter("abcd")

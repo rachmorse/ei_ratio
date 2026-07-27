@@ -3,10 +3,11 @@ import re
 import subprocess
 from multiprocessing import Pool
 from pathlib import Path
+from typing import Literal
 
-COHORTS   = ['adni', 'bacs']  # Options: "bbhi", "bbhi senior", "adni", "bacs"
-ATLASES   = ['schaefer400', 'desikan_killiany']  # Options: "schaefer100", "schaefer400", "desikan_killiany"
-SESSIONS  = ["1"]             # Options: "1", "2"
+COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ['adni', 'bacs']
+ATLASES:  list[Literal["schaefer100", "schaefer400", "desikan_killiany"]] = ['schaefer400', 'desikan_killiany']
+SESSIONS: list[Literal["1", "2"]] = ["1"]
 MULTI     = True
 N_WORKERS = 20
 
@@ -24,14 +25,14 @@ NONFRACTAL_PATH = Path(ROOT) / "hurst_exponent" / "software" / "nonfractal"
 WMTSA_PATH      = Path(ROOT) / "hurst_exponent" / "software" / "wmtsa-matlab-0.2.6" / "wmtsa"
 
 
-def _get_cohort(subj):
+def _get_cohort(subj: str) -> str | None:
     """Determine cohort based on subject ID.
 
     Args:
         subj (str): Subject ID string.
 
     Returns:
-        str or None: Cohort name or None if unknown.
+        str | None: Cohort name or None if unknown.
     """
     if "_S_" in subj:
         return "adni"
@@ -43,17 +44,15 @@ def _get_cohort(subj):
     return None
 
 
-def process_subject(args):
+def process_subject(csv_file: Path, atlas: str, ses_dir: str, out_file: Path) -> None:
     """Run the MATLAB Hurst exponent estimation for a single subject.
 
     Args:
-        args (tuple): Contains:
-            csv_file (Path): Path to the subject's timeseries CSV.
-            atlas (str): Atlas name (e.g., 'schaefer400').
-            ses_dir (str): Session directory name (e.g., 'ses-01').
-            out_file (Path): Path where the hurst results CSV will be written.
+        csv_file (Path): Path to the subject's timeseries CSV.
+        atlas (str): Atlas name (e.g., 'schaefer400').
+        ses_dir (str): Session directory name (e.g., 'ses-01').
+        out_file (Path): Path where the hurst results CSV will be written.
     """
-    csv_file, atlas, ses_dir, out_file = args
     subj = csv_file.name.split(f'_{ses_dir}')[0]
 
     # Check if output file already exists and has expected number of rows
@@ -116,10 +115,10 @@ def main():
 
             if MULTI:
                 with Pool(N_WORKERS) as pool:
-                    pool.map(process_subject, args)
+                    pool.starmap(process_subject, args)
             else:
                 for arg in args:
-                    process_subject(arg)
+                    process_subject(*arg)
 
     print('\nDone processing!')
 

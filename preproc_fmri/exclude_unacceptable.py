@@ -26,7 +26,7 @@ def unacceptable_subjects() -> list[tuple[str, str]]:
     """Find the subjects rated unacceptable in the ratings CSV.
 
     Returns:
-        The (cohort, subject) pairs with an "unacceptable" rating.
+        list[tuple[str, str]]: The (cohort, subject) pairs with an "unacceptable" rating.
     """
     df = pd.read_csv(RATINGS_CSV)
     bad = df[df["rating"] == UNACCEPTABLE]
@@ -37,11 +37,11 @@ def plan_moves(pairs: list[tuple[str, str]]) -> list[tuple[Path, Path]]:
     """Build the source/destination folder pairs for a set of subjects.
 
     Args:
-        pairs: The (cohort, subject) pairs to quarantine.
+        pairs (list[tuple[str, str]]): The (cohort, subject) pairs to quarantine.
 
     Returns:
-        One (source, destination) folder pair per subject, mapping the
-        preproc folder to its place under excluded_coreg/.
+        list[tuple[Path, Path]]: One (source, destination) folder pair per subject, mapping the
+            preproc folder to its place under excluded_coreg/.
     """
     return [(WORK_DIR / cohort / subject, EXCLUDED_DIR / cohort / subject)
             for cohort, subject in pairs]
@@ -54,7 +54,7 @@ def exclude(apply: bool) -> None:
     are skipped.
 
     Args:
-        apply: If True, move the folders; if False, only print the plan.
+        apply (bool): If True, move the folders; if False, only print the plan.
     """
     pairs = unacceptable_subjects()
     print(f"{len(pairs)} unacceptable subject(s) in {RATINGS_CSV.name}.")

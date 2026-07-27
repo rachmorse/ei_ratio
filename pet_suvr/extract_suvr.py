@@ -1,7 +1,7 @@
 import sys
 from multiprocessing import Pool
 from pathlib import Path
-from typing import List, Tuple, Union
+from typing import List, Literal, Tuple, Union
 import numpy as np
 import nibabel as nib
 from nilearn.maskers import NiftiLabelsMasker
@@ -12,8 +12,8 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 
 
 # Configure
-COHORTS         = ["adni", "bacs"]         # Options: "adni", "bacs"
-ATLAS           = "desikan_killiany"       # Options: "schaefer400", "desikan_killiany"
+COHORTS: list[Literal["adni", "bacs"]] = ["adni", "bacs"]
+ATLAS:   Literal["schaefer400", "desikan_killiany"] = "desikan_killiany"
 MULTI           = True                     # True enables parallel processing
 N_JOBS          = 20                       # Number of parallel worker processes when MULTI is True
 MATCH_THRESHOLD = 180                      # days: max allowed gap between fMRI and matched (session 1) PET scan
@@ -54,14 +54,14 @@ def resolve_atlas_path(atlas: str, cohort: str, subject: str, ses_num: int, pet_
     """Returns the native-space atlas path for a subject session.
 
     Args:
-        atlas: Atlas name ('schaefer400' or 'desikan_killiany').
-        cohort: Cohort name ('bacs' or 'adni').
-        subject: Subject ID.
-        ses_num: Session number.
-        pet_path: Path to suvr_cereg.nii, whose parent is the analysis folder.
+        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
+        cohort (str): Cohort name ('bacs' or 'adni').
+        subject (str): Subject ID.
+        ses_num (int): Session number.
+        pet_path (Path): Path to suvr_cereg.nii, whose parent is the analysis folder.
 
     Returns:
-        Path to the per-subject native atlas mask.
+        Path: Path to the per-subject native atlas mask.
     """
     if atlas == "schaefer400":
         return Path(SCHAEFER_TEMPLATE.format(cohort=cohort, subject=subject, ses_num=ses_num))
@@ -148,7 +148,8 @@ def extract_suvr(atlas_file: str, pet_file: str, labels_to_keep=None, label_orde
     return suvr.squeeze()
 
 
-def process_subject_session(args) -> Tuple[str, int, str, str]:
+def process_subject_session(subject: str, ses_num: int, pet_path: Path, atlas: str,
+                            cohort: str, output_dir: Path) -> Tuple[str, int, str, str]:
     """Processes a single subject session. Extracts SUVR per ROI and saves it.
 
     Args:
@@ -160,10 +161,9 @@ def process_subject_session(args) -> Tuple[str, int, str, str]:
         output_dir (Path): Directory where processed data is saved.
 
     Returns:
-        Tuple of (subject, ses_num, status, message); status is "ok", "warn", or "failed".
+        Tuple[str, int, str, str]: (subject, ses_num, status, message); status is
+        "ok", "warn", or "failed".
     """
-    subject, ses_num, pet_path, atlas, cohort, output_dir = args
-
     pet_file   = pet_path.with_name(NATIVE_SUVR_NAME)
     atlas_file = resolve_atlas_path(atlas, cohort, subject, ses_num, pet_file)
 
@@ -222,7 +222,7 @@ def get_sessions_to_process(output_dir: Path, cohort: str, atlas: str) -> List:
         atlas (str): Atlas name (e.g., 'schaefer400').
 
     Returns:
-        List of args tuples ready to pass to process_subject_session.
+        List: Args tuples ready to pass to process_subject_session.
     """
     all_sessions = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
 
@@ -268,7 +268,7 @@ def main(cohort: str, atlas: str, output_dir: Union[str, Path], multi: bool = Fa
         multi (bool): If True, enables parallel processing using multiprocessing.
 
     Returns:
-        List of (subject, ses_num, status, message) tuples for each attempted session.
+        List[Tuple[str, int, str, str]]: (subject, ses_num, status, message) tuples for each attempted session.
     """
     output_dir = Path(output_dir)
 
@@ -276,9 +276,9 @@ def main(cohort: str, atlas: str, output_dir: Union[str, Path], multi: bool = Fa
 
     if multi:
         with Pool(N_JOBS) as pool:
-            results = pool.map(process_subject_session, sessions)
+            results = pool.starmap(process_subject_session, sessions)
     else:
-        results = [process_subject_session(args) for args in sessions]
+        results = [process_subject_session(*args) for args in sessions]
 
     print("Done!")
     return results
