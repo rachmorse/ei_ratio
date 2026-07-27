@@ -25,8 +25,10 @@ import pandas as pd
 import statsmodels.formula.api as smf
 from statsmodels.stats.multitest import multipletests
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent / "fmri_hurst"))
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "fmri_hurst"))
 from plot_hurst_brain import (
     ATLAS_YABPLOT, DK_ATLAS_FILE, dk_roi_names, _trim_whitespace, _crop_colorbar,
     DK_LABEL_NAMES, DK_SUBCORTICAL_NAMES,
@@ -37,16 +39,20 @@ import yabplot as yab
 
 
 # Configure
-DATA_PATH    = "data/compiled_dataset.csv"
+DATA_PATH    = str(REPO_ROOT / "data/compiled_dataset.csv")
 ATLASES      = ["dk"]    # atlases to map, top to bottom in fig
 YAB_ATLAS    = {"dk": "desikan_killiany"}
 ATLAS_TITLE  = {"dk": "Desikan-Killiany"}
-OUTPUT_DIR   = Path("figures")
-TABLE_DIR    = Path("tables")     # CSV result tables for the R Markdown write-up
+OUTPUT_DIR   = REPO_ROOT / "figures"
+TABLE_DIR    = REPO_ROOT / "tables"     # CSV result tables for the R Markdown write-up
 TABLE_TOP_N  = 8                  # cap each atlas's table at the top N significants (by raw p)
 TABLE_COLS   = ["atlas", "roi", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n"]
 META_TABLE_COLS = ["model", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
 META_SENS_COLS  = ["sample", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
+
+# Percentiles of H at which the baseline-tau slope is reported in raw units
+META_SLOPE_PERCENTILES = [10, 50, 90]
+META_SLOPE_COLS = ["percentile", "h", "slope_per_suvr", "slope_per_sd", "n"]
 
 # Meta temporal ROI columns, renamed to short model names
 META_RENAME = {
@@ -71,6 +77,8 @@ MAKE_BRAIN_PLOTS   = False   # True makes the plot
 # Restricted sample (optional): amyloid-positive, MCI/AD subjects
 RESTRICT_AMYLOID_STATUS = 1
 RESTRICT_DIAGNOSIS      = ["MCI", "AD"]
+
+APOE_CARRIERS = ["E3E4", "E4E4"]
 
 CONTINUOUS  = ["amyloid_centiloids", "age_at_fmri", "edu"]
 CATEGORICAL = ["diagnosis", "sex", "cohort"]
@@ -388,6 +396,39 @@ def run_meta_split() -> None:
             print(res.to_string(index=False))
 
 
+def run_meta_simple_slopes(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Evaluates the baseline-tau slope at percentiles of H, in raw units.
+
+    The interaction is refit without z-scoring, so the slope reads as SUVR/year
+    of tau change per SUVR of baseline tau. 
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: One row per percentile in META_SLOPE_PERCENTILES, with the
+            H value there and the slope expressed per SUVR and per SD of baseline tau.
+    """
+    base = load_base() if base is None else base
+    work = base.rename(columns=META_RENAME)
+    work = work[["tau_change", "H", "baseline_tau"] + CONTINUOUS + CATEGORICAL].dropna()
+
+    formula = ("tau_change ~ H * baseline_tau + "
+               + " + ".join(CONTINUOUS + [f"C({c})" for c in CATEGORICAL]))
+    fit = smf.ols(formula, data=work).fit()
+    b_tau, b_int = fit.params["baseline_tau"], fit.params["H:baseline_tau"]
+    tau_sd = work["baseline_tau"].std(ddof=0)
+
+    rows = []
+    for pct in META_SLOPE_PERCENTILES:
+        h = work["H"].quantile(pct / 100)
+        # Slope of tau change on baseline tau at this level of H
+        slope = b_tau + b_int * h
+        rows.append({"percentile": pct, "h": h, "slope_per_suvr": slope,
+                     "slope_per_sd": slope * tau_sd, "n": int(fit.nobs)})
+    return pd.DataFrame(rows)[META_SLOPE_COLS]
+
+
 def drop_meta_influential(base: pd.DataFrame, n_drop: int) -> pd.DataFrame:
     """Drops the n_drop subjects with the largest Cook's distance in the meta ROI interaction fit.
 
@@ -439,13 +480,18 @@ def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
     base = load_base() if base is None else base
     tau = base["suvr_meta_temporal"]
     median = tau.median()
+    carrier = base["apoe_e4"].isin(APOE_CARRIERS)
+    genotyped = base["apoe_e4"].notna()
     samples = [
-        ("Whole cohort",        base),
-        ("Cognitively normal",  base[base["diagnosis"] == "CN"]),
-        ("Amyloid-positive",    base[base["amyloid_status"] == RESTRICT_AMYLOID_STATUS]),
-        ("High baseline tau",   base[tau > median]),
-        ("Low baseline tau",    base[tau < median]),
-        ("Influential dropped", drop_meta_influential(base, 2)),
+        ("Whole cohort",         base),
+        ("ADNI",                 base[base["cohort"] == "adni"]),
+        ("BACS",                 base[base["cohort"] == "bacs"]),
+        ("Cognitively normal",   base[base["diagnosis"] == "CN"]),
+        ("Amyloid-positive",     base[base["amyloid_status"] == RESTRICT_AMYLOID_STATUS]),
+        ("APOE e4 carrier",      base[carrier]),
+        ("APOE e4 non-carrier",  base[genotyped & ~carrier]),
+        ("High baseline tau",    base[tau > median]),
+        ("Low baseline tau",     base[tau < median]),
     ]
     rows = []
     for name, subset in samples:
@@ -763,6 +809,15 @@ def main() -> None:
     sens_out = TABLE_DIR / "meta_temporal_sensitivity.csv"
     sens.to_csv(sens_out, index=False)
     print(f"Saved table: {sens_out}  ({len(sens)} rows)")
+
+    # Baseline-tau slope at percentiles of H, in raw SUVR units
+    slopes = run_meta_simple_slopes()
+    print("\nMeta temporal ROI baseline-tau slope across H:")
+    with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
+        print(slopes.to_string(index=False))
+    slopes_out = TABLE_DIR / "meta_simple_slopes.csv"
+    slopes.to_csv(slopes_out, index=False)
+    print(f"Saved table: {slopes_out}  ({len(slopes)} rows)")
 
     # Meta ROI models within high vs low meta baseline tau
     print("\nMeta temporal ROI: high vs low baseline tau (median split)")
