@@ -8,6 +8,7 @@
   - [native_space_schaefer](#native_space_schaefer)
   - [fmri_hurst](#fmri_hurst)
   - [pet_suvr](#pet_suvr)
+  - [results](#results)
 - [Top-level scripts](#top-level-scripts)
 - [Dependencies](#dependencies)
 
@@ -57,13 +58,14 @@
     - `plot_suvr_brain.py`: Averages SUVR and creates a brain surface plot.
     - `compile_dataset.py`: Creates a clean dataset with demographics, SUVR, and H data.
 
-## Top-level scripts
-- `hurst_suvr_spin_correlation.py`: Runs a Spearman test on average H vs SUVR and conducts a spin test to calculate significance.
-- `hurst_tau_interaction_brain.py`: Fits the per-ROI models relating H, baseline tau, and annual tau change writing FDR result tables and surface figures.
-- `meta_temporal_roi.py`: Builds a bilateral meta temporal ROI and extracts its Hurst exponent and tau SUVR.
-- `plot_mean_tau_violin.py`: Creates a violin plot of mean cortical baseline tau for the low vs high groups.
-- `plot_tau_h_jn.py`: Creates Johnson-Neyman plots of the baseline-tau slope across H for the top interaction ROIs.
-- `prelim_results.Rmd`: R Markdown write-up that assembles the surface maps, result tables, and Johnson-Neyman figures.
+### results
+- **Scripts:**
+    - `meta_temporal_roi.py`: Builds a bilateral meta temporal ROI and extracts its Hurst exponent and tau SUVR.
+    - `demographics_table.py`: Builds the Table 1 demographics table for the analysis cohort.
+    - `hurst_tau_interaction_brain.py`: Fits the per-ROI models relating H, baseline tau, and annual tau change writing FDR result tables (Tables 2 to 5) and surface figures.
+    - `plot_tau_change_scatter.py`: Creates the Figure 2 scatterplots of meta temporal ROI annual tau change against amyloid and against baseline tau.
+    - `plot_tau_h_binned_slopes.py`: Creates the Figure 3 plot of the baseline-tau slope on tau change within deciles of H, alongside the meta temporal ROI surface.
+- **`results.Rmd`**: R Markdown write-up that assembles the result tables and figures. Figure 1 comes from `plot_hurst_brain.py` and `plot_suvr_brain.py` in the folders above. Scripts write to the top-level `tables/` and `figures/` folders.
 
 ## Dependencies
 
