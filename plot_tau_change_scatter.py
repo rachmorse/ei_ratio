@@ -5,6 +5,7 @@ education, diagnosis, sex and cohort.
 """
 import io
 import math
+import sys
 from pathlib import Path
 
 import numpy as np
@@ -13,10 +14,12 @@ import matplotlib.pyplot as plt
 import seaborn as sns
 import statsmodels.formula.api as smf
 
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from hurst_tau_interaction_brain import load_base, zscore
 
-FIG_DIR   = Path("figures")
-TABLE_CSV = Path("tables/meta_temporal_models.csv")
+FIG_DIR   = REPO_ROOT / "figures"
+TABLE_CSV = REPO_ROOT / "tables/meta_temporal_models.csv"
 
 # Create short names
 COLS = {
@@ -104,7 +107,7 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
         xlabel (str): X-axis label.
         ylabel (str): Y-axis label.
         title (str): Panel title.
-        n (int): Number of subjects plotted (shown in the title).
+        n (int): Number of subjects plotted (shown in the annotation box).
         beta (float): Standardized regression coefficient from the meta model table.
         p (float): Raw p-value from the meta model table.
 
@@ -125,9 +128,9 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
     grid.set_axis_labels(xlabel, ylabel, fontsize=11)
     grid.ax_joint.legend(title="Diagnosis", fontsize=9, title_fontsize=9,
                          loc="lower right", frameon=True)
-    grid.figure.suptitle(f"{title} (n={n})", y=1.02, fontsize=11)
+    grid.figure.suptitle(title, y=1.02, fontsize=11)
     grid.ax_joint.text(
-        0.05, 0.95, rf"$\beta = {beta:.2f}$; $p = {_format_p(p)}$",
+        0.05, 0.95, rf"$\beta = {beta:.2f}$; $p = {_format_p(p)}$; $n = {n}$",
         transform=grid.ax_joint.transAxes, va="top", ha="left", fontsize=10,
         bbox=dict(boxstyle="round", facecolor="lightsteelblue", edgecolor="none"),
     )
