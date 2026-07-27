@@ -20,8 +20,8 @@ def load_sample() -> tuple:
     """Loads the baseline analysis sample and its full longitudinal rows.
 
     Returns:
-        A tuple of the baseline analysis frame (one row per subject) and the
-        longitudinal frame holding every timepoint of those same subjects.
+        tuple: The baseline analysis frame (one row per subject) and the
+            longitudinal frame holding every timepoint of those same subjects.
     """
     df = pd.read_csv(DATA_PATH)
     base = df[df["timepoint"] == 1].dropna(subset=SAMPLE_VARS)
@@ -33,11 +33,11 @@ def mean_sd(series: pd.Series, digits: int = 1) -> str:
     """Formats a numeric series as 'mean (SD)'.
 
     Args:
-        series: Numeric values to summarize.
-        digits: Decimal places to show, raised for small-scale measures.
+        series (pd.Series): Numeric values to summarize.
+        digits (int): Decimal places to show, raised for small-scale measures.
 
     Returns:
-        The formatted 'mean (SD)' string.
+        str: The formatted 'mean (SD)' string.
     """
     return f"{series.mean():.{digits}f} ({series.std():.{digits}f})"
 
@@ -46,10 +46,10 @@ def n_pct(mask: pd.Series) -> str:
     """Formats a boolean mask as 'count (percent%)'.
 
     Args:
-        mask: Boolean values flagging the subjects of interest.
+        mask (pd.Series): Boolean values flagging the subjects of interest.
 
     Returns:
-        The formatted 'count (percent%)' string.
+        str: The formatted 'count (percent%)' string.
     """
     return f"{mask.sum()} ({100 * mask.mean():.0f}%)"
 
@@ -58,11 +58,11 @@ def cont_p(base: pd.DataFrame, col: str) -> float:
     """Welch t-test of a continuous variable between the two cohorts.
 
     Args:
-        base: Baseline analysis frame.
-        col: Continuous column to test.
+        base (pd.DataFrame): Baseline analysis frame.
+        col (str): Continuous column to test.
 
     Returns:
-        The two-sided p-value.
+        float: The two-sided p-value.
     """
     adni = base.loc[base["cohort"] == "adni", col].dropna()
     bacs = base.loc[base["cohort"] == "bacs", col].dropna()
@@ -73,11 +73,11 @@ def cat_p(base: pd.DataFrame, mask: pd.Series) -> float:
     """Chi-square test of a binary feature against cohort.
 
     Args:
-        base: Baseline analysis frame.
-        mask: Boolean feature to cross-tabulate with cohort.
+        base (pd.DataFrame): Baseline analysis frame.
+        mask (pd.Series): Boolean feature to cross-tabulate with cohort.
 
     Returns:
-        The chi-square p-value.
+        float: The chi-square p-value.
     """
     table = pd.crosstab(base["cohort"], mask)
     return stats.chi2_contingency(table)[1]
@@ -87,10 +87,10 @@ def fmt_p(p: float) -> str:
     """Formats a p-value with three decimals, or '<0.001' when tiny.
 
     Args:
-        p: The p-value to format.
+        p (float): The p-value to format.
 
     Returns:
-        The formatted p-value string.
+        str: The formatted p-value string.
     """
     return "<0.001" if p < 0.001 else f"{p:.3f}"
 
@@ -99,13 +99,13 @@ def build_row(label: str, fn, base: pd.DataFrame, p: str = "") -> dict:
     """Assembles one display row across Total, ADNI, and BACS.
 
     Args:
-        label: The variable label shown in the first column.
+        label (str): The variable label shown in the first column.
         fn: A summary function mapping a sub-frame to its display string.
-        base: Baseline analysis frame.
-        p: The p-value cell (blank for header or spacer rows).
+        base (pd.DataFrame): Baseline analysis frame.
+        p (str): The p-value cell (blank for header or spacer rows).
 
     Returns:
-        A dict with the label, the three cohort cells, and the p cell.
+        dict: The label, the three cohort cells, and the p cell.
     """
     return {"Variable": label,
             "Total": fn(base),
@@ -118,11 +118,11 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
     """Builds the full demographics table.
 
     Args:
-        base: Baseline analysis frame (one row per subject).
-        longitudinal: All timepoints of the analysis subjects.
+        base (pd.DataFrame): Baseline analysis frame (one row per subject).
+        longitudinal (pd.DataFrame): All timepoints of the analysis subjects.
 
     Returns:
-        The demographics table as a display-ready frame.
+        pd.DataFrame: The demographics table as a display-ready frame.
     """
     carrier = base["apoe_e4"].isin(APOE_CARRIERS)
 
@@ -130,8 +130,13 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
     # back onto the baseline frame. Only subjects with repeat tau PET enter the follow-up rows
     n_pet = longitudinal.groupby("id").size()
     max_time = longitudinal.groupby("id")["time"].max()
-    base = base.assign(n_pet=base["id"].map(n_pet), followup=base["id"].map(max_time),
-                       longitudinal=base["suvr_change_meta_temporal"].notna())
+    # Concat the derived columns in one shot rather than inserting them one by one,
+    # which keeps the frame from fragmenting
+    derived = pd.DataFrame({"n_pet": base["id"].map(n_pet),
+                            "followup": base["id"].map(max_time),
+                            "longitudinal": base["suvr_change_meta_temporal"].notna()},
+                           index=base.index)
+    base = pd.concat([base, derived], axis=1)
     fu = base[base["longitudinal"]]
 
     rows = [
