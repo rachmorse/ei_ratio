@@ -8,8 +8,9 @@ import pandas as pd
 from scipy import stats
 
 # Configure
-DATA_PATH = Path("data/compiled_dataset.csv")
-OUT_FILE  = Path("tables/demographics.csv")
+REPO_ROOT = Path(__file__).resolve().parent.parent
+DATA_PATH = REPO_ROOT / "data/compiled_dataset.csv"
+OUT_FILE  = REPO_ROOT / "tables/demographics.csv"
 
 # Subs need these variables to be in the analysis cohort
 SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal"]
@@ -127,9 +128,11 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
     carrier = base["apoe_e4"].isin(APOE_CARRIERS)
 
     # Follow-up is a per subject property, so map each subject's PET count and last visit
-    # back onto the baseline frame. Only subjects with repeat tau PET enter the follow-up rows
-    n_pet = longitudinal.groupby("id").size()
-    max_time = longitudinal.groupby("id")["time"].max()
+    # back onto the baseline frame. The scan count covers everyone, while the follow-up
+    # duration and tau change rows only apply to subjects with repeat tau PET
+    scans = longitudinal.dropna(subset=["suvr_meta_temporal"])
+    n_pet = scans.groupby("id").size()
+    max_time = scans.groupby("id")["time"].max()
     # Concat the derived columns in one shot rather than inserting them one by one,
     # which keeps the frame from fragmenting
     derived = pd.DataFrame({"n_pet": base["id"].map(n_pet),
@@ -157,13 +160,13 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   fmt_p(cat_p(base, base["diagnosis"] == "CN"))),
         build_row("MCI", lambda g: n_pct(g["diagnosis"] == "MCI"), base),
         build_row("Dementia", lambda g: n_pct(g["diagnosis"] == "AD"), base),
+        build_row("PET scans, n",
+                  lambda g: f"{g['n_pet'].mean():.1f} ({int(g['n_pet'].min())}-{int(g['n_pet'].max())})",
+                  base, fmt_p(cont_p(base, "n_pet"))),
         build_row("With longitudinal tau PET", lambda g: n_pct(g["longitudinal"]), base,
                   fmt_p(cat_p(base, base["longitudinal"]))),
         build_row("PET follow-up, years", lambda g: mean_sd(g["followup"]), fu,
                   fmt_p(cont_p(fu, "followup"))),
-        build_row("PET scans, n",
-                  lambda g: f"{g['n_pet'].mean():.1f} ({int(g['n_pet'].min())}-{int(g['n_pet'].max())})",
-                  fu, fmt_p(cont_p(fu, "n_pet"))),
         build_row("Hurst exponent (H)", lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
                   fmt_p(cont_p(base, "hurst_meta_temporal"))),
         build_row("Baseline tau, SUVR", lambda g: mean_sd(g["suvr_meta_temporal"], 2), base,
