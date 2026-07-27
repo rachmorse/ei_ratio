@@ -72,6 +72,15 @@ META_SPECS = [
 ]
 META_DROP_AMYLOID = {"Tau change ~ amyloid × H"}
 
+# MMSE change models: (outcome, terms, reported term, label)
+MMSE_SPECS = [
+    ("mmse_slope", "H",                "H",                  "MMSE change ~ H"),
+    ("mmse_slope", "baseline_tau",     "baseline_tau",       "MMSE change ~ baseline tau"),
+    ("mmse_slope", "baseline_tau",     "amyloid_centiloids", "MMSE change ~ baseline tau [amyloid β]"),
+    ("mmse_slope", "tau_change",       "tau_change",         "MMSE change ~ tau change"),
+    ("mmse_slope", "H * baseline_tau", "H:baseline_tau",     "MMSE change ~ baseline tau × H"),
+]
+
 MAKE_BRAIN_PLOTS   = False   # True makes the plot
 
 # Restricted sample (optional): amyloid-positive, MCI/AD subjects
