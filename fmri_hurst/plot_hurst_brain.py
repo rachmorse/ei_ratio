@@ -16,11 +16,13 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS:    Literal["schaefer100", "schaefer400", "desikan_killiany"] = "schaefer400"
-COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ["adni"]
+ATLAS:    Literal["schaefer100", "schaefer400", "desikan_killiany"] = "desikan_killiany"  
+COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ["bacs", "adni"] 
 SESSIONS: list[Literal["1", "2"]] = ["1"]
 VMIN     = None                       # Set to None to use data min
 VMAX     = None                       # Set to None to use data max
+CMAP     = "coolwarm"                 # Colormap for the cortical and subcortical surfaces
+STYLE    = "matte"                    # yabplot rendering style
 
 BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
@@ -263,9 +265,9 @@ def plot_hurst_surface(
     sessions: list = None,
     vmin: float = None,
     vmax: float = None,
-    cmap: str = "plasma",
+    cmap: str = CMAP,
     cortical_atlas: str = "schaefer400",
-    style: str = "glossy",
+    style: str = STYLE,
     include_subcortical: bool = None,
     keep_ids: set = None,
 ) -> plt.Figure:
@@ -410,7 +412,7 @@ def plot_hurst_surface(
     sm = cm.ScalarMappable(cmap=colormap, norm=Normalize(vmin=vmin, vmax=vmax))
     sm.set_array([])
     cbar = fig.colorbar(sm, cax=cbar_ax)
-    cbar.set_label("Hurst\nexponent (H)", fontsize=20, labelpad=18)
+    cbar.set_label("Hurst\nexponent", fontsize=20, labelpad=18)
     cbar.ax.tick_params(labelsize=18)
     cbar.ax.yaxis.set_major_locator(mticker.MaxNLocator(nbins=7))
 
@@ -435,7 +437,7 @@ if __name__ == "__main__":
         vmin=VMIN,
         vmax=VMAX,
         cortical_atlas=ATLAS_YABPLOT[ATLAS],
-        cmap="RdBu_r",
-        style="matte",
+        cmap=CMAP,
+        style=STYLE,
         keep_ids=final_cohort_ids(),
     )

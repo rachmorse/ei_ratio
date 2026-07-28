@@ -35,6 +35,7 @@ VMIN     = None                 # Set to None to use data min  (mean SUVR mode)
 VMAX     = None                 # Set to None to use data max  (mean SUVR mode)
 VMIN_CHANGE = 0                 # Change colorbar min. 0 removes negatives, None uses data min
 VMAX_CHANGE = None              # Change colorbar max. None uses the per-cohort data max
+CMAP     = "OrRd"               # Colormap for the cortical surface and colorbar
 
 ROOT = "/home/jagust/rmorse/Desktop/"
 SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/")
@@ -134,7 +135,7 @@ def plot_suvr_surface(
     change: bool = False,
     vmin: float = None,
     vmax: float = None,
-    cmap: str = "OrRd",
+    cmap: str = CMAP,
     style: str = "matte",
     keep_ids: set = None,
 ) -> plt.Figure:
@@ -261,7 +262,7 @@ def plot_suvr_surface(
     sm = cm.ScalarMappable(cmap=colormap, norm=Normalize(vmin=vmin, vmax=vmax))
     sm.set_array([])
     cbar = fig.colorbar(sm, cax=cbar_ax)
-    cbar.set_label("Annual FTP SUVR\nchange (/yr)" if change else "FTP SUVR",
+    cbar.set_label("Annual SUVR\nchange (/year)" if change else "SUVR",
                    fontsize=20, labelpad=18)
     cbar.ax.tick_params(labelsize=18)
     cbar.ax.yaxis.set_major_locator(mticker.MaxNLocator(nbins=7))
@@ -323,7 +324,7 @@ if __name__ == "__main__":
                 change=True,
                 vmin=VMIN_CHANGE,
                 vmax=vmax,
-                cmap="OrRd",
+                cmap=CMAP,
                 style="matte",
                 keep_ids=keep_ids,
             )
