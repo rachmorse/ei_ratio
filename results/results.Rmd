@@ -93,6 +93,7 @@ H_BASE <- "tables/hurst_baselinetau_top.csv"
 H_TOP  <- "tables/hurst_tauchange_top.csv"
 BT     <- "tables/baselinetau_tauchange.csv"
 SLOPES <- "tables/meta_simple_slopes.csv"
+MMSE   <- "tables/mmse_change_models.csv"
 ```
 
 ```{css, echo=FALSE}
@@ -150,21 +151,21 @@ Desikan-Killiany regions in each study.
 fig_title(1, "Regional distribution of the Hurst exponent, baseline tau, and tau change")
 ```
 
-### (a) Hurst exponent
+#####  A. Hurst exponent
 
 ```{r surf-hurst, results='asis'}
 surface_grid(c("figures/hurst_surface_aparc_adni.png",
                "figures/hurst_surface_aparc_bacs.png"))
 ```
 
-### (b) Baseline tau (SUVR)
+#####  B. Baseline tau (SUVR)
 
 ```{r surf-suvr, results='asis'}
 surface_grid(c("figures/suvr_surface_desikan_killiany_adni.png",
                "figures/suvr_surface_desikan_killiany_bacs.png"))
 ```
 
-### (c) Annual tau change
+#####  C. Annual tau change (SUVR/year)
 
 ```{r surf-change, results='asis'}
 surface_grid(c("figures/change_surface_desikan_killiany_adni.png",
@@ -202,7 +203,9 @@ When modeled together, though both are independent predictors, baseline tau
 is a stronger predictor of tau accumulation than baseline amyloid
 (standardized b = `r stat_b(m, "Tau change ~ baseline tau")` vs
 `r stat_b(m, "Tau change ~ amyloid")`, Table 2 and Figure 2). The Hurst exponent on its own predicts
-neither the level of tau nor its rate of change (Table 2).
+neither the level of tau (b = `r stat_b(m, "Baseline tau ~ H")`, p = `r stat_p(m, "Baseline tau ~ H")`),
+its rate of change (b = `r stat_b(m, "Tau change ~ H")`, p = `r stat_p(m, "Tau change ~ H")`), nor
+amyloid burden (b = `r stat_b(m, "Amyloid ~ H")`, p = `r stat_p(m, "Amyloid ~ H")`; Table 2).
 
 ```{r meta-main, results='asis'}
 build_meta <- function(d) data.frame(
@@ -219,10 +222,11 @@ main <- m[!grepl("×", m$model, fixed = TRUE), ]
 is_h <- grepl("~ H$", main$model)
 render_table(build_meta(rbind(main[!is_h, ], main[is_h, ])), "lrlrrr",
              caption_title("Table", 2,
-                           "Predictors of baseline tau and tau accumulation in the meta temporal ROI"))
+                           paste("Predictors of amyloid, baseline tau, and tau accumulation in the",
+                                 "meta temporal ROI")))
 ```
 <p class="note">All continuous terms are z-scored and every model adjusts for amyloid, age,
-education, diagnosis, sex, and cohort. Model names give the outcome and the predictor of interest. 
+education, diagnosis, sex, and cohort, as relevant. Model names give the outcome and the predictor of interest.
 b, standardized regression coefficient; CI, confidence interval; n, participants in the model.</p>
 
 ```{r meta-scatter-title, results='asis'}
@@ -230,7 +234,7 @@ fig_title(2, "Amyloid and baseline tau as predictors of tau accumulation in the 
 ```
 
 ```{r meta-scatter, fig.cap="Annual tau change against (a) amyloid and (b) baseline tau. Each predictor is residualized on the other predictor and the covariates, leaving both axes in residual units. Marker shape gives diagnosis. AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; ROI, region of interest; SUVR, standardized uptake value ratio; β, standardized regression coefficient.", out.width="95%", fig.align="center"}
-include_graphics("figures/tauchange_scatter_meta.png")
+include_graphics("figures/tau_change_scatter_meta.png")
 ```
 
 ## Hurst exponent, baseline-tau, and tau-change
@@ -347,11 +351,52 @@ the atlas, ranked by raw p and capped at the ten strongest. b, standardized inte
 coefficient; CI, confidence interval; FDR, Benjamini-Hochberg false discovery rate; R², proportion
 of variance explained by the full model.</p>
 
+# Cognition, tau and amyloid burden, and the Hurst exponent
+
+```{r mmse-load, include=FALSE}
+mm <- read.csv(MMSE, stringsAsFactors = FALSE)
+```
+
+Higher baseline tau and faster tau accumulation were each associated with steeper MMSE decline
+(b = `r stat_b(mm, "MMSE change ~ baseline tau")`,
+p = `r stat_p(mm, "MMSE change ~ baseline tau")`, and
+b = `r stat_b(mm, "MMSE change ~ tau change")`,
+p = `r stat_p(mm, "MMSE change ~ tau change")`, respectively; Table 6 and Figure 4). Amyloid was not associated
+with MMSE change
+(b = `r stat_b(mm, "MMSE change ~ amyloid")`, p = `r stat_p(mm, "MMSE change ~ amyloid")`), nor was
+the Hurst exponent (b = `r stat_b(mm, "MMSE change ~ H")`, p = `r stat_p(mm, "MMSE change ~ H")`).
+The Hurst exponent did not moderate the association between MMSE change and baseline tau
+(b = `r stat_b(mm, "MMSE change ~ baseline tau × H")`,
+p = `r stat_p(mm, "MMSE change ~ baseline tau × H")`), tau change
+(b = `r stat_b(mm, "MMSE change ~ tau change × H")`,
+p = `r stat_p(mm, "MMSE change ~ tau change × H")`), or amyloid
+(b = `r stat_b(mm, "MMSE change ~ amyloid × H")`,
+p = `r stat_p(mm, "MMSE change ~ amyloid × H")`).
+
+```{r mmse-table, results='asis'}
+render_table(build_meta(mm), "lrlrrr",
+             caption_title("Table", 6,
+                           "Predictors of MMSE change in the meta temporal ROI"))
+```
+<p class="note">MMSE change is the annual slope across each participant's MMSE visits. All continuous
+terms are z-scored, and every model adjusts for amyloid, age, education, diagnosis, sex, cohort,
+baseline MMSE, and MMSE follow-up duration. b, standardized regression coefficient; CI, confidence
+interval; MMSE, Mini-Mental State Examination; n, participants in the model; ROI, region of
+interest.</p>
+
+```{r mmse-scatter-title, results='asis'}
+fig_title(4, "Baseline tau and tau accumulation as predictors of MMSE change")
+```
+
+```{r mmse-scatter, fig.cap="Annual MMSE change against (a) baseline tau and (b) annual tau change. Each predictor is residualized on the covariates, leaving both axes in residual units. Marker shape gives diagnosis. AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; MMSE, Mini-Mental State Examination; ROI, region of interest; SUVR, standardized uptake value ratio; β, standardized regression coefficient.", out.width="95%", fig.align="center"}
+include_graphics("figures/mmse_change_scatter_meta.png")
+```
+
 # Summary
 
 Higher Hurst exponent (greater relative inhibition) is associated with a less positive coupling between
 baseline tau and tau accumulation. Under greater relative excitation, high baseline tau predicts
 faster accumulation; under greater relative inhibition, baseline tau predicts little or no
-additional accumulation. The Hurst exponent itself does not predict the level or rate of tau, and the moderation
+additional accumulation. The Hurst exponent itself does not predict amyloid or the level or rate of tau, and the moderation
 is specific to tau rather than amyloid, so the Hurst exponent appears to shape how existing tau propagates rather
 than whether tau is present.
