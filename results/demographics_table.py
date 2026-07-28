@@ -115,6 +115,18 @@ def build_row(label: str, fn, base: pd.DataFrame, p: str = "") -> dict:
             "p": p}
 
 
+def build_heading(label: str) -> dict:
+    """Assembles a section heading row with empty data cells.
+
+    Args:
+        label (str): The section name shown in the first column.
+
+    Returns:
+        dict: The label and blank cohort and p cells.
+    """
+    return {"Variable": label, "Total": "", "ADNI": "", "BACS": "", "p": ""}
+
+
 def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
     """Builds the full demographics table.
 
@@ -137,13 +149,18 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
     # which keeps the frame from fragmenting
     derived = pd.DataFrame({"n_pet": base["id"].map(n_pet),
                             "followup": base["id"].map(max_time),
-                            "longitudinal": base["suvr_change_meta_temporal"].notna()},
+                            "longitudinal": base["suvr_change_meta_temporal"].notna(),
+                            "mmse_longitudinal": base["mmse_slope"].notna()},
                            index=base.index)
     base = pd.concat([base, derived], axis=1)
     fu = base[base["longitudinal"]]
+    mmse_base = base[base["mmse_bl"].notna()]
+    mmse_fu = base[base["mmse_longitudinal"]]
 
     rows = [
         build_row("n", lambda g: str(len(g)), base),
+
+        build_heading("Demographics"),
         build_row("Baseline age, years", lambda g: mean_sd(g["age_at_fmri"]), base,
                   fmt_p(cont_p(base, "age_at_fmri"))),
         build_row("Sex, female", lambda g: n_pct(g["sex"] == "F"), base,
@@ -152,28 +169,50 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   fmt_p(cont_p(base, "edu"))),
         build_row("APOE e4 carrier", lambda g: n_pct(g["apoe_e4"].isin(APOE_CARRIERS)), base,
                   fmt_p(cat_p(base, carrier))),
-        build_row("Amyloid positive", lambda g: n_pct(g["amyloid_status"] == 1), base,
-                  fmt_p(cat_p(base, base["amyloid_status"] == 1))),
-        build_row("Amyloid burden, centiloids", lambda g: mean_sd(g["amyloid_centiloids"]), base,
-                  fmt_p(cont_p(base, "amyloid_centiloids"))),
         build_row("Cognitively normal", lambda g: n_pct(g["diagnosis"] == "CN"), base,
                   fmt_p(cat_p(base, base["diagnosis"] == "CN"))),
         build_row("MCI", lambda g: n_pct(g["diagnosis"] == "MCI"), base),
         build_row("Dementia", lambda g: n_pct(g["diagnosis"] == "AD"), base),
-        build_row("PET scans, n",
+
+        build_heading("Cognition"),
+        build_row("Baseline MMSE", lambda g: mean_sd(g["mmse_bl"]), base,
+                  fmt_p(cont_p(base, "mmse_bl"))),
+        build_row("MMSE visits, n",
+                  lambda g: (f"{g['mmse_n_visits'].mean():.1f} "
+                             f"({int(g['mmse_n_visits'].min())}-{int(g['mmse_n_visits'].max())})"),
+                  mmse_base, fmt_p(cont_p(mmse_base, "mmse_n_visits"))),
+        build_row("With longitudinal MMSE", lambda g: n_pct(g["mmse_longitudinal"]), base,
+                  fmt_p(cat_p(base, base["mmse_longitudinal"]))),
+        build_row("MMSE follow-up, years", lambda g: mean_sd(g["mmse_followup_yrs"]), mmse_fu,
+                  fmt_p(cont_p(mmse_fu, "mmse_followup_yrs"))),
+        build_row("Annual MMSE change, points/year",
+                  lambda g: mean_sd(g["mmse_slope"], 2), mmse_fu,
+                  fmt_p(cont_p(mmse_fu, "mmse_slope"))),
+
+        build_heading("PET amyloid"),
+        build_row("Baseline amyloid positive", lambda g: n_pct(g["amyloid_status"] == 1), base,
+                  fmt_p(cat_p(base, base["amyloid_status"] == 1))),
+        build_row("Baseline amyloid burden, centiloids",
+                  lambda g: mean_sd(g["amyloid_centiloids"]), base,
+                  fmt_p(cont_p(base, "amyloid_centiloids"))),
+
+        build_heading("PET FTP"),
+        build_row("Tau PET scans, n",
                   lambda g: f"{g['n_pet'].mean():.1f} ({int(g['n_pet'].min())}-{int(g['n_pet'].max())})",
                   base, fmt_p(cont_p(base, "n_pet"))),
         build_row("With longitudinal tau PET", lambda g: n_pct(g["longitudinal"]), base,
                   fmt_p(cat_p(base, base["longitudinal"]))),
-        build_row("PET follow-up, years", lambda g: mean_sd(g["followup"]), fu,
+        build_row("Tau PET follow-up, years", lambda g: mean_sd(g["followup"]), fu,
                   fmt_p(cont_p(fu, "followup"))),
-        build_row("Hurst exponent (H)", lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
-                  fmt_p(cont_p(base, "hurst_meta_temporal"))),
         build_row("Baseline tau, SUVR", lambda g: mean_sd(g["suvr_meta_temporal"], 2), base,
                   fmt_p(cont_p(base, "suvr_meta_temporal"))),
         build_row("Annual tau change, SUVR/year",
                   lambda g: mean_sd(g["suvr_change_meta_temporal"], 3), fu,
                   fmt_p(cont_p(fu, "suvr_change_meta_temporal"))),
+
+        build_heading("fMRI"),
+        build_row("Hurst exponent (H)", lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
+                  fmt_p(cont_p(base, "hurst_meta_temporal"))),
     ]
     return pd.DataFrame(rows)
 
