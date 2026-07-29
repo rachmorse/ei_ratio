@@ -43,15 +43,19 @@ def mean_sd(series: pd.Series, digits: int = 1) -> str:
     return f"{series.mean():.{digits}f} ({series.std():.{digits}f})"
 
 
-def n_pct(mask: pd.Series) -> str:
+def n_pct(mask: pd.Series, valid: pd.Series = None) -> str:
     """Formats a boolean mask as 'count (percent%)'.
 
     Args:
         mask (pd.Series): Boolean values flagging the subjects of interest.
+        valid (pd.Series): Subjects with data, used as the percent denominator since
+            a mask built from a missing value reads as False. Defaults to all.
 
     Returns:
         str: The formatted 'count (percent%)' string.
     """
+    if valid is not None:
+        mask = mask[valid]
     return f"{mask.sum()} ({100 * mask.mean():.0f}%)"
 
 
@@ -70,16 +74,19 @@ def cont_p(base: pd.DataFrame, col: str) -> float:
     return stats.ttest_ind(adni, bacs, equal_var=False).pvalue
 
 
-def cat_p(base: pd.DataFrame, mask: pd.Series) -> float:
+def cat_p(base: pd.DataFrame, mask: pd.Series, valid: pd.Series = None) -> float:
     """Chi-square test of a binary feature against cohort.
 
     Args:
         base (pd.DataFrame): Baseline analysis frame.
         mask (pd.Series): Boolean feature to cross-tabulate with cohort.
+        valid (pd.Series): Subjects with data to keep. Defaults to all.
 
     Returns:
         float: The chi-square p-value.
     """
+    if valid is not None:
+        base, mask = base[valid], mask[valid]
     table = pd.crosstab(base["cohort"], mask)
     return stats.chi2_contingency(table)[1]
 
@@ -96,7 +103,8 @@ def fmt_p(p: float) -> str:
     return "<0.001" if p < 0.001 else f"{p:.3f}"
 
 
-def build_row(label: str, fn, base: pd.DataFrame, p: str = "") -> dict:
+def build_row(label: str, fn, base: pd.DataFrame, p: str = "",
+              missing: int = 0, missing_of: str = "") -> dict:
     """Assembles one display row across Total, ADNI, and BACS.
 
     Args:
@@ -104,15 +112,20 @@ def build_row(label: str, fn, base: pd.DataFrame, p: str = "") -> dict:
         fn: A summary function mapping a sub-frame to its display string.
         base (pd.DataFrame): Baseline analysis frame.
         p (str): The p-value cell (blank for header or spacer rows).
+        missing (int): Subjects with no data for this variable.
+        missing_of (str): Name of the missing measure. Rows sharing a name share one
+            lettered footnote in the report.
 
     Returns:
-        dict: The label, the three cohort cells, and the p cell.
+        dict: The label, the three cohort cells, the p cell, and the missing data.
     """
     return {"Variable": label,
             "Total": fn(base),
             "ADNI": fn(base[base["cohort"] == "adni"]),
             "BACS": fn(base[base["cohort"] == "bacs"]),
-            "p": p}
+            "p": p,
+            "Missing": missing,
+            "MissingOf": missing_of}
 
 
 def build_heading(label: str) -> dict:
@@ -124,7 +137,8 @@ def build_heading(label: str) -> dict:
     Returns:
         dict: The label and blank cohort and p cells.
     """
-    return {"Variable": label, "Total": "", "ADNI": "", "BACS": "", "p": ""}
+    return {"Variable": label, "Total": "", "ADNI": "", "BACS": "", "p": "",
+            "Missing": 0, "MissingOf": ""}
 
 
 def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
@@ -157,6 +171,11 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
     mmse_base = base[base["mmse_bl"].notna()]
     mmse_fu = base[base["mmse_longitudinal"]]
 
+    # Subjects with no data for a variable. The longitudinal rows are left uncounted
+    # because the table already reports those subsample sizes
+    def miss(col: str) -> int:
+        return int(base[col].isna().sum())
+
     rows = [
         build_row("n", lambda g: str(len(g)), base),
 
@@ -167,8 +186,10 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   fmt_p(cat_p(base, base["sex"] == "F"))),
         build_row("Education, years", lambda g: mean_sd(g["edu"]), base,
                   fmt_p(cont_p(base, "edu"))),
-        build_row("APOE e4 carrier", lambda g: n_pct(g["apoe_e4"].isin(APOE_CARRIERS)), base,
-                  fmt_p(cat_p(base, carrier))),
+        build_row("APOE e4 carrier",
+                  lambda g: n_pct(g["apoe_e4"].isin(APOE_CARRIERS), g["apoe_e4"].notna()), base,
+                  fmt_p(cat_p(base, carrier, base["apoe_e4"].notna())),
+                  miss("apoe_e4"), "APOE genotype"),
         build_row("Cognitively normal", lambda g: n_pct(g["diagnosis"] == "CN"), base,
                   fmt_p(cat_p(base, base["diagnosis"] == "CN"))),
         build_row("MCI", lambda g: n_pct(g["diagnosis"] == "MCI"), base),
@@ -176,11 +197,12 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
 
         build_heading("Cognition"),
         build_row("Baseline MMSE", lambda g: mean_sd(g["mmse_bl"]), base,
-                  fmt_p(cont_p(base, "mmse_bl"))),
+                  fmt_p(cont_p(base, "mmse_bl")), miss("mmse_bl"), "MMSE"),
         build_row("MMSE visits, n",
                   lambda g: (f"{g['mmse_n_visits'].mean():.1f} "
                              f"({int(g['mmse_n_visits'].min())}-{int(g['mmse_n_visits'].max())})"),
-                  mmse_base, fmt_p(cont_p(mmse_base, "mmse_n_visits"))),
+                  mmse_base, fmt_p(cont_p(mmse_base, "mmse_n_visits")),
+                  miss("mmse_n_visits"), "MMSE"),
         build_row("With longitudinal MMSE", lambda g: n_pct(g["mmse_longitudinal"]), base,
                   fmt_p(cat_p(base, base["mmse_longitudinal"]))),
         build_row("MMSE follow-up, years", lambda g: mean_sd(g["mmse_followup_yrs"]), mmse_fu,
@@ -190,11 +212,15 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   fmt_p(cont_p(mmse_fu, "mmse_slope"))),
 
         build_heading("Amyloid PET"),
-        build_row("Baseline amyloid positive", lambda g: n_pct(g["amyloid_status"] == 1), base,
-                  fmt_p(cat_p(base, base["amyloid_status"] == 1))),
+        build_row("Baseline amyloid positive",
+                  lambda g: n_pct(g["amyloid_status"] == 1, g["amyloid_status"].notna()), base,
+                  fmt_p(cat_p(base, base["amyloid_status"] == 1,
+                              base["amyloid_status"].notna())),
+                  miss("amyloid_status"), "baseline amyloid"),
         build_row("Baseline amyloid burden, centiloids",
                   lambda g: mean_sd(g["amyloid_centiloids"]), base,
-                  fmt_p(cont_p(base, "amyloid_centiloids"))),
+                  fmt_p(cont_p(base, "amyloid_centiloids")),
+                  miss("amyloid_centiloids"), "baseline amyloid"),
 
         build_heading("Tau PET"),
         build_row("Tau PET scans, n",
