@@ -189,14 +189,14 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   lambda g: mean_sd(g["mmse_slope"], 2), mmse_fu,
                   fmt_p(cont_p(mmse_fu, "mmse_slope"))),
 
-        build_heading("PET amyloid"),
+        build_heading("Amyloid PET"),
         build_row("Baseline amyloid positive", lambda g: n_pct(g["amyloid_status"] == 1), base,
                   fmt_p(cat_p(base, base["amyloid_status"] == 1))),
         build_row("Baseline amyloid burden, centiloids",
                   lambda g: mean_sd(g["amyloid_centiloids"]), base,
                   fmt_p(cont_p(base, "amyloid_centiloids"))),
 
-        build_heading("PET FTP"),
+        build_heading("Tau PET"),
         build_row("Tau PET scans, n",
                   lambda g: f"{g['n_pet'].mean():.1f} ({int(g['n_pet'].min())}-{int(g['n_pet'].max())})",
                   base, fmt_p(cont_p(base, "n_pet"))),
@@ -204,14 +204,16 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   fmt_p(cat_p(base, base["longitudinal"]))),
         build_row("Tau PET follow-up, years", lambda g: mean_sd(g["followup"]), fu,
                   fmt_p(cont_p(fu, "followup"))),
-        build_row("Baseline tau, SUVR", lambda g: mean_sd(g["suvr_meta_temporal"], 2), base,
+        build_row("Baseline meta temporal tau, SUVR",
+                  lambda g: mean_sd(g["suvr_meta_temporal"], 2), base,
                   fmt_p(cont_p(base, "suvr_meta_temporal"))),
-        build_row("Annual tau change, SUVR/year",
+        build_row("Annual meta temporal tau change, SUVR/year",
                   lambda g: mean_sd(g["suvr_change_meta_temporal"], 3), fu,
                   fmt_p(cont_p(fu, "suvr_change_meta_temporal"))),
 
         build_heading("fMRI"),
-        build_row("Hurst exponent (H)", lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
+        build_row("Meta temporal Hurst exponent",
+                  lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
                   fmt_p(cont_p(base, "hurst_meta_temporal"))),
     ]
     return pd.DataFrame(rows)
