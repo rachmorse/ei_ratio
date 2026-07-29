@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Scatterplots of annual MMSE change plotted against meta temporal ROI baseline tau
-and annual tau change. Each predictor is adjusted for amyloid, age, education,
-diagnosis, sex, cohort, baseline MMSE, and MMSE follow-up time.
+"""Scatterplot of annual MMSE change against meta temporal ROI annual tau change,
+adjusted for baseline tau, amyloid, age, education, diagnosis, sex, cohort, baseline
+MMSE, MMSE follow-up time and MMSE visit count.
 """
 import sys
 from pathlib import Path
@@ -27,7 +27,7 @@ SOURCES = {
 }
 
 # Covariates for the MMSE models, replacing the PET follow-up set in the tau script
-CONT_COVARS = ["age_at_fmri", "edu", "mmse_followup_yrs", "mmse_bl"]
+CONT_COVARS = ["age_at_fmri", "edu", "mmse_followup_yrs", "mmse_bl", "mmse_n_visits"]
 
 AXIS_LABELS = {
     "baseline_tau": "Baseline tau (SUVR)",
@@ -37,16 +37,18 @@ AXIS_LABELS = {
 
 # (predictor, model label in the MMSE table)
 PANELS = [
-    ("baseline_tau", "MMSE change ~ baseline tau"),
-    ("tau_change",   "MMSE change ~ tau change"),
+    ("tau_change", "MMSE change ~ tau change"),
 ]
+
+# Predictors held in the model alongside the plotted one, matching the joint MMSE model
+JOINT_PREDICTORS = ["baseline_tau", "tau_change", "amyloid"]
 
 
 def panel_frame(predictor: str) -> pd.DataFrame:
     """Loads the complete-case frame for one panel by reusing the tau script loader.
 
-    Only the predictor of interest is kept alongside the outcome, so each
-    panel matches the complete-case sample of its own model.
+    Every joint-model predictor is kept, so the frame matches the complete-case sample
+    of the joint model regardless of which one is plotted.
 
     Args:
         predictor (str): Short name of the predictor for this panel.
@@ -54,7 +56,7 @@ def panel_frame(predictor: str) -> pd.DataFrame:
     Returns:
         pd.DataFrame: A complete-case baseline frame with z-scored continuous columns.
     """
-    scatter.COLS = {k: SOURCES[k] for k in ("mmse_change", predictor, "amyloid")}
+    scatter.COLS = {k: SOURCES[k] for k in ["mmse_change"] + JOINT_PREDICTORS}
     scatter.CONT_COVARS = CONT_COVARS
     return load_frame()
 
@@ -68,18 +70,22 @@ def main() -> None:
     for predictor, model in PANELS:
         df = panel_frame(predictor)
         n = len(df)
-        x = residualize(df, predictor, ["amyloid"])
-        y = residualize(df, "mmse_change", ["amyloid"])
+        # Residualize on the other joint-model predictors so the drawn slope
+        # matches the beta the joint model reports for this predictor
+        others = [p for p in JOINT_PREDICTORS if p != predictor]
+        x = residualize(df, predictor, others)
+        y = residualize(df, "mmse_change", others)
         xlabel = f"{AXIS_LABELS[predictor]}"
         ylabel = f"{AXIS_LABELS['mmse_change']}"
         label  = f"{AXIS_LABELS[predictor].split(' (')[0]} vs MMSE change, adjusted"
 
         beta, p = float(mmse.loc[model, "beta"]), float(mmse.loc[model, "p_raw"])
+        ci = (float(mmse.loc[model, "ci_lo"]), float(mmse.loc[model, "ci_hi"]))
         # Sanity check: the slope of the drawn line should equal the standardized beta from the table.
         slope = float(np.polyfit(x, y, 1)[0])
         print(f"  {label}: n={n}  table beta={beta:+.3f}  p={p:.4g}  (drawn slope={slope:+.3f})")
         panels.append(_joint_panel(x, y, df["diagnosis"].to_numpy(), xlabel, ylabel,
-                                   n, beta, p))
+                                   n, beta, p, ci))
 
     save_panel_figure(panels, FIG_DIR / "mmse_change_scatter_meta.png")
 
