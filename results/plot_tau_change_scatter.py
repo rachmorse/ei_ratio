@@ -16,7 +16,7 @@ import statsmodels.formula.api as smf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hurst_tau_interaction_brain import load_base, zscore, PET_FOLLOWUP
+from hurst_tau_interaction_brain import load_base, zscore, PET_FOLLOWUP, PET_N_VISITS
 
 FIG_DIR   = REPO_ROOT / "figures"
 TABLE_CSV = REPO_ROOT / "tables/meta_temporal_models.csv"
@@ -29,12 +29,12 @@ COLS = {
 }
 
 # Covariates shared by both residualization models 
-CONT_COVARS = ["age_at_fmri", "edu", PET_FOLLOWUP]
+CONT_COVARS = ["age_at_fmri", "edu", PET_FOLLOWUP, PET_N_VISITS]
 CAT_COVARS  = ["diagnosis", "sex", "cohort"]
 
 # Readable axis labels
 AXIS_LABELS = {
-    "amyloid":      "Amyloid (centiloids)",
+    "amyloid":      "Baseline amyloid (centiloids)",
     "baseline_tau": "Baseline tau (SUVR)", 
     "tau_change":   "Annual tau change (SUVR/yr)",
 }
@@ -104,7 +104,8 @@ def _format_p(p: float) -> str:
 
 
 def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
-                 ylabel: str, n: int, beta: float, p: float) -> np.ndarray:
+                 ylabel: str, n: int, beta: float, p: float,
+                 ci: tuple = None) -> np.ndarray:
     """Renders one regression jointplot, with different shapes by diagnosis, to an image array.
 
     Args:
@@ -116,6 +117,9 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
         n (int): Number of subjects plotted (shown in the annotation box).
         beta (float): Standardized regression coefficient from the meta model table.
         p (float): Raw p-value from the meta model table.
+        ci (tuple): The (lo, hi) confidence intervals from the same table row. When
+            given, the figure CI band is drawn from the table data instead of seaborn's bootstrap.
+            Ensures the CI band and the annotated p-value come from the same fit.
 
     Returns:
         np.ndarray: An HxWx4 RGBA float image array of the rendered jointplot.
@@ -124,7 +128,14 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
     grid.ax_joint.axhline(0, color=REF_COLOR, linewidth=0.8, zorder=0)
     grid.ax_joint.axvline(0, color=REF_COLOR, linewidth=0.8, zorder=0)
     sns.regplot(x=x, y=y, ax=grid.ax_joint, scatter=False, color=REG_COLOR,
-                line_kws=dict(linewidth=2))
+                ci=None if ci else 95, line_kws=dict(linewidth=2))
+    if ci:
+        # Both axes are residuals, so the line runs through the origin
+        # The band is the beta CI fanned out over x
+        xs = np.linspace(x.min(), x.max(), 100)
+        edges = np.vstack([ci[0] * xs, ci[1] * xs])
+        grid.ax_joint.fill_between(xs, edges.min(axis=0), edges.max(axis=0),
+                                   color=REG_COLOR, alpha=0.15, linewidth=0)
     sns.scatterplot(x=x, y=y, style=dx, style_order=DX_ORDER, markers=DX_MARKERS,
                     color=POINT_COLOR, ax=grid.ax_joint, s=28, alpha=0.5,
                     edgecolor="none")
@@ -154,15 +165,18 @@ def save_panel_figure(panels: list, out_path: Path) -> None:
         panels (list): List of HxWx4 image arrays, one per analysis.
         out_path (Path): Path to write the combined PNG.
     """
-    ncols = 2
+    ncols = min(len(panels), 2)
     nrows = math.ceil(len(panels) / ncols)
     fig, axes = plt.subplots(nrows, ncols, figsize=(ncols * 5.2, nrows * 5.2))
     axes = np.atleast_1d(axes).ravel()
     for ax in axes:
         ax.axis("off")
-    for ax, panel, letter in zip(axes, panels, "ABCDEFGH"):
+    # No letter for a single panel 
+    letters = "" if len(panels) == 1 else "ABC"
+    for ax, panel, letter in zip(axes, panels, letters or [None]):
         ax.imshow(panel)
-        ax.set_title(letter, loc="left", fontweight="bold", fontsize=16, y=0.94, pad=0)
+        if letter:
+            ax.set_title(letter, loc="left", fontweight="bold", fontsize=16, y=0.94, pad=0)
     fig.tight_layout()
     fig.savefig(out_path, dpi=200, bbox_inches="tight")
     plt.close(fig)
@@ -187,10 +201,11 @@ def main() -> None:
         label  = f"{AXIS_LABELS[predictor].split(' (')[0]} vs tau change, adjusted"
 
         beta, p = float(meta.loc[model, "beta"]), float(meta.loc[model, "p_raw"])
+        ci = (float(meta.loc[model, "ci_lo"]), float(meta.loc[model, "ci_hi"]))
         # Sanity check: the slope of the drawn variable line should equal the standardized beta from the table.
         slope = float(np.polyfit(x, y, 1)[0])
         print(f"  {label}: table beta={beta:+.3f}  p={p:.4g}  (drawn slope={slope:+.3f})")
-        panels.append(_joint_panel(x, y, dx, xlabel, ylabel, n, beta, p))
+        panels.append(_joint_panel(x, y, dx, xlabel, ylabel, n, beta, p, ci))
 
     save_panel_figure(panels, FIG_DIR / "tau_change_scatter_meta.png")
 
