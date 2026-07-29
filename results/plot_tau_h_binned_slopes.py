@@ -161,7 +161,7 @@ def panel(ax: plt.Axes, df: pd.DataFrame, lines: list, norm: Normalize,
         lines (list): Predicted lines from binned_lines.
         norm (Normalize): The H to colour normalisation, shared with the colourbar.
         beta (float): Standardized interaction beta from the meta model table.
-        p (float): Interaction p-value from the meta model table.
+        p (float): FDR-corrected interaction p-value from the meta model table.
     """
     ax.set_axisbelow(True)
     ax.grid(True, color="0.88", linewidth=0.7)
@@ -179,7 +179,7 @@ def panel(ax: plt.Axes, df: pd.DataFrame, lines: list, norm: Normalize,
     ax.tick_params(labelsize=12)
     ax.text(0.05, 0.95,
             rf"H $\times$ baseline tau: $\beta = {beta:.2f}$, "
-            rf"$p = {_format_p(p)}$, $n = {len(df)}$",
+            rf"$p_{{FDR}} = {_format_p(p)}$, $n = {len(df)}$",
             transform=ax.transAxes, va="top", ha="left", fontsize=13,
             bbox=dict(boxstyle="round", facecolor=BOX_BLUE, edgecolor="none"))
 
@@ -206,7 +206,7 @@ def make_figure(df: pd.DataFrame, lines: list, beta: float, p: float,
         df (pd.DataFrame): The complete-case meta ROI frame.
         lines (list): Predicted lines from binned_lines.
         beta (float): Standardized interaction beta from the meta model table.
-        p (float): Interaction p-value from the meta model table.
+        p (float): FDR-corrected interaction p-value from the meta model table.
         out_path (Path): Destination PNG path.
 
     Returns:
@@ -273,7 +273,7 @@ def make_brain_figure(df: pd.DataFrame, lines: list, beta: float, p: float,
         df (pd.DataFrame): The complete-case meta ROI frame.
         lines (list): Predicted lines from binned_lines.
         beta (float): Standardized interaction beta from the meta model table.
-        p (float): Interaction p-value from the meta model table.
+        p (float): FDR-corrected interaction p-value from the meta model table.
         out_path (Path): Destination PNG path.
         style (str): yabplot rendering style.
 
@@ -364,7 +364,7 @@ def main() -> None:
 
     meta = pd.read_csv(TABLE_CSV).set_index("model")
     beta = float(meta.loc[INTERACTION_MODEL, "beta"])
-    p    = float(meta.loc[INTERACTION_MODEL, "p_raw"])
+    p    = float(meta.loc[INTERACTION_MODEL, "p_fdr"])
     make_figure(df, lines, beta, p, FIG_DIR / "tau_h_binned_slopes_meta.png")
     make_brain_figure(df, lines, beta, p, FIG_DIR / "tau_h_binned_slopes_meta_brain.png")
 
