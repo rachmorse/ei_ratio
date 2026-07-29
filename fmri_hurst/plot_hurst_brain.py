@@ -21,6 +21,7 @@ COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ["bacs", "adni"
 SESSIONS: list[Literal["1", "2"]] = ["1"]
 VMIN     = None                       # Set to None to use data min
 VMAX     = None                       # Set to None to use data max
+SUBCORT  = False                      # Set to False to render cortex only (DK atlas)
 CMAP     = "coolwarm"                 # Colormap for the cortical and subcortical surfaces
 STYLE    = "matte"                    # yabplot rendering style
 
@@ -277,7 +278,7 @@ def plot_hurst_surface(
         hurst_dir (Path): Directory containing per-subject *_hurst_results.csv files.
         output_dir (Path): Directory where the output PNG is saved.
         sessions (list): List of session strings (e.g. ["1"]) to include. None includes all.
-        vmin/vmax:      Colormap range. Defaults to data min/max.
+        vmin/vmax:      Colormap range. Defaults to the min/max of the rendered ROIs.
         cmap (str): Matplotlib colormap name.
         cortical_atlas (str): yabplot atlas identifier.
         style (str): yabplot rendering style.
@@ -305,10 +306,14 @@ def plot_hurst_surface(
     roi_names = dk_roi_names(include_subcortical=True) if is_dk else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 
+    # Scale the colormap to only the ROIs rendered (allows subcortical exclusion)
+    plotted_H = np.array([roi_hurst[r] for r in yab_cortical_regions + yab_subcortical_regions
+                          if r in roi_hurst])
+
     if vmin is None:
-        vmin = float(mean_H.min())
+        vmin = float(plotted_H.min())
     if vmax is None:
-        vmax = float(mean_H.max())
+        vmax = float(plotted_H.max())
 
     print(f"  Hurst range: {vmin:.3f} – {vmax:.3f}")
 
@@ -439,5 +444,6 @@ if __name__ == "__main__":
         cortical_atlas=ATLAS_YABPLOT[ATLAS],
         cmap=CMAP,
         style=STYLE,
+        include_subcortical=SUBCORT,
         keep_ids=final_cohort_ids(),
     )
