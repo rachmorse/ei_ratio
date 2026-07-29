@@ -51,7 +51,7 @@ BOX_COLOR   = "#b0c4de"         # annotation box fill
 REF_COLOR   = "0.7"             # zero reference lines
 
 PANELS = [
-    ("amyloid",      ["baseline_tau"], "Tau change ~ amyloid"),
+    ("amyloid",      ["baseline_tau"], "Tau change ~ baseline amyloid"),
     ("baseline_tau", ["amyloid"],      "Tau change ~ baseline tau"),
 ]
 
