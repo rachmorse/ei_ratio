@@ -1,0 +1,660 @@
+#!/usr/bin/env python3
+"""Fits all analysis models and writes the results tables to CSV for the R Markdown write-up."""
+import re
+import sys
+from functools import lru_cache
+from pathlib import Path
+
+import numpy as np
+import pandas as pd
+import statsmodels.formula.api as smf
+from statsmodels.stats.multitest import multipletests
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(REPO_ROOT))
+sys.path.insert(0, str(REPO_ROOT / "fmri_hurst"))
+from plot_hurst_brain import DK_ATLAS_FILE, dk_roi_names
+
+
+# ---------------------------------------------------------------------------
+# Configuration
+# ---------------------------------------------------------------------------
+DATA_PATH    = str(REPO_ROOT / "data/compiled_dataset.csv")
+ATLASES      = ["dk"]
+ATLAS_TITLE  = {"dk": "Desikan-Killiany"}
+TABLE_DIR    = REPO_ROOT / "tables"     # CSV result tables for the R Markdown write-up
+
+TABLE_COLS   = ["atlas", "roi", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n",
+                "mean_outcome"]
+META_TABLE_COLS = ["model", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n"]
+META_SENS_COLS  = ["sample", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
+
+# Percentiles of H at which the baseline-tau slope is reported in raw units
+META_SLOPE_PERCENTILES = [10, 50, 90]
+META_SLOPE_COLS = ["percentile", "h", "slope_per_suvr", "se", "ci_lo", "ci_hi", "p_raw",
+                   "slope_per_sd", "n"]
+
+# Meta temporal ROI columns, renamed to short model names
+META_RENAME = {
+    "hurst_meta_temporal":       "H",
+    "suvr_meta_temporal":        "baseline_tau",
+    "suvr_change_meta_temporal": "suvr_change",
+}
+
+
+# ---------------------------------------------------------------------------
+# Model definitions
+# Every model the script fits is stated here. The comments give the table each
+# one becomes in results/results.Rmd
+# ---------------------------------------------------------------------------
+
+# Per-ROI models, fit in all 68 Desikan-Killiany regions:
+ROI_SPECS = [
+    ("suvr_change",  "H * baseline_tau", "H:baseline_tau", "interaction_wholecohort.csv", True),   # Table 5
+    ("suvr_change",  "baseline_tau",     "baseline_tau",   "baselinetau_tauchange.csv",   False),  # p_fdr range, text
+    ("suvr_change",  "H",                "H",              "hurst_tauchange_top.csv",     False),  # min p_fdr, text
+    ("baseline_tau", "H",                "H",              "hurst_baselinetau_top.csv",   False),  # min p_fdr, text
+]
+
+# Meta ROI models: 
+META_SPECS = [
+    ("amyloid_centiloids", "H",                "H",                    "Baseline amyloid ~ H"),
+    ("baseline_tau", "H",                      "H",                    "Baseline tau ~ H"),
+    ("suvr_change",  "H",                      "H",                    "Tau change ~ H"),
+    ("suvr_change",  "baseline_tau",           "baseline_tau",         "Tau change ~ baseline tau"),
+    ("suvr_change",  "baseline_tau",           "amyloid_centiloids",   "Tau change ~ baseline amyloid"),
+    ("suvr_change",  "H * baseline_tau",       "H:baseline_tau",       "Tau change ~ baseline tau × H"),
+    ("suvr_change",  "H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ baseline amyloid × H"),
+]   # Tables 2 and 3
+# Models where amyloid should be dropped from covariates list
+META_DROP_AMYLOID = {"Baseline amyloid ~ H", "Tau change ~ baseline amyloid × H"}
+
+# MMSE change models: 
+MMSE_SPECS = [
+    ("mmse_slope", "baseline_tau + suvr_change", "baseline_tau",       "MMSE change ~ baseline tau"),
+    ("mmse_slope", "baseline_tau + suvr_change", "suvr_change",        "MMSE change ~ tau change"),
+    ("mmse_slope", "baseline_tau + suvr_change", "amyloid_centiloids", "MMSE change ~ baseline amyloid"),
+    ("mmse_slope", "H + suvr_change",         "H",                    "MMSE change ~ H"),
+    ("mmse_slope", "H * suvr_change",         "H:suvr_change",        "MMSE change ~ tau change × H"),
+]   # Table 6
+
+
+# FDR grouping, anything not listed is reported uncorrected
+FAMILIES = {
+    "Hurst exponent and pathology": ["Baseline amyloid ~ H",
+                                     "Baseline tau ~ H",
+                                     "Tau change ~ H"],
+    "Hurst exponent moderation":    ["Tau change ~ baseline tau × H",
+                                     "Tau change ~ baseline amyloid × H"],
+    "Cognition":                    ["MMSE change ~ H",
+                                     "MMSE change ~ tau change × H"],
+}
+
+# ---------------------------------------------------------------------------
+# Covariates and FDR settings
+# ---------------------------------------------------------------------------
+CONTINUOUS  = ["amyloid_centiloids", "age_at_fmri", "edu"]
+CATEGORICAL = ["diagnosis", "sex", "cohort"]
+
+# Extra covariates added when the outcome is a slope
+PET_FOLLOWUP   = "pet_followup_yrs"
+PET_N_VISITS   = "pet_n_visits"
+OUTCOME_COVARS = {
+    "suvr_change": [PET_FOLLOWUP, PET_N_VISITS],
+    "mmse_slope":  ["mmse_followup_yrs", "mmse_bl", "mmse_n_visits"],
+}
+
+FDR_METHOD = "fdr_bh"
+FDR_ALPHA  = 0.05
+
+
+# ---------------------------------------------------------------------------
+# Shared helpers: standardizing, formulas, result rows and FDR correction
+# ---------------------------------------------------------------------------
+
+def zscore(series: pd.Series) -> pd.Series:
+    """Standardizes a given variable.
+
+    Args:
+        series (pd.Series): Numeric values to standardize.
+
+    Returns:
+        pd.Series: The standardized series.
+
+    Raises:
+        ValueError: If the series is constant or entirely missing, which would otherwise
+            propagate silently as all-NaN.
+    """
+    sd = series.std(ddof=0)
+    if not np.isfinite(sd) or sd == 0:
+        raise ValueError(f"Cannot standardize {series.name!r}: SD is {sd}")
+    return (series - series.mean()) / sd
+
+
+def model_formula(terms: str, outcome: str, categorical: list = None,
+                  extra_cont: list = None) -> str:
+    """Builds the full model formula: outcome ~ terms + all covariates.
+
+    Args:
+        terms (str): The predictor term(s) of interest, e.g. "H * baseline_tau" or "H".
+        outcome (str): The dependent-variable column name.
+        categorical (list): Categorical covariates to adjust for (defaults to CATEGORICAL).
+        extra_cont (list): Extra continuous covariates, e.g. from OUTCOME_COVARS.
+
+    Returns:
+        str: The patsy formula string, with continuous and categorical covariates appended.
+    """
+    categorical = CATEGORICAL if categorical is None else categorical
+    covariates = CONTINUOUS + (extra_cont or []) + [f"C({c})" for c in categorical]
+    return f"{outcome} ~ {terms} + " + " + ".join(covariates)
+
+
+def _result_row(roi_name: str, fit, term: str, mean_outcome: float) -> dict:
+    """Extracts the standardized stats for one model term into a result row.
+
+    Args:
+        roi_name (str): The ROI's anatomical name.
+        fit: A fitted statsmodels OLS result.
+        term (str): The design-matrix term to report (e.g. "H:baseline_tau" or "H").
+        mean_outcome (float): Mean of the outcome in raw units over the ROI's complete cases.
+
+    Returns:
+        dict: The ROI name, beta, 95% CI, raw p-value, model R^2, n and mean outcome.
+    """
+    ci_lo, ci_hi = fit.conf_int().loc[term]
+    return {
+        "roi":   roi_name,
+        "beta":  fit.params[term],
+        "ci_lo": ci_lo,
+        "ci_hi": ci_hi,
+        "p_raw": fit.pvalues[term],
+        "r2":    fit.rsquared,
+        "n":     int(fit.nobs),
+        "mean_outcome": mean_outcome,   # To consider the raw data for SUVR change on odd result
+    }
+
+
+def _fdr_frame(rows: list) -> pd.DataFrame:
+    """Assembles per-ROI result rows into an FDR-corrected, p-sorted frame.
+    For models with multiple ROIs in the same atlas.
+
+    Args:
+        rows (list): Result dicts from _result_row, one per ROI.
+
+    Returns:
+        pd.DataFrame: A results data frame with an added p_fdr column, sorted by raw p-value.
+    """
+    if not rows:
+        raise ValueError("No ROI fits to correct: every ROI failed or none were resolved.")
+    res = pd.DataFrame(rows)
+    res["p_fdr"] = multipletests(res["p_raw"], method=FDR_METHOD)[1]
+    return res.sort_values("p_raw").reset_index(drop=True)
+
+
+def _fdr_family(res: pd.DataFrame) -> pd.DataFrame:
+    """Corrects p-values within each family in FAMILIES, in table order.
+    For models investigating similar questions. 
+
+    Args:
+        res (pd.DataFrame): A meta ROI results frame with model and p_raw columns.
+
+    Returns:
+        pd.DataFrame: The same frame with a p_fdr column, NaN where uncorrected.
+
+    Raises:
+        ValueError: If a family is only partly present in the frame.
+    """
+    res = res.copy()
+    res["p_fdr"] = np.nan
+    for family, models in FAMILIES.items():
+        in_family = res["model"].isin(models)
+        if in_family.any():
+            if in_family.sum() != len(models):
+                raise ValueError(f"FDR family '{family}' is missing models from this table")
+            res.loc[in_family, "p_fdr"] = multipletests(
+                res.loc[in_family, "p_raw"], method=FDR_METHOD)[1]
+    return res
+
+
+def print_section(heading: str) -> None:
+    """Prints a banner naming the write-up table or text a block of results feeds.
+
+    Args:
+        heading (str): The section heading, e.g. "Table 5. Interaction across the cortex".
+    """
+    print(f"\n{'=' * 88}\n{heading}\n{'=' * 88}")
+
+
+def print_result(res: pd.DataFrame, title: str, formula: str) -> None:
+    """Prints a results table with its full model formula and FDR summary.
+
+    Args:
+        res (pd.DataFrame): A results frame from run_analysis / run_single (sorted by raw p).
+        title (str): A short label for the block (e.g. atlas or subgroup name).
+        formula (str): The full model formula fit for every ROI in the block.
+    """
+    if res.empty:
+        print(f"\n{title} — no regions fit")
+        return
+    n_sig = int((res["p_fdr"] < FDR_ALPHA).sum())
+    lo, hi = res["n"].min(), res["n"].max()
+    n_txt = f"{lo}" if lo == hi else f"{lo}-{hi}"
+    print(f"\n{title} — n={n_txt}, {n_sig} / {len(res)} regions "
+          f"FDR-sig (q < {FDR_ALPHA})  [top 10 by raw p]")
+    print(f"  model: {formula}")
+    with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
+        print(res.head(10).to_string(index=False))
+
+
+# ---------------------------------------------------------------------------
+# Data loading
+# ---------------------------------------------------------------------------
+
+@lru_cache(maxsize=1)
+def _read_base() -> pd.DataFrame:
+    """Reads DATA_PATH once and builds the baseline frame, cached across calls."""
+    if not Path(DATA_PATH).exists():
+        raise FileNotFoundError(
+            f"Compiled dataset not found: {DATA_PATH}\n"
+            "Build it with pet_suvr/compile_dataset.py (see README.md)."
+        )
+    df = pd.read_csv(DATA_PATH, low_memory=False)
+    span    = df.groupby("id")["time"].max()
+    n_scans = df.groupby("id").size()
+    base = df[df["timepoint"] == 1].copy()
+    # NaN for single-scan subjects, which drops them from every slope model
+    base[PET_FOLLOWUP] = base["id"].map(span).where(lambda s: s > 0)
+    base[PET_N_VISITS] = base["id"].map(n_scans).where(base[PET_FOLLOWUP].notna())
+    return base
+
+
+def load_base() -> pd.DataFrame:
+    """Loads the baseline rows.
+
+    Returns:
+        pd.DataFrame: The baseline-timepoint rows of the compiled dataset.
+    """
+    return _read_base().copy()
+
+
+# ---------------------------------------------------------------------------
+# Per-ROI models (ROI_SPECS), fit in every Desikan-Killiany region
+# ---------------------------------------------------------------------------
+
+def resolve_rois(atlas: str) -> list:
+    """Matches SUVR outcome and Hurst predictor ROIs by anatomical name.
+
+    Args:
+        atlas (str): Atlas identifier ("dk").
+
+    Returns:
+        list: Dicts with keys name, outcome_index and predictor_index (1-based
+            column indices) for every ROI present in both maps.
+    """
+    outcome_names   = dk_roi_names(DK_ATLAS_FILE, include_subcortical=False)  # 68 cortical
+    predictor_names = dk_roi_names(DK_ATLAS_FILE, include_subcortical=True)   # 82 incl. subcortical
+    pred_idx = {name: i for i, name in enumerate(predictor_names, start=1)}
+    return [{"name": name, "outcome_index": i, "predictor_index": pred_idx[name]}
+            for i, name in enumerate(outcome_names, start=1) if name in pred_idx]
+
+
+def fit_roi(base: pd.DataFrame, roi: dict, atlas: str, outcome: str, terms: str,
+            term: str) -> dict:
+    """Fits one per-ROI model (outcome ~ terms + covariates) and reports on one term.
+
+    All continuous terms are z-scored across the complete cases for this ROI.
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        roi (dict): A ROI entry from resolve_rois.
+        atlas (str): Atlas identifier ("dk").
+        outcome (str): "suvr_change" or "baseline_tau".
+        terms (str): Predictor term(s), e.g. "H" or "H * baseline_tau".
+        term (str): The design-matrix term to report (e.g. "H:baseline_tau").
+
+    Returns:
+        dict: The ROI name, beta, 95% CI, raw p-value, R^2 and n.
+    """
+    col = {
+        "suvr_change":  f"suvr_change_{atlas}_{roi['outcome_index']}",
+        "baseline_tau": f"suvr_{atlas}_{roi['outcome_index']}",
+        "H":            f"hurst_{atlas}_{roi['predictor_index']}",
+    }
+    term_vars = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", terms)
+    src = {"y": col[outcome], **{v: col[v] for v in term_vars}}
+    extra = OUTCOME_COVARS.get(outcome, [])
+    work = base[list(src.values()) + CONTINUOUS + extra + CATEGORICAL].dropna().copy()
+
+    # Rename the columns to the short names used in the formula
+    work = work.rename(columns={v: k for k, v in src.items()})
+    mean_outcome = work["y"].mean() 
+
+    # Z-score every continuous term across the complete cases for this ROI
+    for c in ["y"] + term_vars + CONTINUOUS + extra:
+        work[c] = zscore(work[c])
+
+    # Fit the model and return the stats for the term of interest
+    fit = smf.ols(model_formula(terms, "y", CATEGORICAL, extra), data=work).fit()
+    return _result_row(roi["name"], fit, term, mean_outcome)
+
+
+def run_roi(atlas: str, outcome: str, terms: str, term: str) -> pd.DataFrame:
+    """Fits one ROI_SPECS model in every ROI of the atlas and FDR-corrects across them.
+
+    Args:
+        atlas (str): Atlas identifier ("dk").
+        outcome (str): "suvr_change" or "baseline_tau".
+        terms (str): Predictor term(s), e.g. "H" or "H * baseline_tau".
+        term (str): The design-matrix term to report.
+
+    Returns:
+        pd.DataFrame: A results frame (roi, beta, ci_lo, ci_hi, p_raw, r2, n, p_fdr)
+            sorted by raw p-value.
+    """
+    base = load_base()
+    return _fdr_frame([fit_roi(base, roi, atlas, outcome, terms, term)
+                       for roi in resolve_rois(atlas)])
+
+
+# ---------------------------------------------------------------------------
+# Meta temporal ROI models (META_SPECS, MMSE_SPECS) and their sensitivity analyses
+# ---------------------------------------------------------------------------
+
+def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str,
+             drop_amyloid: bool = False, zscore_by: str = None) -> dict:
+    """Fits one meta temporal ROI model and returns the stats for the term of interest.
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame (one row per subject).
+        outcome (str): Outcome column ("amyloid_centiloids", "baseline_tau" or "suvr_change").
+        terms (str): Predictor term(s), e.g. "H" or "H * baseline_tau".
+        term (str): The design-matrix term to report (e.g. "H:baseline_tau").
+        label (str): Readable model name for the table.
+        drop_amyloid (bool): Drops amyloid from the covariates when it is the outcome or
+            the predictor of interest.
+        zscore_by (str): Optional grouping column to standardize within (e.g. "cohort"),
+            so every term is in its own group's SD units. Defaults to pooling the sample.
+
+    Returns:
+        dict: The model label, beta, 95% CI, raw p-value, R^2, n and the fitted formula.
+    """
+    continuous = [c for c in CONTINUOUS if not (drop_amyloid and c == "amyloid_centiloids")]
+    continuous = continuous + OUTCOME_COVARS.get(outcome, [])
+    work = base.rename(columns=META_RENAME)
+
+    term_vars = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", terms)
+    cols = list({outcome, *term_vars} | set(continuous) | set(CATEGORICAL))
+    work = work[cols].dropna().copy()
+
+    for col in {outcome, *term_vars} | set(continuous):
+        work[col] = (work.groupby(zscore_by)[col].transform(zscore) if zscore_by
+                     else zscore(work[col]))
+
+    formula = f"{outcome} ~ " + " + ".join([terms] + continuous +
+                                           [f"C({c})" for c in CATEGORICAL])
+    fit = smf.ols(formula, data=work).fit()
+    ci_lo, ci_hi = fit.conf_int().loc[term]
+    return {"model": label, "beta": fit.params[term], "ci_lo": ci_lo, "ci_hi": ci_hi,
+            "p_raw": fit.pvalues[term], "r2": fit.rsquared, "n": int(fit.nobs),
+            "formula": formula}
+
+
+def run_meta(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Fits the meta temporal ROI models in META_SPECS (no FDR, single ROI).
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: A results frame with one row per model, in table display order.
+    """
+    base = load_base() if base is None else base
+    rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
+            for o, t, term, lab in META_SPECS]
+    return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
+
+
+def run_mmse(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Fits the MMSE change models on the meta temporal ROI (no FDR, single ROI).
+
+    MMSE change is the annual slope from the MMSE closest to the fMRI, added by
+    pet_suvr/add_mmse.py, so subjects with fewer than two MMSE visits drop out.
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: A results frame with one row per model, in table display order.
+    """
+    base = load_base() if base is None else base
+    rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
+            for o, t, term, lab in MMSE_SPECS]
+    return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
+
+# ---------------------------------------------------------------------------
+# Sensitivity analyses
+# ---------------------------------------------------------------------------
+
+def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Refits every meta ROI and MMSE model with each term standardized within cohort.
+
+    Same models, covariates and FDR families as the main analysis, but each continuous
+    term is z-scored inside its own cohort rather than across the pooled sample. 
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: A results frame with one row per model, ordered as the same models are
+            presented in Tables 2, 3 and 6.
+    """
+    base = load_base() if base is None else base
+    # Match the order from the main results
+    order = ["Tau change ~ baseline tau", "Tau change ~ baseline amyloid", "Baseline amyloid ~ H",
+             "Baseline tau ~ H", "Tau change ~ H", "Tau change ~ baseline tau × H",
+             "Tau change ~ baseline amyloid × H"] + [spec[3] for spec in MMSE_SPECS]
+    specs = sorted(META_SPECS + MMSE_SPECS, key=lambda spec: order.index(spec[3]))
+    rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
+                     zscore_by="cohort")
+            for o, t, term, lab in specs]
+    return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
+
+
+def run_meta_simple_slopes(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Evaluates the baseline-tau slope at percentiles of H, in raw units.
+
+    The interaction is refit without z-scoring, so the slope reads as SUVR/year
+    of tau change per SUVR of baseline tau. 
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: One row per percentile in META_SLOPE_PERCENTILES, with the H value
+            there, the slope per SUVR with its SE, CI and p, and the slope per SD.
+    """
+    base = load_base() if base is None else base
+    continuous = CONTINUOUS + OUTCOME_COVARS["suvr_change"]
+    work = base.rename(columns=META_RENAME)
+    work = work[["suvr_change", "H", "baseline_tau"] + continuous + CATEGORICAL].dropna()
+
+    formula = ("suvr_change ~ H * baseline_tau + "
+               + " + ".join(continuous + [f"C({c})" for c in CATEGORICAL]))
+    fit = smf.ols(formula, data=work).fit()
+    tau_sd = work["baseline_tau"].std(ddof=0)
+
+    rows = []
+    for pct in META_SLOPE_PERCENTILES:
+        h = work["H"].quantile(pct / 100)
+        # Slope of tau change on baseline tau at this level of H
+        contrast = pd.Series(0.0, index=fit.params.index)
+        contrast["baseline_tau"]   = 1.0
+        contrast["H:baseline_tau"] = h
+        test = fit.t_test(contrast.to_numpy())
+        slope = float(np.squeeze(test.effect))
+        ci_lo, ci_hi = np.squeeze(test.conf_int())
+        rows.append({"percentile": pct, "h": h, "slope_per_suvr": slope,
+                     "se": float(np.squeeze(test.sd)), "ci_lo": float(ci_lo),
+                     "ci_hi": float(ci_hi), "p_raw": float(np.squeeze(test.pvalue)),
+                     "slope_per_sd": slope * tau_sd, "n": int(fit.nobs),
+                     "formula": formula})
+    return pd.DataFrame(rows)[META_SLOPE_COLS + ["formula"]]
+
+
+def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Refits the H x baseline-tau meta interaction across robustness subsamples (e.g. amyloid-positive only).
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: A frame with one row per subsample for the H:baseline_tau interaction term.
+    """
+    base = load_base() if base is None else base
+    tau = base["suvr_meta_temporal"]
+    median = tau.median()
+    genotyped = base["apoe_e4"].notna()
+    carrier = base["apoe_e4"].str.contains("E4", na=False)
+    samples = [
+        ("Whole cohort",         base),
+        ("ADNI",                 base[base["cohort"] == "adni"]),
+        ("BACS",                 base[base["cohort"] == "bacs"]),
+        ("Cognitively normal",   base[base["diagnosis"] == "CN"]),
+        ("Amyloid-positive",     base[base["amyloid_status"] == 1]),
+        ("APOE e4 carrier",      base[carrier]),
+        ("APOE e4 non-carrier",  base[genotyped & ~carrier]),
+        ("High baseline tau",    base[tau > median]),
+        ("Low baseline tau",     base[tau < median]),
+    ]
+    rows = []
+    for name, subset in samples:
+        r = fit_meta(subset, "suvr_change", "H * baseline_tau", "H:baseline_tau", name)
+        r["sample"] = r.pop("model")
+        rows.append(r)
+    return pd.DataFrame(rows)[META_SENS_COLS + ["formula"]]
+
+
+# ---------------------------------------------------------------------------
+# Printing and CSV export
+# ---------------------------------------------------------------------------
+
+def print_formulas(res: pd.DataFrame, key: str = "model") -> None:
+    """Prints the formula fit for each row, grouped so a shared formula is printed once.
+
+    Args:
+        res (pd.DataFrame): Any results frame carrying a formula column.
+        key (str): Column naming the rows (e.g. "model", "sample").
+    """
+    groups = list(res.groupby("formula", sort=False))
+    if len(groups) == 1:
+        print(f"  model: {groups[0][0]}")
+        return
+    for formula, rows in groups:
+        print(f"  {', '.join(rows[key].astype(str))}:")
+        print(f"    model: {formula}")
+
+
+def print_frame(res: pd.DataFrame, key: str = "model") -> None:
+    """Prints the formulas above a results frame, then the frame without the formula column.
+
+    Args:
+        res (pd.DataFrame): Any results frame carrying a formula column.
+        key (str): Column naming the rows (e.g. "model", "sample").
+    """
+    print_formulas(res, key)
+    with pd.option_context("display.float_format", lambda v: f"{v:.3g}"):
+        print(res.drop(columns="formula").to_string(index=False))
+
+
+def print_meta(res: pd.DataFrame, label: str, out: Path, key: str = "model") -> None:
+    """Prints a meta ROI results frame with its formulas and writes it to CSV.
+
+    Args:
+        res (pd.DataFrame): A meta results frame from run_meta.
+        label (str): A short label for the block header.
+        out (Path): Destination CSV path.
+        key (str): Column naming the rows (e.g. "model", "sample").
+    """
+    print(f"\n{label}:")
+    if res.empty:
+        print("  no models fit")
+        return
+    print_frame(res, key)
+    res.drop(columns="formula").to_csv(out, index=False)
+    print(f"Saved table: {out}  ({len(res)} rows)")
+
+
+def export_table(res_by_parc: dict, out_file: Path, sig_only: bool = False) -> Path:
+    """Writes a tidy CSV of results for the R Markdown write-up.
+
+    Rows are sorted by raw p-value, keeping only the FDR-surviving ROIs
+    (p_fdr < FDR_ALPHA) when sig_only is set and every ROI otherwise.
+
+    Args:
+        res_by_parc (dict): Mapping of atlas identifier to its results frame.
+        out_file (Path): Destination CSV path.
+        sig_only (bool): If True, keep only FDR-significant ROIs.
+
+    Returns:
+        Path: The path to the saved CSV.
+    """
+    frames = []
+    for atlas, res in res_by_parc.items():
+        rows = res[res["p_fdr"] < FDR_ALPHA] if sig_only else res
+        rows = rows.sort_values("p_raw").copy()
+        rows.insert(0, "atlas", ATLAS_TITLE[atlas])
+        frames.append(rows[TABLE_COLS])
+    table = pd.concat(frames, ignore_index=True)
+    out_file.parent.mkdir(parents=True, exist_ok=True)
+    table.to_csv(out_file, index=False)
+    print(f"Saved table: {out_file}  ({len(table)} rows)")
+    return out_file
+
+
+# ---------------------------------------------------------------------------
+# Runs every model and writes the tables
+# ---------------------------------------------------------------------------
+
+def main() -> None:
+    """Fits every model in ROI_SPECS, META_SPEC, and MMSE_SPECS plus sensitivity analyses 
+    and writes the tables.
+    """
+    # Per-ROI models across the Desikan-Killiany atlas
+    print_section("Per-ROI models (ROI_SPECS), fit in every Desikan-Killiany region")
+    for outcome, terms, term, out_file, sig_only in ROI_SPECS:
+        res_by_atlas = {}
+        for atlas in ATLASES:
+            res = run_roi(atlas, outcome, terms, term)
+            res_by_atlas[atlas] = res
+            print_result(res, f"{outcome} ~ {terms} ({atlas})",
+                         model_formula(terms, outcome,
+                                       extra_cont=OUTCOME_COVARS.get(outcome, [])))
+        export_table(res_by_atlas, TABLE_DIR / out_file, sig_only=sig_only)
+
+    # Meta temporal ROI models (Tables 2 and 3)
+    print_section("Meta temporal ROI models (META_SPECS, MMSE_SPECS)")
+    print_meta(run_meta(), "Meta temporal ROI models",
+               TABLE_DIR / "meta_temporal_models.csv")
+
+    # MMSE change models on the meta temporal ROI (Table 6)
+    print_meta(run_mmse(), "MMSE change models (meta temporal ROI)",
+               TABLE_DIR / "mmse_change_models.csv")
+
+    # Every meta ROI and MMSE model refit with terms standardized within cohort (Table 7)
+    print_section("Sensitivity analyses")
+    print_meta(run_within_cohort_z(),
+               "Meta temporal ROI and MMSE models: standardized within cohort",
+               TABLE_DIR / "within_cohort_z_models.csv")
+    
+    # Interaction robustness across subsamples (Table 4)
+    print_meta(run_meta_sensitivity(), "Interaction robustness across subsamples",
+               TABLE_DIR / "meta_temporal_sensitivity.csv", key="sample")
+
+    # Baseline-tau slope at percentiles of H, in raw SUVR units (Figure 3 text)
+    print_meta(run_meta_simple_slopes(), "Meta temporal ROI baseline-tau slope across H",
+               TABLE_DIR / "meta_simple_slopes.csv", key="percentile")
+
+
+if __name__ == "__main__":
+    main()
