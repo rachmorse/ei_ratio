@@ -62,7 +62,7 @@
 - **Scripts:**
     - `meta_temporal_roi.py`: Builds a bilateral meta temporal ROI and extracts its Hurst exponent and tau SUVR.
     - `demographics_table.py`: Builds the Table 1 demographics table for the analysis cohort.
-    - `hurst_tau_interaction_brain.py`: Fits the per-ROI models relating H, baseline tau, and annual tau change writing FDR result tables (Tables 2 to 5) and surface figures.
+    - `fit_all_models.py`: Fits the per-ROI and meta temporal ROI models relating H, baseline tau, annual tau change and MMSE change, writing result tables.
     - `plot_tau_change_scatter.py`: Creates the Figure 2 scatterplots of meta temporal ROI annual tau change against amyloid and against baseline tau.
     - `plot_tau_h_binned_slopes.py`: Creates the Figure 3 plot of the baseline-tau slope on tau change within deciles of H, alongside the meta temporal ROI surface.
 - **`results.Rmd`**: R Markdown write-up that assembles the result tables and figures. Figure 1 comes from `plot_hurst_brain.py` and `plot_suvr_brain.py` in the folders above. Scripts write to the top-level `tables/` and `figures/` folders.
