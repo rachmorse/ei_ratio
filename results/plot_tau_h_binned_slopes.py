@@ -2,8 +2,8 @@
 """Binned slopes view of the H x baseline-tau interaction on annual tau change,
 for the meta temporal ROI.
 
-The adjusted interaction model tau_change ~ baseline_tau * H + covariates is fit once.
-H is then split into 10 bins, and each bin gets its own predicted tau_change ~ baseline_tau
+The adjusted interaction model suvr_change ~ baseline_tau * H + covariates is fit once.
+H is then split into 10 bins, and each bin gets its own predicted suvr_change ~ baseline_tau
 line: solid over the baseline tau values observed in that bin, and transparent where the
 line is extrapolated across the rest of the sample's baseline tau range.
 
@@ -24,7 +24,7 @@ import statsmodels.formula.api as smf
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(REPO_ROOT / "fmri_hurst"))
-import hurst_tau_interaction_brain as HB
+import fit_all_models as HB
 import yabplot as yab
 from plot_hurst_brain import _trim_whitespace, _crop_colorbar
 
@@ -41,8 +41,8 @@ BRAIN_FILL = to_hex(CMAP(0.85))      # meta ROI mask fill, from the colormap
 
 INTERACTION_MODEL = "Tau change ~ baseline tau × H"
 
-# Continuous covariates, matching the tau change model in hurst_tau_interaction_brain
-CONTINUOUS = HB.CONTINUOUS + HB.OUTCOME_COVARS["tau_change"]
+# Continuous covariates, matching the tau change model in fit_all_models
+CONTINUOUS = HB.CONTINUOUS + HB.OUTCOME_COVARS["suvr_change"]
 
 # Meta temporal ROIs as yabplot regions
 META_CORTICAL = [f"{h}_{r}" for h in ("L", "R")
@@ -55,11 +55,11 @@ def load_raw_frame() -> pd.DataFrame:
     """Loads the complete-case meta ROI frame in raw units.
 
     Returns:
-        pd.DataFrame: A baseline frame with tau_change, baseline_tau, H and the interaction
+        pd.DataFrame: A baseline frame with suvr_change, baseline_tau, H and the interaction
             covariates, one row per subject, no missing values.
     """
     base = HB.load_base().rename(columns=HB.META_RENAME)
-    keep = ["tau_change", "baseline_tau", "H"] + CONTINUOUS + HB.CATEGORICAL
+    keep = ["suvr_change", "baseline_tau", "H"] + CONTINUOUS + HB.CATEGORICAL
     return base[keep].dropna().reset_index(drop=True)
 
 
@@ -73,7 +73,7 @@ def fit_interaction(df: pd.DataFrame):
         The fitted statsmodels OLS result (raw units).
     """
     covars = CONTINUOUS + [f"C({c})" for c in HB.CATEGORICAL]
-    formula = "tau_change ~ baseline_tau * H + " + " + ".join(covars)
+    formula = "suvr_change ~ baseline_tau * H + " + " + ".join(covars)
     print(f"Fitting interaction model: {formula}")
     return smf.ols(formula, data=df).fit()
 
@@ -111,7 +111,7 @@ def _predict(fit, bt: np.ndarray, h_rep: float, ref: dict) -> np.ndarray:
 
 
 def binned_lines(df: pd.DataFrame, fit, ref: dict) -> list:
-    """Builds one predicted baseline_tau -> tau_change line per H bin.
+    """Builds one predicted baseline_tau -> suvr_change line per H bin.
 
     Args:
         df (pd.DataFrame): The complete-case meta ROI frame.

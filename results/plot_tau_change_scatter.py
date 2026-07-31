@@ -16,7 +16,7 @@ import statsmodels.formula.api as smf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from hurst_tau_interaction_brain import load_base, zscore, PET_FOLLOWUP, PET_N_VISITS
+from fit_all_models import load_base, zscore, PET_FOLLOWUP, PET_N_VISITS
 
 FIG_DIR   = REPO_ROOT / "figures"
 TABLE_CSV = REPO_ROOT / "tables/meta_temporal_models.csv"
