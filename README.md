@@ -40,11 +40,6 @@
     - `conn_denoise_subject.m`: MATLAB step that builds the single-subject CONN project and applies the denoising model.
     - `run_conn_denoise.py`: Runs CONN setup and denoising.
 
-### native_space_schaefer
-- **Scripts:**
-    - `fsaverage_t1_pet_fmri.py`: Projects the fsaverage Schaefer 400 atlas into each subject's native PET and/or BOLD space.
-    - `schaefer_fmri_qc.py`: Same rating workflow for the Schaefer 400 atlas warped onto BOLD.
-
 ### fmri_hurst
 - **Scripts:**
     - `extract_timeseries.py`: Extracts timeseries from preprocessed BOLD files.
