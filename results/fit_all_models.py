@@ -416,6 +416,20 @@ def fit_age(df: pd.DataFrame, outcome: str, age_col: str, longitudinal: bool,
     return smf.ols(formula, data=work).fit()
 
 
+def _lme_r2(fit) -> float:
+    """Marginal R^2 for an LME, the fixed effect (non-ID) share of the total variance.
+
+    Args:
+        fit: A fitted statsmodels MixedLM result.
+
+    Returns:
+        float: The Nakagawa and Schielzeth marginal R^2.
+    """
+    var_fixed = float(np.var(np.asarray(fit.model.exog) @ np.asarray(fit.fe_params)))
+    var_random = float(fit.cov_re.iloc[0, 0])
+    return var_fixed / (var_fixed + var_random + float(fit.scale))
+
+
 def _age_row(fit, age_col: str, longitudinal: bool, label: str, n: int) -> dict:
     """Extracts the standardized stats for the age term into a result row.
 
@@ -433,7 +447,7 @@ def _age_row(fit, age_col: str, longitudinal: bool, label: str, n: int) -> dict:
     ci_lo, ci_hi = fit.conf_int().loc[age_col]
     return {"model": label, "beta": params[age_col], "ci_lo": ci_lo, "ci_hi": ci_hi,
             "p_raw": fit.pvalues[age_col],
-            "r2": np.nan if longitudinal else fit.rsquared,
+            "r2": _lme_r2(fit) if longitudinal else fit.rsquared,
             "n": n, "formula": fit.model.formula}
 
 

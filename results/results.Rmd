@@ -224,7 +224,7 @@ build_age <- function(d) data.frame(
   `95% CI` = sprintf("[%.2f, %.2f]", d$ci_lo, d$ci_hi),
   p        = fmt_p(d$p_raw),
   `p (FDR)`= fmt_p(d$p_fdr),
-  `R²`     = ifelse(is.na(d$r2), "&mdash;", formatC(d$r2, format = "f", digits = 2)),
+  `R²<sup>*</sup>` = formatC(d$r2, format = "f", digits = 2),
   n        = d$n,
   check.names = FALSE
 )
@@ -235,6 +235,7 @@ render_table(build_age(a), "lrlrrrr",
 <p class="note">All continuous terms are z-scored and every model adjusts for education, diagnosis,
 sex and cohort. The Hurst exponent model is a linear model, and the tau model is a linear mixed
 effects model fit across every PET visit with a random intercept per participant.
+<sup>*</sup>R² is marginal R² for the tau ~ age linear mixed effects model. 
 β, standardized regression coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False
 Discovery Rate; n, participants in the model.</p>
 
