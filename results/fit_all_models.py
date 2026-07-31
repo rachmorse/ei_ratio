@@ -79,9 +79,17 @@ MMSE_SPECS = [
     ("mmse_slope", "H * suvr_change",         "H:suvr_change",        "MMSE change ~ tau change × H"),
 ]   # Table 6
 
+# Age models:
+# Tau model runs an LME, where age_at_pet is a repeated measure
+AGE_SPECS = [
+    ("hurst_meta_temporal", "age_at_fmri", False, "Hurst exponent ~ age"),
+    ("suvr_meta_temporal",  "age_at_pet",  True,  "Tau ~ age"),
+]
 
 # FDR grouping, anything not listed is reported uncorrected
 FAMILIES = {
+    "Age":                          ["Hurst exponent ~ age",
+                                     "Tau ~ age"],
     "Hurst exponent and pathology": ["Baseline amyloid ~ H",
                                      "Baseline tau ~ H",
                                      "Tau change ~ H"],
@@ -96,6 +104,9 @@ FAMILIES = {
 # ---------------------------------------------------------------------------
 CONTINUOUS  = ["amyloid_centiloids", "age_at_fmri", "edu"]
 CATEGORICAL = ["diagnosis", "sex", "cohort"]
+
+# Continuous covariates for the age models
+AGE_CONTINUOUS = ["edu"]
 
 # Extra covariates added when the outcome is a slope
 PET_FOLLOWUP   = "pet_followup_yrs"
@@ -358,6 +369,103 @@ def run_roi(atlas: str, outcome: str, terms: str, term: str) -> pd.DataFrame:
 
 
 # ---------------------------------------------------------------------------
+# Age models (AGE_SPECS)
+# ---------------------------------------------------------------------------
+
+def age_frame(outcome: str, age_col: str, longitudinal: bool) -> pd.DataFrame:
+    """Loads the complete cases for one age model.
+
+    Args:
+        outcome (str): The dependent-variable column name.
+        age_col (str): The age column paired with the outcome.
+        longitudinal (bool): Keeps every visit when True, the baseline row otherwise.
+
+    Returns:
+        pd.DataFrame: The outcome, age, covariates and subject id.
+    """
+    df = pd.read_csv(DATA_PATH, low_memory=False)
+    if not longitudinal:
+        df = df[df["timepoint"] == 1]
+    cols = ["id", outcome, age_col] + AGE_CONTINUOUS + CATEGORICAL
+    return df[cols].dropna().reset_index(drop=True)
+
+
+def fit_age(df: pd.DataFrame, outcome: str, age_col: str, longitudinal: bool,
+            standardized: bool = True):
+    """Fits one age model, an LME when longitudinal and OLS otherwise.
+
+    Args:
+        df (pd.DataFrame): The complete cases from age_frame.
+        outcome (str): The dependent-variable column name.
+        age_col (str): The age column.
+        longitudinal (bool): Adds a random intercept per subject.
+        standardized (bool): Z-scores the continuous terms, putting age in SD units.
+
+    Returns:
+        The fitted statsmodels result.
+    """
+    work = df.copy()
+    if standardized:
+        for col in [outcome, age_col] + AGE_CONTINUOUS:
+            work[col] = zscore(work[col])
+
+    formula = f"{outcome} ~ " + " + ".join([age_col] + AGE_CONTINUOUS +
+                                           [f"C({c})" for c in CATEGORICAL])
+    if longitudinal:
+        return smf.mixedlm(formula, data=work, groups=work["id"]).fit()
+    return smf.ols(formula, data=work).fit()
+
+
+def _age_row(fit, age_col: str, longitudinal: bool, label: str, n: int) -> dict:
+    """Extracts the standardized stats for the age term into a result row.
+
+    Args:
+        fit: A fitted statsmodels result from fit_age.
+        age_col (str): The age column.
+        longitudinal (bool): True for an LME, whose fixed effects are held separately.
+        label (str): Readable model name for the table.
+        n (int): Subjects in the model.
+
+    Returns:
+        dict: The model label, beta, 95% CI, raw p-value, R^2, n and the fitted formula.
+    """
+    params = fit.fe_params if longitudinal else fit.params
+    ci_lo, ci_hi = fit.conf_int().loc[age_col]
+    return {"model": label, "beta": params[age_col], "ci_lo": ci_lo, "ci_hi": ci_hi,
+            "p_raw": fit.pvalues[age_col],
+            "r2": np.nan if longitudinal else fit.rsquared,
+            "n": n, "formula": fit.model.formula}
+
+
+def age_frames() -> dict:
+    """Loads every age model frame, restricted to the subjects they share.
+
+    Returns:
+        dict: Model label to its complete cases.
+    """
+    frames = {label: age_frame(o, a, longitudinal)
+              for o, a, longitudinal, label in AGE_SPECS}
+    shared = set.intersection(*(set(f["id"]) for f in frames.values()))
+    return {label: f[f["id"].isin(shared)].reset_index(drop=True)
+            for label, f in frames.items()}
+
+
+def run_age() -> pd.DataFrame:
+    """Fits the age models in AGE_SPECS.
+
+    Returns:
+        pd.DataFrame: A results frame with one row per model, in table display order.
+    """
+    frames = age_frames()
+    rows = []
+    for outcome, age_col, longitudinal, label in AGE_SPECS:
+        fit = fit_age(frames[label], outcome, age_col, longitudinal)
+        rows.append(_age_row(fit, age_col, longitudinal, label,
+                             frames[label]["id"].nunique()))
+    return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
+
+
+# ---------------------------------------------------------------------------
 # Meta temporal ROI models (META_SPECS, MMSE_SPECS) and their sensitivity analyses
 # ---------------------------------------------------------------------------
 
@@ -522,6 +630,7 @@ def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
         ("BACS",                 base[base["cohort"] == "bacs"]),
         ("Cognitively normal",   base[base["diagnosis"] == "CN"]),
         ("Amyloid-positive",     base[base["amyloid_status"] == 1]),
+        ("Amyloid-negative",     base[base["amyloid_status"] == 0]),
         ("APOE e4 carrier",      base[carrier]),
         ("APOE e4 non-carrier",  base[genotyped & ~carrier]),
         ("High baseline tau",    base[tau > median]),
@@ -631,6 +740,11 @@ def main() -> None:
                          model_formula(terms, outcome,
                                        extra_cont=OUTCOME_COVARS.get(outcome, [])))
         export_table(res_by_atlas, TABLE_DIR / out_file, sig_only=sig_only)
+
+    # Age models on the meta temporal ROI (Table 2)
+    print_section("Age models (AGE_SPECS)")
+    print_meta(run_age(), "Age models (meta temporal ROI)",
+               TABLE_DIR / "age_models.csv")
 
     # Meta temporal ROI models (Tables 2 and 3)
     print_section("Meta temporal ROI models (META_SPECS, MMSE_SPECS)")
