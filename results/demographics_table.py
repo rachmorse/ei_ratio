@@ -207,7 +207,7 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   fmt_p(cat_p(base, base["mmse_longitudinal"]))),
         build_row("MMSE follow-up, years", lambda g: mean_sd(g["mmse_followup_yrs"]), mmse_fu,
                   fmt_p(cont_p(mmse_fu, "mmse_followup_yrs"))),
-        build_row("Annual MMSE change, points/year",
+        build_row("MMSE change, points/year",
                   lambda g: mean_sd(g["mmse_slope"], 2), mmse_fu,
                   fmt_p(cont_p(mmse_fu, "mmse_slope"))),
 
@@ -230,15 +230,15 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
                   fmt_p(cat_p(base, base["longitudinal"]))),
         build_row("Tau PET follow-up, years", lambda g: mean_sd(g["followup"]), fu,
                   fmt_p(cont_p(fu, "followup"))),
-        build_row("Baseline meta temporal tau, SUVR",
+        build_row("Baseline meta temporal region tau, SUVR",
                   lambda g: mean_sd(g["suvr_meta_temporal"], 2), base,
                   fmt_p(cont_p(base, "suvr_meta_temporal"))),
-        build_row("Annual meta temporal tau change, SUVR/year",
+        build_row("Meta temporal region tau change, SUVR/year",
                   lambda g: mean_sd(g["suvr_change_meta_temporal"], 3), fu,
                   fmt_p(cont_p(fu, "suvr_change_meta_temporal"))),
 
         build_heading("fMRI"),
-        build_row("Meta temporal Hurst exponent",
+        build_row("Meta temporal region Hurst exponent",
                   lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
                   fmt_p(cont_p(base, "hurst_meta_temporal"))),
     ]
