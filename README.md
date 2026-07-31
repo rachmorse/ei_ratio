@@ -5,11 +5,9 @@
 - [Folders](#folders)
   - [preproc_fmri](#preproc_fmri)
   - [conn_setup](#conn_setup)
-  - [native_space_schaefer](#native_space_schaefer)
   - [fmri_hurst](#fmri_hurst)
   - [pet_suvr](#pet_suvr)
   - [results](#results)
-- [Top-level scripts](#top-level-scripts)
 - [Dependencies](#dependencies)
 
 ## Folders
@@ -52,19 +50,21 @@
     - `compute_suvr_change.py`: Calculates annual change in SUVR by region.
     - `plot_suvr_brain.py`: Averages SUVR and creates a brain surface plot.
     - `compile_dataset.py`: Creates a clean dataset with demographics, SUVR, and H data.
+    - `add_mmse.py`: Gathers MMSE scores, calculates the annual MMSE slope, and adds both to the compiled dataset.
 
 ### results
 - **Scripts:**
     - `meta_temporal_roi.py`: Builds a bilateral meta temporal ROI and extracts its Hurst exponent and tau SUVR.
-    - `demographics_table.py`: Builds the Table 1 demographics table for the analysis cohort.
+    - `demographics_table.py`: Builds the demographics table for the analysis cohort.
     - `fit_all_models.py`: Fits the per-ROI and meta temporal ROI models relating H, baseline tau, annual tau change and MMSE change, writing result tables.
-    - `plot_tau_change_scatter.py`: Creates the Figure 2 scatterplots of meta temporal ROI annual tau change against amyloid and against baseline tau.
-    - `plot_tau_h_binned_slopes.py`: Creates the Figure 3 plot of the baseline-tau slope on tau change within deciles of H, alongside the meta temporal ROI surface.
-- **`results.Rmd`**: R Markdown write-up that assembles the result tables and figures. Figure 1 comes from `plot_hurst_brain.py` and `plot_suvr_brain.py` in the folders above. Scripts write to the top-level `tables/` and `figures/` folders.
+    - `plot_tau_change_scatter.py`: Creates scatterplots of meta temporal ROI annual tau change against amyloid and against baseline tau.
+    - `plot_age_scatter.py`: Creates scatterplots of meta temporal ROI Hurst exponent and tau against age. 
+    - `plot_tau_h_binned_slopes.py`: Creates plot of the baseline-tau slope on tau change within deciles of H, alongside the meta temporal ROI surface.
+- **`results.Rmd`**: R Markdown write-up that assembles the result tables and figures. 
 
 ## Dependencies
 
 - Python: `numpy`, `pandas`, `scipy`, `statsmodels`, `matplotlib`, `seaborn`, `nibabel`, `nilearn`, `neuromaps`, `yabplot`
-- R: `knitr` (for rendering `prelim_results.Rmd`)
+- R: `knitr` 
 - SPM, Freesurfer, CONN
 - MATLAB with the [nonfractal](https://github.com/wonsang/nonfractal) and [WMTSA](https://atmos.washington.edu/~wmtsa/) toolboxes (WMTSA is a dependency of `bfn_mfin_ml` which uses it internally for wavelet transforms)
