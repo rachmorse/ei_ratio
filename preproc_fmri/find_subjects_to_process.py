@@ -340,7 +340,10 @@ def find_recon71(subject: str, cohort: str, fmri_date: str) -> str:
     if not subj_dir.is_dir():
         return ""
 
-    for sess in subj_dir.glob(f"MRI_{fmri_date}_*"):
+    # Some subjects have a same-day 1.5T session, so prefer the 3T T1 to match the BOLD
+    sessions = sorted(subj_dir.glob(f"MRI_{fmri_date}_*"),
+                      key=lambda p: "_3T" not in p.name)
+    for sess in sessions:
         for fs in sess.glob("freesurfer*"):
             stamp = fs / "scripts" / "build-stamp.txt"
             done  = fs / "scripts" / "recon-all.done"
