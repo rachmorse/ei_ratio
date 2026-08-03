@@ -214,7 +214,7 @@ stat_p_fdr <- function(d, key, col = "model") fmt_p(d$p_fdr[d[[col]] == key])
 
 In the meta temporal region, the Hurst exponent decreases with age
 (β = `r stat_b(a, "Hurst exponent ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Hurst exponent ~ age")`;
-Table 2 and Figure 2), indicating greater excitation at older ages. Tau increases with age
+Table 2 and Figure 2), indicating greater relative excitation at older ages. Tau increases in this region with age
 (β = `r stat_b(a, "Tau ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Tau ~ age")`).
 
 ```{r age-table, results='asis'}
@@ -398,7 +398,6 @@ both and was significant in ADNI (β = `r stat_b(s, "ADNI", "sample")`, p = `r s
 but not in BACS (β = `r stat_b(s, "BACS", "sample")`, p = `r stat_p(s, "BACS", "sample")`).
 The BACS sample consists entirely of cognitively normal participants, and the interaction was likewise non-significant in the cognitively normal subsample of the whole cohort
 (β = `r stat_b(s, "Cognitively normal", "sample")`, p = `r stat_p(s, "Cognitively normal", "sample")`). 
-We did not fit the cognitively impaired subsample as only 29 subjects have complete data for this model.
 The interaction was significant in the amyloid-positive
 (β = `r stat_b(s, "Amyloid-positive", "sample")`, p = `r stat_p(s, "Amyloid-positive", "sample")`)
 and high baseline tau (β = `r stat_b(s, "High baseline tau", "sample")`,
