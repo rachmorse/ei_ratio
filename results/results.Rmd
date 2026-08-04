@@ -364,7 +364,7 @@ mm <- read.csv(MMSE, stringsAsFactors = FALSE)
 With baseline tau, tau accumulation, and baseline amyloid modeled together, only tau accumulation was
 negatively associated with MMSE change
 (β = `r stat_b(mm, "MMSE change ~ tau change")`,
-p = `r stat_p(mm, "MMSE change ~ tau change")`; Table 7), whereas baseline tau
+p = `r stat_p(mm, "MMSE change ~ tau change")`; Table 5), whereas baseline tau
 (β = `r stat_b(mm, "MMSE change ~ baseline tau")`,
 p = `r stat_p(mm, "MMSE change ~ baseline tau")`) and baseline amyloid
 (β = `r stat_b(mm, "MMSE change ~ baseline amyloid")`, p = `r stat_p(mm, "MMSE change ~ baseline amyloid")`) were not associated with MMSE change independent of tau accumulation.
@@ -377,7 +377,7 @@ p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ tau change × H")`).
 
 ```{r mmse-table, results='asis'}
 render_table(build_meta(mm), "lrlrrrr",
-             caption_title("Table", 7,
+             caption_title("Table", 5,
                            "Predictors of MMSE change in the meta temporal region"))
 ```
 <p class="note">MMSE change is the annual change slope across each participant's MMSE visits. All continuous
@@ -391,7 +391,7 @@ n, participants in the model; ROI, region of interest.</p>
 
 ## Sensitivity analyses
 
-Refitting the Hurst exponent × baseline tau interaction within subsamples (Table 5) finds a
+Refitting the Hurst exponent × baseline tau interaction within subsamples (Table 6) finds a
 consistently significant interaction in subgroup at high risk of cognitive decline. 
 Fit separately within each cohort, the interaction had a negative beta in
 both and was significant in ADNI (β = `r stat_b(s, "ADNI", "sample")`, p = `r stat_p(s, "ADNI", "sample")`)
@@ -401,9 +401,11 @@ The BACS sample consists entirely of cognitively normal participants, and the in
 The interaction was significant in the amyloid-positive
 (β = `r stat_b(s, "Amyloid-positive", "sample")`, p = `r stat_p(s, "Amyloid-positive", "sample")`)
 and high baseline tau (β = `r stat_b(s, "High baseline tau", "sample")`,
-p = `r stat_p(s, "High baseline tau", "sample")`) subgroups, and non-significant in the low
-baseline tau subgroup (β = `r stat_b(s, "Low baseline tau", "sample")`,
-p = `r stat_p(s, "Low baseline tau", "sample")`).
+p = `r stat_p(s, "High baseline tau", "sample")`) subgroups, and non-significant in the
+amyloid-negative (β = `r stat_b(s, "Amyloid-negative", "sample")`,
+p = `r stat_p(s, "Amyloid-negative", "sample")`) and low baseline tau
+(β = `r stat_b(s, "Low baseline tau", "sample")`,
+p = `r stat_p(s, "Low baseline tau", "sample")`) subgroups.
 Stratifying by APOE genotype, the interaction was significant in e4 carriers
 (β = `r stat_b(s, "APOE e4 carrier", "sample")`, p = `r stat_p(s, "APOE e4 carrier", "sample")`)
 and non-significant in non-carriers (β = `r stat_b(s, "APOE e4 non-carrier", "sample")`,
@@ -419,7 +421,7 @@ sens_disp <- data.frame(
   check.names = FALSE
 )
 render_table(sens_disp, "lrlrr",
-             caption_title("Table", 5,
+             caption_title("Table", 6,
                            "Sensitivity analyses of the Hurst exponent × baseline tau interaction"))
 ```
 <p class="note">Each row refits the Hurst exponent × baseline tau interaction in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age,education, diagnosis, sex, cohort, follow-up visits and duration, as relevant. High and low baseline tau are a median split on mean meta temporal region tau. APOE e4 carriers are E3E4 or E4E4, and genotype was unavailable for
@@ -445,6 +447,28 @@ bt_pos <- bt_sig[bt_sig$beta > 0, ]
 bt_neg <- bt_sig[bt_sig$beta < 0, ]
 beta_range <- function(d) sprintf("%s to %s", formatC(min(d$beta), format = "f", digits = 2),
                                   formatC(max(d$beta), format = "f", digits = 2))
+
+# Join region phrases into prose, however many regions there are
+join_and <- function(x) {
+  if (length(x) < 2) return(x)
+  paste(paste(x[-length(x)], collapse = ", "), "and", x[length(x)])
+}
+
+# Negative associations are few enough to name individually with their own effects
+bt_neg_txt <- join_and(sprintf("the %s (β = %s, p~FDR~ = %s)",
+                               tolower(clean_region(bt_neg$roi)),
+                               formatC(bt_neg$beta, format = "f", digits = 2),
+                               fmt_p(bt_neg$p_fdr)))
+
+# Mean tau change in those regions
+bt_neg_vals  <- formatC(bt_neg$mean_outcome, format = "f", digits = 3)
+bt_neg_means <- if (length(bt_neg_vals) == 1) {
+  sprintf("%s SUVR/year", bt_neg_vals)
+} else if (length(unique(bt_neg_vals)) == 1) {
+  sprintf("%s SUVR/year in each region", unique(bt_neg_vals))
+} else {
+  sprintf("%s SUVR/year, respectively", join_and(bt_neg_vals))
+}
 n_int  <- nrow(read.csv(WHOLE, stringsAsFactors = FALSE))
 ```
 
@@ -452,19 +476,17 @@ Across individual Desikan-Killiany regions, the Hurst exponent similarly did not
 (all p~FDR~ ≥ `r fmt_p(fdr_min(H_BASE))`) nor tau change (all p~FDR~ ≥ `r fmt_p(fdr_min(H_TOP))`), 
 whereas baseline tau predicted tau change in temporal and occipital regions
 (β = `r beta_range(bt_pos)`, p~FDR~ = `r fmt_p(min(bt_pos$p_fdr))` to
-`r fmt_p(max(bt_pos$p_fdr))`), with the one negative association in the
-`r tolower(clean_region(bt_neg$roi))` lobule (β = `r formatC(bt_neg$beta, format = "f", digits = 2)`,
-p~FDR~ = `r fmt_p(bt_neg$p_fdr)`), where tau did not accumulate on average
-(`r formatC(bt_neg$mean_outcome, format = "f", digits = 3)` SUVR/year).
+`r fmt_p(max(bt_pos$p_fdr))`). Baseline tau was negatively associated with tau change in
+`r bt_neg_txt`, where tau did not accumulate on average (`r bt_neg_means`).
 The Hurst exponent × baseline tau interaction survived correction for multiple
-comparisons in `r n_int` temporal and limbic regions (Table 6), with the largest effects in the right fusiform, lingual, and inferior
+comparisons in `r n_int` temporal, limbic, and occipital regions (Table 7), with the largest effects in the right fusiform, lingual, and inferior
 and middle temporal cortex. All significant interactions were negative, indicating that with
 lower Hurst exponent or greater relative excitation, baseline tau more strongly predicts tau accumulation.
 
 ```{r whole-table, results='asis'}
 whole_title <- paste("Regions where the Hurst exponent × baseline tau interaction",
                      "survives FDR correction")
-display_pair(WHOLE, caption_title("Table", 6, whole_title))
+display_pair(WHOLE, caption_title("Table", 7, whole_title))
 ```
 <p class="note">One row per Desikan-Killiany region, giving the standardized Hurst exponent ×
 baseline tau coefficient with all continuous terms are z-scored and adjusting for baseline amyloid, age,
@@ -500,7 +522,7 @@ baseline tau interaction.
 
 Of the predictors of MMSE change, only tau change was associated with MMSE change
 (β = `r stat_b(w, "MMSE change ~ tau change")`, p = `r stat_p(w, "MMSE change ~ tau change")`).
-The Hurst exponent reached significance but did not survive correction for multiple comparisons
+The Hurst exponent was again not associated with MMSE change
 (β = `r stat_b(w, "MMSE change ~ H")`, p = `r stat_p(w, "MMSE change ~ H")`,
 p~FDR~ = `r stat_p_fdr(w, "MMSE change ~ H")`), and
 the Hurst exponent did not moderate the association between MMSE change and tau change
