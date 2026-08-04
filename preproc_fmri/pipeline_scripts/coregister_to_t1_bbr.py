@@ -33,7 +33,11 @@ import nibabel as nib
 import numpy as np
 
 FSLDIR          = Path("/usr/local/fsl-6.0.7.7")
-FREESURFER_HOME = Path("/usr/local/freesurfer_x86_64-7.1.1")  
+FREESURFER_HOME = Path("/usr/local/freesurfer_x86_64-7.1.1")
+
+# For some reason,BBR commands were no longer installed so run them in the 7.1.1 image
+FS_IMAGE   = FREESURFER_HOME / "freesurfer-7.1.1-rocky8.sif"
+FS_LICENSE = FREESURFER_HOME / "license.txt"
 
 
 def _fs_env() -> dict:
@@ -49,6 +53,31 @@ def _fs_env() -> dict:
     env["FSLOUTPUTTYPE"] = "NIFTI_GZ"
     env["PATH"] = f"{FREESURFER_HOME}/bin:{FSLDIR}/bin:" + env.get("PATH", "")
     return env
+
+
+def _containerize(cmd: list, env: dict) -> list:
+    """Wrap a FreeSurfer command so it runs inside the 7.1.1 image.
+
+    Binds /home/jagust read-only since these commands read the EPI and the
+    recon but write only to the /tmp work dir.
+
+    Args:
+        cmd (list): the FreeSurfer command and arguments.
+        env (dict): the environment, read for SUBJECTS_DIR.
+
+    Returns:
+        list: the apptainer argv that runs cmd inside the image.
+    """
+    args = ["apptainer", "exec", "--cleanenv",
+            "--bind", f"{FS_LICENSE}:/opt/freesurfer/license.txt:ro",
+            "--bind", "/home/jagust:/home/jagust:ro",
+            "--bind", "/tmp:/tmp",
+            "--env", "FREESURFER_HOME=/opt/freesurfer"]
+    if env.get("SUBJECTS_DIR"):
+        args += ["--env", f"SUBJECTS_DIR={env['SUBJECTS_DIR']}"]
+    return args + [str(FS_IMAGE), "bash", "-lc",
+                   'source /opt/freesurfer/SetUpFreeSurfer.sh >/dev/null; exec "$@"',
+                   "bash"] + [str(c) for c in cmd]
 
 
 def _run(cmd: list, env: dict, log: Path, timeout: int = 3600) -> None:
@@ -67,7 +96,7 @@ def _run(cmd: list, env: dict, log: Path, timeout: int = 3600) -> None:
     cmd_str = " ".join(str(c) for c in cmd)
     print(f"  $ {cmd_str}", flush=True)
     try:
-        proc = subprocess.run(cmd, env=env, stdout=subprocess.PIPE,
+        proc = subprocess.run(_containerize(cmd, env), env=env, stdout=subprocess.PIPE,
                               stderr=subprocess.STDOUT, text=True, timeout=timeout)
     except subprocess.TimeoutExpired as e:
         with open(log, "a") as fh:
