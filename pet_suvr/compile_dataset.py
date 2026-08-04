@@ -188,8 +188,29 @@ def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
     return arr
 
 
+def has_hurst(subject: str) -> bool:
+    """Checks whether the subject has Hurst results in either atlas.
+
+    These subs failed fMRI QC so they have PET but no Hurst and are 
+    dropped from the compiled dataset.
+
+    Args:
+        subject (str): Subject ID.
+
+    Returns:
+        bool: True if at least one Hurst CSV exists for this subject.
+    """
+    for atlas in ("schaefer400", "desikan_killiany"):
+        hurst_dir = DATA_DIR / atlas / "native_space" / "hurst_exponent"
+        if any(hurst_dir.glob(f"{subject}_ses-*_{atlas}_hurst_results.csv")):
+            return True
+    return False
+
+
 def compile_dataset() -> pd.DataFrame:
     """Builds a long-format CSV with one row per subject per PET session.
+
+    Subjects with matched PET but no Hurst results are skipped entirely.
 
     Pulls session backbone from find_subjects_to_process, demographics from the
     MULTISTUDY CSV, ADNI diagnosis from the ADNI fMRI CSV, amyloid status from
@@ -207,12 +228,17 @@ def compile_dataset() -> pd.DataFrame:
     rows = []
     unmatched_demo = []  # subjects with no MULTISTUDY demographics row
     unmatched_adni = []  # ADNI subjects with no ADNI fMRI metadata row
+    no_hurst       = []  # subjects with PET but no Hurst, dropped from the dataset
 
     for cohort in COHORTS:
         print(f"\nProcessing {cohort}...")
         sessions_list = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
 
         for subject, sessions in sessions_list:
+            if not has_hurst(subject):
+                no_hurst.append(subject)
+                continue
+
             fmri_date    = get_fmri_date(subject, cohort)
             baseline_pet = sessions[0][1]
 
@@ -336,6 +362,8 @@ def compile_dataset() -> pd.DataFrame:
         print(f"WARNING: {len(unmatched_demo)} subjects had no MULTISTUDY demographics: {unmatched_demo}")
     if unmatched_adni:
         print(f"WARNING: {len(unmatched_adni)} ADNI subjects had no ADNI fMRI metadata: {unmatched_adni}")
+    if no_hurst:
+        print(f"Dropped {len(no_hurst)} subjects with PET but no Hurst: {no_hurst}")
     df.to_csv(OUTPUT, index=False)
     print(f"Saved to {OUTPUT}")
     return df
