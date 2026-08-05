@@ -3,14 +3,52 @@ title: "Hurst exponent and tau accumulation"
 output:
   html_document:
     toc: false
-    df_print: kable
+  word_document:
+    fig_caption: true
 ---
 
 ```{r setup, include=FALSE}
-knitr::opts_knit$set(root.dir = "~/hurst_exponent")
-knitr::opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
 library(knitr)
 library(interactions)
+library(flextable)
+library(ftExtra)
+
+# Chunks run from the project root (where the tables and figures are)
+proj_root <- normalizePath(if (dir.exists("tables")) "." else "..")
+opts_knit$set(root.dir = proj_root)
+opts_chunk$set(echo = FALSE, warning = FALSE, message = FALSE)
+
+# Images are absolute path so this allows them to run with HTML and Word 
+asset <- function(path) file.path(proj_root, path)
+
+# Table settings
+set_flextable_defaults(font.family = "Calibri", font.size = 9,
+                       padding.top = 3, padding.bottom = 3,
+                       border.color = "black")
+
+# Column alignment given as one letter per column (e.g. lrlr)
+align_columns <- function(ft, spec) {
+  key  <- c(l = "left", r = "right", c = "center")
+  cols <- strsplit(spec, "")[[1]]
+  for (a in unique(cols)) ft <- align(ft, j = which(cols == a), align = key[[a]], part = "all")
+  ft
+}
+
+# Format tables further
+base_table <- function(df, spec) {
+  ft <- flextable(df)      # Make the table a df
+  ft <- theme_booktabs(ft) # Set to be journal style
+  ft <- colformat_md(ft)
+  ft <- align_columns(ft, spec)
+  ft <- valign(ft, valign = "bottom", part = "header")
+  set_table_properties(ft, layout = "autofit", width = 1)
+}
+
+# Attach the numbered title and write the table into the document
+finish_table <- function(ft, title = NULL) {
+  if (!is.null(title)) ft <- set_caption(ft, caption = as_paragraph_md(title))
+  flextable_to_rmd(ft)
+}
 
 # --- formatting helpers -------------------------------------------------------
 
@@ -22,7 +60,7 @@ fmt_p <- function(p) {
     e    <- formatC(p[small], format = "e", digits = 1)
     mant <- sub("e.*$", "", e)
     expo <- as.integer(sub(".*e", "", e))
-    out[small] <- sprintf("%s × 10<sup>%d</sup>", mant, expo)
+    out[small] <- sprintf("%s × 10^%d^", mant, expo)
   }
   out
 }
@@ -36,20 +74,17 @@ clean_region <- function(x) {
 
 # Numbered title for a table or figure, e.g. "Table 1. Participant characteristics"
 caption_title <- function(kind, number, text) {
-  sprintf('<strong>%s %d.</strong> %s', kind, number, text)
+  sprintf("**%s %d.** %s", kind, number, text)
 }
 
 # Numbered title rendered above a figure
 fig_title <- function(number, text) {
-  cat('<h4 class="fig-title">', caption_title("Figure", number, text), '</h4>', sep = "")
+  cat("\n\n::: {.fig-title}\n", caption_title("Figure", number, text), "\n:::\n\n", sep = "")
 }
 
-# Create one styled table inside the shared table wrapper
-render_table <- function(df, align, title = NULL) {
-  cat('<div class="tbl-row"><div class="tbl-col">')
-  if (!is.null(title)) cat('<h4>', title, '</h4>', sep = "")
-  cat(kable(df, format = "html", align = align, escape = FALSE, row.names = FALSE))
-  cat('</div></div>')
+# Create one styled table
+render_table <- function(df, spec, title = NULL) {
+  finish_table(base_table(df, spec), title)
 }
 
 # Read one per-ROI analysis CSV (Desikan-Killiany) and return a display frame
@@ -64,26 +99,18 @@ display_table <- function(path) {
     p        = fmt_p(d$p_raw),
     `p (FDR)`= fmt_p(d$p_fdr),
     `R²`     = formatC(d$r2, format = "f", digits = 2),
+    n        = d$n,
     check.names = FALSE
   )
 }
 
 display_pair <- function(path, title = NULL) {
-  render_table(display_table(path), "lrlrrr", title)
+  render_table(display_table(path), "lrlrrrr", title)
 }
 
-# One centered image, with the caption left as a separate note paragraph
+# One centered image with the caption left as a separate note paragraph
 single_figure <- function(src, width) {
-  cat(sprintf('<div class="fig-single"><img src="%s" style="width: %s"></div>', src, width))
-}
-
-# Grid of surface images, one figure per panel
-surface_grid <- function(files) {
-  cat('<div class="fig-grid">')
-  for (f in files) {
-    cat(sprintf('<figure><img src="%s"></figure>', f))
-  }
-  cat('</div>')
+  cat(sprintf("\n\n::: {.fig-single}\n![](%s){width=%s}\n:::\n\n", asset(src), width))
 }
 
 # Import result tables
@@ -101,24 +128,15 @@ MMSE   <- "tables/mmse_change_models.csv"
 WCZ    <- "tables/within_cohort_z_models.csv"
 ```
 
-```{css, echo=FALSE}
+```{css, echo=FALSE, include=knitr::is_html_output()}
 .main-container { max-width: 1100px; }
-.tbl-row { display: flex; gap: 40px; align-items: flex-start; flex-wrap: nowrap; overflow-x: auto; margin-top: 28px; }
-.tbl-col h4 { margin: 0 0 8px; font-size: 1.05em; }
-.tbl-col table { border-collapse: collapse; font-size: 13px; margin: 0; }
-.tbl-col th, .tbl-col td { padding: 5px 14px; text-align: right; white-space: nowrap; }
-.tbl-col th:first-child, .tbl-col td:first-child { text-align: left; }
-.tbl-col thead th { border-bottom: 2px solid #666; }
-.tbl-col tbody tr { border-bottom: 1px solid #e2e2e2; }
-.note, p.caption, .fig-grid figcaption { font-size: 0.85em; color: #555; text-align: left; margin: 6px 0 28px; }
+table caption { margin: 28px 0 8px; font-size: 1.05em; color: #000; }
+.note, p.caption { font-size: 0.85em; color: #555; text-align: left; margin: 6px 0 28px; }
 /* knitr centers the whole figure div, so pull the caption back to the left */
 div.figure p.caption { font-size: 0.85em; color: #555; text-align: left; margin: 6px 0 28px; }
-.fig-title { margin: 28px 0 8px; font-size: 1.05em; font-weight: normal; }
+.fig-title { margin: 28px 0 8px; font-size: 1.05em; }
 .fig-single { text-align: center; }
 .fig-single img { height: auto; }
-.fig-grid { display: flex; flex-wrap: wrap; gap: 16px 24px; }
-.fig-grid figure { flex: 0 0 46%; margin: 0; text-align: center; }
-.fig-grid img { width: 100%; height: auto; }
 ```
 
 # Participants
@@ -141,22 +159,23 @@ marked <- demo$Missing > 0
 sources <- unique(demo$MissingOf[marked])
 tag <- setNames(letters[seq_along(sources)], sources)
 miss_note <- sprintf("Missing data for %s participants.",
-                     paste(sprintf("<sup>%s</sup> %d", tag,
+                     paste(sprintf("^%s^ %d", tag,
                                    demo$Missing[match(sources, demo$MissingOf)]),
                            collapse = ", "))
 
 # Headings are the only rows with no data, so italicize them and indent the rest
 is_heading <- demo[[2]] == ""
-demo$Variable <- ifelse(is_heading,
-                        sprintf("<em>%s</em>", demo$Variable),
-                        paste0(strrep("&nbsp;", 4), demo$Variable))
-demo$Variable[marked] <- sprintf("%s<sup>%s</sup>", demo$Variable[marked],
+demo$Variable <- ifelse(is_heading, sprintf("*%s*", demo$Variable), demo$Variable)
+demo$Variable[marked] <- sprintf("%s^%s^", demo$Variable[marked],
                                  tag[demo$MissingOf[marked]])
 demo[c("Missing", "MissingOf")] <- NULL
-render_table(demo, "lrrrr", caption_title("Table", 1, "Participant characteristics by cohort"))
+ft <- base_table(demo, "lrrrr")
+ft <- padding(ft, i = which(!is_heading), j = 1, padding.left = 18)
+finish_table(ft, caption_title("Table", 1, "Participant characteristics by cohort"))
 ```
-<p class="note">Values are mean (SD) or n (%), except tau PET scans and MMSE visits, which are mean
-(range). <em>p</em> compares ADNI vs BACS with a Welch <em>t</em>-test for continuous variables or
+::: {.note}
+Values are mean (SD) or n (%), except tau PET scans and MMSE visits, which are mean
+(range). *p* compares ADNI vs BACS with a Welch *t*-test for continuous variables or
 chi-square test for categorical ones. The meta temporal region includes bilateral entorhinal,
 parahippocampal, fusiform, inferior temporal and middle temporal cortex, and amygdala.
 The final cohort includes all participants with a valid Hurst exponent and baseline tau data. ADNI, Alzheimer's
@@ -164,7 +183,8 @@ Disease Neuroimaging Initiative; BACS, Berkeley Aging Cohort Study; APOE e4, apo
 (E3E4 or E4E4 carriers); MCI, mild cognitive impairment; MMSE, Mini-Mental State Examination;
 PET, positron emission tomography; SUVR, standardized uptake value ratio;
 fMRI, functional Magnetic Resonance Imaging.
-`r miss_note`</p>
+`r miss_note`
+:::
 
 # Cortical surface maps
 
@@ -172,34 +192,17 @@ Figure 1 shows a descriptive distribution of the Hurst exponent, baseline tau, a
 
 ```{r surf-title, results='asis'}
 fig_title(1, "Regional distribution of the Hurst exponent, baseline tau, and tau change")
+single_figure("figures/surface_grid.png", "100%")
 ```
 
-#####  A. Hurst exponent
-
-```{r surf-hurst, results='asis'}
-surface_grid(c("figures/hurst_surface_aparc_adni.png",
-               "figures/hurst_surface_aparc_bacs.png"))
-```
-
-#####  B. Baseline tau (SUVR)
-
-```{r surf-suvr, results='asis'}
-surface_grid(c("figures/suvr_surface_desikan_killiany_adni.png",
-               "figures/suvr_surface_desikan_killiany_bacs.png"))
-```
-
-#####  C. Annual tau change (SUVR/year)
-
-```{r surf-change, results='asis'}
-surface_grid(c("figures/change_surface_desikan_killiany_adni.png",
-               "figures/change_surface_desikan_killiany_bacs.png"))
-```
-<p class="note">A. Hurst exponent, B. baseline tau, and C. annual tau change
+::: {.note}
+A. Hurst exponent, B. baseline tau, and C. annual tau change
 values in each Desikan-Killiany region. For visualization, negative annual tau change value were set to 0. 
 Higher Hurst exponent indicates greater relative
 inhibition. ADNI,
 Alzheimer's Disease Neuroimaging Initiative; BACS, Berkeley Aging Cohort Study; 
-H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake value ratio.</p>
+H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake value ratio.
+:::
 
 # Age, the Hurst exponent, and tau
 
@@ -224,7 +227,7 @@ build_age <- function(d) data.frame(
   `95% CI` = sprintf("[%.2f, %.2f]", d$ci_lo, d$ci_hi),
   p        = fmt_p(d$p_raw),
   `p (FDR)`= fmt_p(d$p_fdr),
-  `R²<sup>*</sup>` = formatC(d$r2, format = "f", digits = 2),
+  `R²`     = formatC(d$r2, format = "f", digits = 2),
   n        = d$n,
   check.names = FALSE
 )
@@ -232,19 +235,22 @@ render_table(build_age(a), "lrlrrrr",
              caption_title("Table", 2,
                            "Age as a predictor of the Hurst exponent and tau in the meta temporal region"))
 ```
-<p class="note">All continuous terms are z-scored and every model adjusts for education, diagnosis,
+
+::: {.note}
+All continuous terms are z-scored and every model adjusts for education, diagnosis,
 sex and cohort. The Hurst exponent model is a linear model, and the tau model is a linear mixed
 effects model fit across every PET visit with a random intercept per participant.
-<sup>*</sup>R² is marginal R² for the tau ~ age linear mixed effects model. 
+R² is marginal R² for the tau ~ age linear mixed effects model.
 β, standardized regression coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False
-Discovery Rate; n, participants in the model.</p>
+Discovery Rate; n, participants in the model.
+:::
 
 ```{r age-scatter-title, results='asis'}
 fig_title(2, "Age as a predictor of the Hurst exponent and tau in the meta temporal region")
 ```
 
 ```{r age-scatter, fig.cap="A. The Hurst exponent and B. tau plotted against age. Points are unadjusted and the fitted line is adjusted for the covariates, averaged over the sample. Repeated PET visits of a participant are joined in B. Marker shape gives diagnosis. AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; ROI, region of interest; SUVR, standardized uptake value ratio; β, standardized regression coefficient.", out.width="95%", fig.align="center"}
-include_graphics("figures/age_scatter_meta.png")
+include_graphics(asset("figures/age_scatter_meta.png"))
 ```
 
 # Meta temporal region tau, baseline amyloid, and Hurst exponent
@@ -279,7 +285,7 @@ build_meta <- function(d) data.frame(
   `β`      = formatC(d$beta, format = "f", digits = 2),
   `95% CI` = sprintf("[%.2f, %.2f]", d$ci_lo, d$ci_hi),
   p        = fmt_p(d$p_raw),
-  `p (FDR)`= ifelse(is.na(d$p_fdr), "&mdash;", fmt_p(d$p_fdr)),
+  `p (FDR)`= ifelse(is.na(d$p_fdr), "—", fmt_p(d$p_fdr)),
   `R²`     = formatC(d$r2, format = "f", digits = 2),
   n        = d$n,
   check.names = FALSE
@@ -292,17 +298,20 @@ render_table(build_meta(rbind(main[!is_h, ], main[is_h, ])), "lrlrrrr",
                            paste("Predictors of baseline amyloid, baseline tau, and tau",
                                  "accumulation in the meta temporal region")))
 ```
-<p class="note">All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
+
+::: {.note}
+All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
 education, diagnosis, sex, cohort, follow-up visits and duration, as relevant. Model names give the outcome and the predictor of interest.
 β, standardized regression coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False
-Discovery Rate; n, participants in the model.</p>
+Discovery Rate; n, participants in the model.
+:::
 
 ```{r meta-scatter-title, results='asis'}
 fig_title(3, "Baseline amyloid and tau as predictors of tau accumulation in the meta temporal region")
 ```
 
 ```{r meta-scatter, fig.cap="Annual tau change plotted with (A) baseline amyloid or (B) baseline tau. Each predictor is residualized on the other predictor and covariates, leaving both axes in residual units. Marker shape gives diagnosis. AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; ROI, region of interest; SUVR, standardized uptake value ratio; β, standardized regression coefficient.", out.width="95%", fig.align="center"}
-include_graphics("figures/tau_change_scatter_meta.png")
+include_graphics(asset("figures/tau_change_scatter_meta.png"))
 ```
 
 ## Hurst exponent interaction 
@@ -336,9 +345,12 @@ render_table(build_meta(m[grepl("×", m$model, fixed = TRUE), ]), "lrlrrrr",
              caption_title("Table", 4,
                            "Hurst exponent moderation of tau accumulation in the meta temporal region"))
 ```
-<p class="note">All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
+
+::: {.note}
+All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
 education, diagnosis, sex, cohort, follow-up visits and duration, as relevant. β, standardized regression coefficient; CI, confidence
-interval; FDR, Benjamini-Hochberg False Discovery Rate; n, participants in the model.</p>
+interval; FDR, Benjamini-Hochberg False Discovery Rate; n, participants in the model.
+:::
 
 The binned-slope plot (Figure 4a) shows the covariate-adjusted slope of baseline tau on tau change
 within deciles of the Hurst exponent. Figure 4b shows the meta temporal region these models are fit in.
@@ -348,12 +360,15 @@ fig_title(4, paste("Coupling between baseline tau and tau accumulation across de
                    "Hurst exponent"))
 single_figure("figures/tau_h_binned_slopes_meta_brain.png", "70%")
 ```
-<p class="note">A. Model-predicted slope of baseline tau on annual tau change within deciles of the
-Hurst exponent in the meta temporal region. Each line is one decile, coloured by its mean Hurst
+
+::: {.note}
+A. Model-predicted slope of baseline tau on annual tau change within deciles of the
+Hurst exponent in the meta temporal region. Each line is one decile, colored by its mean Hurst
 exponent, drawn solid over the baseline tau range observed in that decile and transparent where the
 model extrapolates beyond it. Covariates are held at their mean or most common level, and both axes
 are in SUVR units. B. The meta temporal region: bilateral entorhinal, parahippocampal, fusiform,
-inferior temporal and middle temporal cortex, and amygdala. SUVR, standardized uptake value ratio; β, standardized interaction coefficient; n, participants in the model.</p>
+inferior temporal and middle temporal cortex, and amygdala. SUVR, standardized uptake value ratio; β, standardized interaction coefficient; n, participants in the model.
+:::
 
 # Cognition, tau and baseline amyloid burden, and the Hurst exponent
 
@@ -368,10 +383,10 @@ p = `r stat_p(mm, "MMSE change ~ tau change")`; Table 5), whereas baseline tau
 (β = `r stat_b(mm, "MMSE change ~ baseline tau")`,
 p = `r stat_p(mm, "MMSE change ~ baseline tau")`) and baseline amyloid
 (β = `r stat_b(mm, "MMSE change ~ baseline amyloid")`, p = `r stat_p(mm, "MMSE change ~ baseline amyloid")`) were not associated with MMSE change independent of tau accumulation.
-Independent of tau accumulation, the Hurst exponent also was not associated with MMSE change
+The Hurst exponent was nominally associated with MMSE change, with greater relative inhibition associated with slower cognitive decline; however, this association did not survive correction for multiple comparisons
 (β = `r stat_b(mm, "MMSE change ~ H")`, p = `r stat_p(mm, "MMSE change ~ H")`,
-p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ H")`)
-and did not moderate the association between MMSE change and tau change
+p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ H")`),
+and the Hurst exponent did not moderate the association between MMSE change and tau change
 (β = `r stat_b(mm, "MMSE change ~ tau change × H")`,
 p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ tau change × H")`).
 
@@ -380,18 +395,21 @@ render_table(build_meta(mm), "lrlrrrr",
              caption_title("Table", 5,
                            "Predictors of MMSE change in the meta temporal region"))
 ```
-<p class="note">MMSE change is the annual change slope across each participant's MMSE visits. All continuous
+
+::: {.note}
+MMSE change is the annual change slope across each participant's MMSE visits. All continuous
 terms are z-scored, and every model adjusts for baseline amyloid, age, education, diagnosis, sex,
 cohort, baseline MMSE, follow-up duration and visits. The first three rows are a
 single model holding baseline tau, tau accumulation, and baseline amyloid together, each row reporting one
 predictor from that fit. Both Hurst exponent models also include tau accumulation.
 β, standardized regression coefficient; CI, confidence
 interval; FDR, Benjamini-Hochberg False Discovery Rate; MMSE, Mini-Mental State Examination;
-n, participants in the model; ROI, region of interest.</p>
+n, participants in the model; ROI, region of interest.
+:::
 
 ## Sensitivity analyses
 
-Refitting the Hurst exponent × baseline tau interaction within subsamples (Table 6) finds a
+Refitting the Hurst exponent × baseline tau interaction within subsamples (Supplementary Table 1) finds a
 consistently significant interaction in subgroup at high risk of cognitive decline. 
 Fit separately within each cohort, the interaction had a negative beta in
 both and was significant in ADNI (β = `r stat_b(s, "ADNI", "sample")`, p = `r stat_p(s, "ADNI", "sample")`)
@@ -417,17 +435,21 @@ sens_disp <- data.frame(
   `β`      = formatC(s$beta, format = "f", digits = 2),
   `95% CI` = sprintf("[%.2f, %.2f]", s$ci_lo, s$ci_hi),
   p        = fmt_p(s$p_raw),
+  `R²`     = formatC(s$r2, format = "f", digits = 2),
   n        = s$n,
   check.names = FALSE
 )
-render_table(sens_disp, "lrlrr",
-             caption_title("Table", 6,
+render_table(sens_disp, "lrlrrr",
+             caption_title("Supplementary Table", 1,
                            "Sensitivity analyses of the Hurst exponent × baseline tau interaction"))
 ```
-<p class="note">Each row refits the Hurst exponent × baseline tau interaction in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age,education, diagnosis, sex, cohort, follow-up visits and duration, as relevant. High and low baseline tau are a median split on mean meta temporal region tau. APOE e4 carriers are E3E4 or E4E4, and genotype was unavailable for
+
+::: {.note}
+Each row refits the Hurst exponent × baseline tau interaction in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age,education, diagnosis, sex, cohort, follow-up visits and duration, as relevant. High and low baseline tau are a median split on mean meta temporal region tau. APOE e4 carriers are E3E4 or E4E4, and genotype was unavailable for
 `r s$n[s$sample == "Whole cohort"] - s$n[s$sample == "APOE e4 carrier"] - s$n[s$sample == "APOE e4 non-carrier"]`
 participants. β, standardized interaction coefficient;
-CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.</p>
+CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
+:::
 
 # Interaction across the cortex
 
@@ -479,21 +501,25 @@ whereas baseline tau predicted tau change in temporal and occipital regions
 `r fmt_p(max(bt_pos$p_fdr))`). Baseline tau was negatively associated with tau change in
 `r bt_neg_txt`, where tau did not accumulate on average (`r bt_neg_means`).
 The Hurst exponent × baseline tau interaction survived correction for multiple
-comparisons in `r n_int` temporal, limbic, and occipital regions (Table 7), with the largest effects in the right fusiform, lingual, and inferior
+comparisons in `r n_int` temporal, limbic, and occipital regions (Supplementary Table 2), with the largest effects in the right fusiform, lingual, and inferior
 and middle temporal cortex. All significant interactions were negative, indicating that with
 lower Hurst exponent or greater relative excitation, baseline tau more strongly predicts tau accumulation.
 
 ```{r whole-table, results='asis'}
 whole_title <- paste("Regions where the Hurst exponent × baseline tau interaction",
                      "survives FDR correction")
-display_pair(WHOLE, caption_title("Table", 7, whole_title))
+display_pair(WHOLE, caption_title("Supplementary Table", 2, whole_title))
 ```
-<p class="note">One row per Desikan-Killiany region, giving the standardized Hurst exponent ×
+
+::: {.note}
+One row per Desikan-Killiany region, giving the standardized Hurst exponent ×
 baseline tau coefficient with all continuous terms are z-scored and adjusting for baseline amyloid, age,
 education, diagnosis, sex, cohort, follow-up visits and duration, as relevant.
 Regions included in the table those surviving correction for multiple comparisons across
 the atlas, ranked by p-value. β, standardized interaction
-coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False Discovery Rate.</p>
+coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False Discovery Rate;
+n, participants in the model.
+:::
 
 # Cohort-based sensitivity analyses
 
@@ -502,7 +528,7 @@ w <- read.csv(WCZ, stringsAsFactors = FALSE)
 ```
 
 We refit every model reported above with each term z-scored within its own cohort rather than
-across the pooled sample (Table 8). After correction for multiple comparisons, every result held
+across the pooled sample (Supplementary Table 3). After correction for multiple comparisons, every result remained the same
 except one, the Hurst exponent × baseline amyloid interaction on tau change, as described below.
 
 Baseline tau remained a stronger predictor of tau accumulation than baseline amyloid
@@ -522,7 +548,7 @@ baseline tau interaction.
 
 Of the predictors of MMSE change, only tau change was associated with MMSE change
 (β = `r stat_b(w, "MMSE change ~ tau change")`, p = `r stat_p(w, "MMSE change ~ tau change")`).
-The Hurst exponent was again not associated with MMSE change
+The Hurst exponent was similarly nominally associated with MMSE change
 (β = `r stat_b(w, "MMSE change ~ H")`, p = `r stat_p(w, "MMSE change ~ H")`,
 p~FDR~ = `r stat_p_fdr(w, "MMSE change ~ H")`), and
 the Hurst exponent did not moderate the association between MMSE change and tau change
@@ -531,14 +557,17 @@ p~FDR~ = `r stat_p_fdr(w, "MMSE change ~ tau change × H")`).
 
 ```{r wcz-table, results='asis'}
 render_table(build_meta(w), "lrlrrrr",
-             caption_title("Table", 8,
+             caption_title("Supplementary Table", 3,
                            paste("Models standardized within cohort, with false discovery rate",
                                  "correction")))
 ```
-<p class="note">Each row refits one of the models reported above with every continuous term
+
+::: {.note}
+Each row refits one of the models reported above with every continuous term
 z-scored within cohort rather than across the pooled sample. Covariates
 are: baseline amyloid, age, education, diagnosis, sex, cohort, follow-up visits and duration, plus
 baseline MMSE and tau accumulation in the MMSE models, as
 relevant. β, standardized regression coefficient; CI, confidence interval; FDR,
 Benjamini-Hochberg False Discovery Rate; MMSE, Mini-Mental State Examination; n, participants in
-the model.</p>
+the model.
+:::
