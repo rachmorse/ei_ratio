@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
 """Adds QC or anti amyloid treatment flags for tau PET scans."""
 
+import sys
 from pathlib import Path
 
 import pandas as pd
+
+sys.path.insert(0, str(Path(__file__).parent))
+from compile_dataset import AMYLOID_MAX_DAYS, load_amyloid
 
 # Configure
 REPO_ROOT = Path(__file__).resolve().parent.parent
@@ -85,6 +89,32 @@ def load_treatment(ids: list[str]) -> pd.DataFrame:
     return tx.dropna(subset="tx_start").groupby("id", as_index=False)["tx_start"].min()
 
 
+def amyloid_gaps() -> tuple[pd.DataFrame, int]:
+    """Finds the analysis subjects with no amyloid data and looks at their QC flag
+    and days from fMRI.
+
+    Returns:
+        tuple[pd.DataFrame, int]: One row per subject with no amyloid, holding the
+            gap to their nearest usable scan or NA where none is on record, and
+            the number of them that lost an otherwise close enough scan to QC.
+    """
+    base  = pd.read_csv(DATA_PATH, low_memory=False)
+    base  = base[base["timepoint"] == 1].dropna(subset=SAMPLE_VARS)
+    usable = load_amyloid()
+    every  = load_amyloid(apply_qc=False)
+
+    rows, lost_to_qc = [], 0
+    for _, sub in base[base["amyloid_status"].isna()].iterrows():
+        fmri = pd.Timestamp(sub["fmri_date"])
+        kept = (usable.loc[usable["id"] == sub["id"], "amyloid_date"] - fmri).dt.days.abs()
+        all_ = (every.loc[every["id"] == sub["id"], "amyloid_date"] - fmri).dt.days.abs()
+        rows.append({"id": sub["id"], "cohort": sub["cohort"],
+                     "nearest_scan_days": kept.min() if len(kept) else pd.NA})
+        # A scan close enough that only QC kept it out
+        lost_to_qc += bool(len(all_) and all_.min() <= AMYLOID_MAX_DAYS)
+    return pd.DataFrame(rows), lost_to_qc
+
+
 def main() -> None:
     """Builds the exclusion table for the analysis sample and saves it."""
     scans = load_scans().merge(load_qc(), on=["id", "pet_date"], how="left")
@@ -109,6 +139,12 @@ def main() -> None:
     print(f"\nScans taken after treatment started: {int(scans['treated'].sum())}")
     print(f"\nScans to exclude: {len(flagged)}")
     print(flagged.to_string(index=False))
+
+    # Amyloid is a covariate, so a gap here only leaves it NaN, the scan still counts
+    gaps, lost_to_qc = amyloid_gaps()
+    print(f"\nSubjects whose amyloid was excluded by QC: {lost_to_qc}")
+    print(f"\nSubjects with no amyloid within {AMYLOID_MAX_DAYS} days of the fMRI: {len(gaps)}")
+    print(gaps.to_string(index=False))
 
     OUT_FILE.parent.mkdir(parents=True, exist_ok=True)
     flagged.to_csv(OUT_FILE, index=False)
