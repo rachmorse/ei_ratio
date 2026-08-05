@@ -35,10 +35,8 @@ BACS_AMYLOID_QC = SQUID / "bacs/csv_tracer_formatted/PIB-DVR/LONI_BACS_PIB-DVR_2
 AMYLOID_MAX_DAYS = 365              # Maximum days between fMRI and amyloid scan to report status (else NaN)
 AMYLOID_QC_PASS  = [2, 1]           # Pass or partial pass for QC
 AMYLOID_VALUES   = {                # PET core column: dataset column
-    "AMYLOID_STATUS":               "amyloid_status",
-    "CENTILOIDS":                   "amyloid_centiloids",
-    "AMYLOID_STATUS_COMPOSITE_REF": "amyloid_status_composite_ref",
-    "CENTILOIDS_COMPOSITE_REF":     "amyloid_centiloids_composite_ref",
+    "AMYLOID_STATUS": "amyloid_status",
+    "CENTILOIDS":     "amyloid_centiloids",
 }
 N_ROIS = {                          # Number of expected ROIs per atlas
     "desikan_killiany": 82,
@@ -120,7 +118,7 @@ def load_amyloid(apply_qc: bool = True) -> pd.DataFrame:
 
     Returns:
         pd.DataFrame: One row per kept scan, with the subject ID, scan date,
-            and the four amyloid columns.
+            amyloid status, and centiloids.
     """
     adni = pd.read_csv(ADNI_AMYLOID, low_memory=False).rename(columns={"PTID": "id"})
     bacs = pd.read_csv(BACS_AMYLOID, low_memory=False).rename(columns={"LBLID": "id"})
@@ -151,8 +149,8 @@ def amyloid_at_fmri(scans: pd.DataFrame, subject: str, fmri_date) -> pd.Series:
         fmri_date: fMRI scan date, or None if the subject has none.
 
     Returns:
-        pd.Series: The four amyloid values and amyloid_days_from_fmri, all NaN if
-            no passing scan falls within AMYLOID_MAX_DAYS.
+        pd.Series: Amyloid status, centiloids, and amyloid_days_from_fmri, all
+            NaN if no passing scan falls within AMYLOID_MAX_DAYS.
     """
     fields = [*AMYLOID_VALUES.values(), "amyloid_days_from_fmri"]
     if not fmri_date:
