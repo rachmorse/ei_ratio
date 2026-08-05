@@ -24,14 +24,27 @@ MULTISTUDY_CSV = Path(
 )
 ADNI_FMRI_CSV = DATA_DIR / "ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv"
 
+# Pull the amyloid data from petcore which has more data than MULTISTUDY CSV 
+# and includes a QC flag
+SQUID = Path("/home/jagust/petcore/squid_data_aggregator")
+ADNI_AMYLOID    = SQUID / "adni/csv_tracer_formatted/AMYLOID/ADNI_AMYLOID_2026-07-30.csv"
+BACS_AMYLOID    = SQUID / "bacs/csv_tracer_formatted/PIB-SUVR/LONI_BACS_PIB-SUVR_2026-04-07.csv"
+BACS_AMYLOID_QC = SQUID / "bacs/csv_tracer_formatted/PIB-DVR/LONI_BACS_PIB-DVR_2026-04-07.csv"
+
 
 AMYLOID_MAX_DAYS = 365              # Maximum days between fMRI and amyloid scan to report status (else NaN)
+AMYLOID_QC_PASS  = [2, 1]           # Pass or partial pass for QC
+AMYLOID_VALUES   = {                # PET core column: dataset column
+    "AMYLOID_STATUS":               "amyloid_status",
+    "CENTILOIDS":                   "amyloid_centiloids",
+    "AMYLOID_STATUS_COMPOSITE_REF": "amyloid_status_composite_ref",
+    "CENTILOIDS_COMPOSITE_REF":     "amyloid_centiloids_composite_ref",
+}
 N_ROIS = {                          # Number of expected ROIs per atlas
     "schaefer400":      400,
     "desikan_killiany": 82,
 }
-N_DK_SUVR_ROIS = 68 
-N_AMYLOID_SCANS = 8                 # Maximum number of amyloid scan slots in the MULTISTUDY CSV
+N_DK_SUVR_ROIS = 68
 
 ADNI_DIAGNOSIS_MAP = {              # ADNI Group simplified diagnosis (CN / MCI / AD)
     "CN":   "CN",
@@ -44,7 +57,7 @@ ADNI_DIAGNOSIS_MAP = {              # ADNI Group simplified diagnosis (CN / MCI 
 
 
 def load_multistudy(path: Path) -> pd.DataFrame:
-    """Loads the MULTISTUDY CSV, retaining only demographic and amyloid columns.
+    """Loads the MULTISTUDY CSV, retaining only demographic columns.
 
     Args:
         path (Path): Path to the MULTISTUDY FORMAT-1 CSV.
@@ -52,18 +65,9 @@ def load_multistudy(path: Path) -> pd.DataFrame:
     Returns:
         pd.DataFrame: Subset of the CSV with parsed date columns.
     """
-    cols = (
-        ["SUBJECT", "Study", "TAU_LBLID_1", "TAU_PTID_1",
-         "Sex", "date_of_birth", "Edu_yrs", "APOE_Genotype_E4nonE4"] +
-        [f"AMYLOID_EXAMDATE_{i}"                  for i in range(1, N_AMYLOID_SCANS + 1)] +
-        [f"AMYLOID_AMYLOID_STATUS_{i}"            for i in range(1, N_AMYLOID_SCANS + 1)] +
-        [f"AMYLOID_CENTILOIDS_{i}"                for i in range(1, N_AMYLOID_SCANS + 1)] +
-        [f"AMYLOID_AMYLOID_STATUS_COMPOSITE_REF_{i}" for i in range(1, N_AMYLOID_SCANS + 1)] +
-        [f"AMYLOID_CENTILOIDS_COMPOSITE_REF_{i}"  for i in range(1, N_AMYLOID_SCANS + 1)]
-    )
+    cols = ["SUBJECT", "Study", "TAU_LBLID_1", "TAU_PTID_1",
+            "Sex", "date_of_birth", "Edu_yrs", "APOE_Genotype_E4nonE4"]
     df = pd.read_csv(path, low_memory=False, usecols=cols)
-    for i in range(1, N_AMYLOID_SCANS + 1):
-        df[f"AMYLOID_EXAMDATE_{i}"] = pd.to_datetime(df[f"AMYLOID_EXAMDATE_{i}"], errors="coerce")
     df["date_of_birth"] = pd.to_datetime(df["date_of_birth"], errors="coerce")
     return df
 
@@ -105,45 +109,62 @@ def load_adni_fmri_meta(path: Path) -> pd.DataFrame:
     return df.drop_duplicates("SID").set_index("SID")
 
 
-def amyloid_at_fmri(demo_row: pd.Series, fmri_date) -> tuple:
-    """Finds amyloid status and centiloids from the scan closest to the fMRI date.
+def load_amyloid(apply_qc: bool = True) -> pd.DataFrame:
+    """Loads the amyloid scans in both cohorts that passed QC.
 
-    Reports both the default (whole-cerebellum reference) and composite-reference
-    status/centiloid values for the single selected scan, so all returned values
-    come from the same PET session.
+    BACS values come from the PIB SUVR export and its QC flag from the PIB DVR
+    export.
 
     Args:
-        demo_row (pd.Series): Row from the MULTISTUDY CSV for this subject.
-        fmri_date: fMRI scan date (datetime or date).
+        apply_qc (bool): Drop the scans that failed QC. False keeps every scan
+            which is how pet_qc_flags.py measures what QC removed.
 
     Returns:
-        tuple: (amyloid_status, centiloids, status_composite_ref,
-            centiloids_composite_ref, days_from_fmri) — all NaN if no amyloid
-            scans available.
+        pd.DataFrame: One row per kept scan, with the subject ID, scan date,
+            and the four amyloid columns.
     """
-    fmri_ts = pd.Timestamp(fmri_date)
-    best_status, best_centiloids = np.nan, np.nan
-    best_status_cref, best_centiloids_cref = np.nan, np.nan
-    best_days = np.inf
-    for i in range(1, N_AMYLOID_SCANS + 1):
-        exam_date = demo_row.get(f"AMYLOID_EXAMDATE_{i}")
-        # Coerce status to numeric (0/1) so downstream comparisons are reliable
-        status     = pd.to_numeric(demo_row.get(f"AMYLOID_AMYLOID_STATUS_{i}"), errors="coerce")
-        centiloids = pd.to_numeric(demo_row.get(f"AMYLOID_CENTILOIDS_{i}"), errors="coerce")
-        status_cref     = pd.to_numeric(demo_row.get(f"AMYLOID_AMYLOID_STATUS_COMPOSITE_REF_{i}"), errors="coerce")
-        centiloids_cref = pd.to_numeric(demo_row.get(f"AMYLOID_CENTILOIDS_COMPOSITE_REF_{i}"), errors="coerce")
-        if pd.isna(exam_date) or pd.isna(status):
-            continue
-        days = abs((exam_date - fmri_ts).days)
-        if days < best_days:
-            best_days            = days
-            best_status          = status
-            best_centiloids      = centiloids
-            best_status_cref     = status_cref
-            best_centiloids_cref = centiloids_cref
-    if best_days == np.inf or best_days > AMYLOID_MAX_DAYS:
-        return np.nan, np.nan, np.nan, np.nan, np.nan
-    return best_status, best_centiloids, best_status_cref, best_centiloids_cref, best_days
+    adni = pd.read_csv(ADNI_AMYLOID, low_memory=False).rename(columns={"PTID": "id"})
+    bacs = pd.read_csv(BACS_AMYLOID, low_memory=False).rename(columns={"LBLID": "id"})
+    qc   = pd.read_csv(BACS_AMYLOID_QC, low_memory=False).rename(columns={"LBLID": "id"})
+    bacs = bacs.drop(columns="qc_flag").merge(
+        qc[["id", "SCANDATE", "qc_flag"]], on=["id", "SCANDATE"], how="left")
+
+    cols = ["id", "SCANDATE", "qc_flag", *AMYLOID_VALUES]
+    amy  = pd.concat([adni.reindex(columns=cols), bacs.reindex(columns=cols)])
+
+    # Only an explicit fail drops a scan, an unscored one still counts
+    if apply_qc:
+        amy = amy[amy["qc_flag"].isin(AMYLOID_QC_PASS) | amy["qc_flag"].isna()]
+
+    amy = amy.rename(columns=AMYLOID_VALUES)
+    amy["amyloid_date"] = pd.to_datetime(amy["SCANDATE"])
+    return amy
+
+
+def amyloid_at_fmri(scans: pd.DataFrame, subject: str, fmri_date) -> pd.Series:
+    """Finds amyloid status and centiloids from the scan closest to the fMRI date.
+
+    Every value comes from the single selected scan.
+
+    Args:
+        scans (pd.DataFrame): Output of load_amyloid.
+        subject (str): Subject ID.
+        fmri_date: fMRI scan date, or None if the subject has none.
+
+    Returns:
+        pd.Series: The four amyloid values and amyloid_days_from_fmri, all NaN if
+            no passing scan falls within AMYLOID_MAX_DAYS.
+    """
+    fields = [*AMYLOID_VALUES.values(), "amyloid_days_from_fmri"]
+    if not fmri_date:
+        return pd.Series(np.nan, index=fields)
+
+    sub = scans[scans["id"] == subject].copy()
+    sub["amyloid_days_from_fmri"] = (sub["amyloid_date"] - pd.Timestamp(fmri_date)).dt.days.abs()
+    sub = sub[sub["amyloid_days_from_fmri"] <= AMYLOID_MAX_DAYS]
+    if sub.empty:
+        return pd.Series(np.nan, index=fields)
+    return sub.loc[sub["amyloid_days_from_fmri"].idxmin(), fields]
 
 
 def get_mean_fd(subject: str, cohort: str) -> float:
@@ -214,8 +235,8 @@ def compile_dataset() -> pd.DataFrame:
 
     Pulls session backbone from find_subjects_to_process, demographics from the
     MULTISTUDY CSV, ADNI diagnosis from the ADNI fMRI CSV, amyloid status from
-    the longitudinal MULTISTUDY amyloid records (closest scan to fMRI date),
-    and per-ROI Hurst / SUVR / SUVR-change values from the data directory.
+    the PETCORE amyloid exports (closest QC passing scan to fMRI date), and
+    per-ROI Hurst / SUVR / SUVR-change values from the data directory.
 
     Returns:
         pd.DataFrame: Compiled dataset, also saved to OUTPUT.
@@ -224,6 +245,7 @@ def compile_dataset() -> pd.DataFrame:
     demo          = load_multistudy(MULTISTUDY_CSV)
     demo_lookup   = build_demo_lookup(demo)
     adni_fmri_meta = load_adni_fmri_meta(ADNI_FMRI_CSV)
+    amyloid_scans  = load_amyloid()
 
     rows = []
     unmatched_demo = []  # subjects with no MULTISTUDY demographics row
@@ -269,11 +291,7 @@ def compile_dataset() -> pd.DataFrame:
                 sex       = demo_row.get("Sex", np.nan)
                 diagnosis = "CN"
 
-            (amyloid_status, amyloid_centiloids,
-             amyloid_status_cref, amyloid_centiloids_cref, amyloid_days) = (
-                amyloid_at_fmri(demo_row, fmri_date)
-                if fmri_date else (np.nan, np.nan, np.nan, np.nan, np.nan)
-            )
+            amyloid = amyloid_at_fmri(amyloid_scans, subject, fmri_date)
 
             # SUVR change is per-subject (one file, repeated across sessions)
             s400_change = load_roi_csv(
@@ -340,11 +358,7 @@ def compile_dataset() -> pd.DataFrame:
                     "apoe_e4":               apoe,
                     "mean_fd":               round(mean_fd_val, 4) if pd.notna(mean_fd_val) else np.nan,
                     "diagnosis":             diagnosis,
-                    "amyloid_status":        amyloid_status,
-                    "amyloid_centiloids":    amyloid_centiloids,
-                    "amyloid_status_composite_ref":     amyloid_status_cref,
-                    "amyloid_centiloids_composite_ref": amyloid_centiloids_cref,
-                    "amyloid_days_from_fmri": amyloid_days,
+                    **amyloid,
                 }
 
                 for i, v in enumerate(h_s400,     1): row[f"hurst_s400_{i}"]       = v
