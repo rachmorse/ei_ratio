@@ -12,7 +12,7 @@ from compute_suvr_change import _compute_annual_change
 
 # Configure
 COHORTS: list[Literal["adni", "bacs"]] = ["adni", "bacs"]
-MMSE_MAX_DAYS   = 180                   # days: max allowed gap between fMRI and the MMSE used as baseline
+MMSE_MAX_DAYS   = 365                   # days: max allowed gap between fMRI and the MMSE used as baseline
 MIN_VISITS      = 2                     # Minimum MMSE visits (baseline + follow-ups) needed to fit a slope
 N_DETAIL_CHECKS = 2                     # subjects per cohort to print detailed verification for
 
