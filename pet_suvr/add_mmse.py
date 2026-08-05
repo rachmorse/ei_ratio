@@ -1,11 +1,14 @@
 import random
 import re
+import sys
 from pathlib import Path
 from typing import Literal, Union
 import numpy as np
 import pandas as pd
 
 # Import functions from compile_dataset.py and compute_suvr_change.py
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pet_suvr"))
 from compile_dataset import MULTISTUDY_CSV, OUTPUT, build_demo_lookup
 from compute_suvr_change import _compute_annual_change
 

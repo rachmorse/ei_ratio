@@ -12,7 +12,8 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pet_suvr"))
 from compute_suvr_change import _compute_annual_change
 
 # Configure
@@ -22,7 +23,6 @@ FLAG_FILE = REPO_ROOT / "tables/pet_qc_flags.csv"
 
 # Each SUVR family maps to its change columns and the flag that governs it
 FAMILIES = {
-    "schaefer400":   ("suvr_s400_",           "suvr_change_s400_",           "drop_atlas"),
     "desikan":       ("suvr_dk_",             "suvr_change_dk_",             "drop_atlas"),
     "meta temporal": ("suvr_meta_temporal",   "suvr_change_meta_temporal",   "drop_all"),
 }
