@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Literal
 
 COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ['adni', 'bacs']
-ATLASES:  list[Literal["schaefer100", "schaefer400", "desikan_killiany"]] = ['schaefer400', 'desikan_killiany']
+ATLASES:  list[Literal["desikan_killiany"]] = ['desikan_killiany']
 SESSIONS: list[Literal["1", "2"]] = ["1"]
 MULTI     = True
 N_WORKERS = 20
@@ -16,8 +16,6 @@ OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 
 EXPECTED_ROWS = {
-    'schaefer100':      100,
-    'schaefer400':      400,
     'desikan_killiany': 82,
 }
 
@@ -49,7 +47,7 @@ def process_subject(csv_file: Path, atlas: str, ses_dir: str, out_file: Path) ->
 
     Args:
         csv_file (Path): Path to the subject's timeseries CSV.
-        atlas (str): Atlas name (e.g., 'schaefer400').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         ses_dir (str): Session directory name (e.g., 'ses-01').
         out_file (Path): Path where the hurst results CSV will be written.
     """

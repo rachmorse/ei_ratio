@@ -16,7 +16,7 @@ import yabplot as yab
 import shutil
 
 # Configure paths
-ATLAS:    Literal["schaefer100", "schaefer400", "desikan_killiany"] = "desikan_killiany"  
+ATLAS:    Literal["desikan_killiany"] = "desikan_killiany"
 COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ["bacs", "adni"] 
 SESSIONS: list[Literal["1", "2"]] = ["1"]
 VMIN     = None                       # Set to None to use data min
@@ -43,8 +43,6 @@ DK_ATLAS_FILE = str(next(Path(ROOT + "hurst_exponent/data/fmri/preproc")
 
 # Maps config atlas names to yabplot atlas identifiers
 ATLAS_YABPLOT = {
-    "schaefer100":      "schaefer100",
-    "schaefer400":      "schaefer400",
     "desikan_killiany": "aparc",
 }
 
@@ -267,7 +265,7 @@ def plot_hurst_surface(
     vmin: float = None,
     vmax: float = None,
     cmap: str = CMAP,
-    cortical_atlas: str = "schaefer400",
+    cortical_atlas: str = "aparc",
     style: str = STYLE,
     include_subcortical: bool = None,
     keep_ids: set = None,

@@ -11,7 +11,7 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 
 # Configure
 COHORTS         = ["adni", "bacs"]
-ATLAS           = "schaefer400"         # schaefer400 or desikan_killiany
+ATLAS           = "desikan_killiany"
 MATCH_THRESHOLD = 180                   # days: must match extract_suvr.py
 N_DETAIL_CHECKS = 2                     # subjects per cohort to print detailed verification for basically just to see everything is working ok
 
@@ -22,10 +22,6 @@ DATASET = Path(ROOT + "hurst_exponent/data/compiled_dataset.csv")  # source of d
 # Column index of a tau-spared (motor) and a tau-prone (temporal) ROI, in the
 # per-ROI order produced by extract_suvr.py. Used only for the detailed check
 CHECK_ROIS = {
-    "schaefer400": {
-        "motor (LH SomMot)":      31,
-        "temporal (LH TempPole)": 118,
-    },
     "desikan_killiany": {
         "motor (precentral)":         22,
         "temporal (inferiortemporal)": 7,
@@ -113,7 +109,7 @@ def compute_change_from_sessions(cohort: str, atlas: str, suvr_dir: Path) -> Non
 
     Args:
         cohort (str): Cohort name (e.g., 'adni', 'bacs').
-        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         suvr_dir (Path): Root suvr directory containing ses-0* subdirectories.
     """
     all_sessions = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
@@ -182,7 +178,7 @@ def main(cohort: str, atlas: str, suvr_dir: Union[str, Path]) -> None:
 
     Args:
         cohort (str): Cohort name.
-        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
+        atlas (str): Atlas name ('desikan_killiany').
         suvr_dir (Union[str, Path]): Root output directory.
     """
     suvr_dir = Path(suvr_dir)

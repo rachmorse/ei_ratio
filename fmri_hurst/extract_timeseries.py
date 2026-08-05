@@ -11,7 +11,7 @@ from nilearn.maskers import NiftiLabelsMasker
 # Configure paths
 COHORTS:  list[Literal["adni", "bacs"]] = ["bacs", "adni"]
 SESSIONS: list[Literal["1", "2"]] = ["1"]
-ATLASES:  list[Literal["schaefer400", "desikan_killiany"]] = ["schaefer400", "desikan_killiany"]
+ATLASES:  list[Literal["desikan_killiany"]] = ["desikan_killiany"]
 MULTI    = True                      # True enables parallel processing
 TEST_SUBJECT = None                  # Set to a subject ID to process only that subject or put None
 
@@ -27,22 +27,21 @@ BOLD_TEMPLATE = PREPROC + "/{cohort}/{subject}/rest_1/ds84D_{coreg}{subject}.nii
 
 # Per-subject native-space atlas masks 
 ATLAS_TEMPLATES = {
-    "schaefer400":      ROOT + "hurst_exponent/data/schaefer400/t1_masks/{cohort}/ses-01/{subject}/{subject}_ses-01_schaefer400_fmrispace.nii.gz",
     "desikan_killiany": PREPROC + "/{cohort}/{subject}/struct_1/reslicedtorest_{subject}_raparc+aseg.nii",
 }
 
-# Labels to keep per atlas — None means keep all (e.g. Schaefer400)
+# Labels to keep per atlas — None means keep all
 DK_LABELS = set([
     10, 11, 12, 13, 17, 18, 26,              # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
     49, 50, 51, 52, 53, 54, 58,              # R subcortical
     *range(1001, 1036), *range(2001, 2036),  # cortical (1000/2000=unknown excluded; 1004/2004=corpus callosum not in atlas)
 ])
 
-ATLAS_LABELS = {"schaefer400": None, "desikan_killiany": DK_LABELS}
-EXPECTED_ROIS = {"schaefer400": 400, "desikan_killiany": 82}
+ATLAS_LABELS = {"desikan_killiany": DK_LABELS}
+EXPECTED_ROIS = {"desikan_killiany": 82}
 
 # Fixed column order per atlas so column position always maps to the same parcel
-ATLAS_LABEL_ORDER = {"schaefer400": list(range(1, 401)), "desikan_killiany": sorted(DK_LABELS - {1004, 2004})}
+ATLAS_LABEL_ORDER = {"desikan_killiany": sorted(DK_LABELS - {1004, 2004})}
 
 
 def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, label_order=None) -> Optional[np.ndarray]:
@@ -87,8 +86,8 @@ def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, lab
         print("Extracting timeseries...")
         timeseries = masker.fit_transform(fmri_img)
 
-        # Reindex onto the full label order, parcels with no voxels stay all-NaN
-        # Occurs with 2 small Schaefer400 parcels 
+        # Reindex onto ATLAS_LABEL_ORDER so column position always means the same
+        # parcel, rather than relying on the order the masker returns
         if label_order is not None:
             present = [int(lbl) for lbl in masker.labels_ if int(lbl) != 0]
             full = np.full((timeseries.shape[0], len(label_order)), np.nan)
@@ -126,7 +125,7 @@ def process_subject_extract(subject: str, ses: str, cohort: str, atlas: str,
         subject (str): Subject ID.
         ses (str): Timepoint.
         cohort (str): Cohort name (e.g., 'bbhi', 'bbhi senior', 'adni', 'bacs').
-        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         output_dir (Path): Directory where processed data and any outputs are saved.
 
     Returns:
@@ -192,7 +191,7 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
         output_directory (Path): Directory where timeseries CSVs are saved.
         ses (str): Timepoint.
         cohort (str): Cohort name ('bacs' or 'adni').
-        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
+        atlas (str): Atlas name ('desikan_killiany').
 
     Returns:
         List[str]: Subject IDs to process.
@@ -233,7 +232,7 @@ def main(
     Args:
         ses (str): Timepoint.
         cohort (str): Cohort name ('bacs' or 'adni').
-        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
+        atlas (str): Atlas name ('desikan_killiany').
         output_dir (Union[str, Path]): Path where processed data will be output.
         multi (bool): If True, enables parallel processing using multiprocessing. Defaults to False.
 

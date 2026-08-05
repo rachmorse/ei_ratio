@@ -41,7 +41,6 @@ AMYLOID_VALUES   = {                # PET core column: dataset column
     "CENTILOIDS_COMPOSITE_REF":     "amyloid_centiloids_composite_ref",
 }
 N_ROIS = {                          # Number of expected ROIs per atlas
-    "schaefer400":      400,
     "desikan_killiany": 82,
 }
 N_DK_SUVR_ROIS = 68
@@ -210,9 +209,9 @@ def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
 
 
 def has_hurst(subject: str) -> bool:
-    """Checks whether the subject has Hurst results in either atlas.
+    """Checks whether the subject has Hurst results.
 
-    These subs failed fMRI QC so they have PET but no Hurst and are 
+    These subs failed fMRI QC so they have PET but no Hurst and are
     dropped from the compiled dataset.
 
     Args:
@@ -221,11 +220,9 @@ def has_hurst(subject: str) -> bool:
     Returns:
         bool: True if at least one Hurst CSV exists for this subject.
     """
-    for atlas in ("schaefer400", "desikan_killiany"):
-        hurst_dir = DATA_DIR / atlas / "native_space" / "hurst_exponent"
-        if any(hurst_dir.glob(f"{subject}_ses-*_{atlas}_hurst_results.csv")):
-            return True
-    return False
+    atlas = "desikan_killiany"
+    hurst_dir = DATA_DIR / atlas / "native_space" / "hurst_exponent"
+    return any(hurst_dir.glob(f"{subject}_ses-*_{atlas}_hurst_results.csv"))
 
 
 def compile_dataset() -> pd.DataFrame:
@@ -294,11 +291,6 @@ def compile_dataset() -> pd.DataFrame:
             amyloid = amyloid_at_fmri(amyloid_scans, subject, fmri_date)
 
             # SUVR change is per-subject (one file, repeated across sessions)
-            s400_change = load_roi_csv(
-                DATA_DIR / "schaefer400" / "native_space" / "suvr" / "change" /
-                f"{subject}_schaefer400_suvr_change.csv",
-                N_ROIS["schaefer400"],
-            )
             dk_change = load_roi_csv(
                 DATA_DIR / "desikan_killiany" / "native_space" / "suvr" / "change" /
                 f"{subject}_desikan_killiany_suvr_change.csv",
@@ -321,20 +313,10 @@ def compile_dataset() -> pd.DataFrame:
                 )
 
                 # Per-session imaging data
-                h_s400 = load_roi_csv(
-                    DATA_DIR / "schaefer400" / "native_space" / "hurst_exponent" /
-                    f"{subject}_ses-0{ses_num}_schaefer400_hurst_results.csv",
-                    N_ROIS["schaefer400"],
-                )
                 h_dk = load_roi_csv(
                     DATA_DIR / "desikan_killiany" / "native_space" / "hurst_exponent" /
                     f"{subject}_ses-0{ses_num}_desikan_killiany_hurst_results.csv",
                     N_ROIS["desikan_killiany"],
-                )
-                s400_suvr = load_roi_csv(
-                    DATA_DIR / "schaefer400" / "native_space" / "suvr" / f"ses-0{ses_num}" /
-                    f"{subject}_ses-0{ses_num}_schaefer400_suvr.csv",
-                    N_ROIS["schaefer400"],
                 )
                 dk_suvr = load_roi_csv(
                     DATA_DIR / "desikan_killiany" / "native_space" / "suvr" / f"ses-0{ses_num}" /
@@ -361,12 +343,9 @@ def compile_dataset() -> pd.DataFrame:
                     **amyloid,
                 }
 
-                for i, v in enumerate(h_s400,     1): row[f"hurst_s400_{i}"]       = v
-                for i, v in enumerate(h_dk,       1): row[f"hurst_dk_{i}"]         = v
-                for i, v in enumerate(s400_suvr,  1): row[f"suvr_s400_{i}"]        = v
-                for i, v in enumerate(dk_suvr,    1): row[f"suvr_dk_{i}"]          = v
-                for i, v in enumerate(s400_change,1): row[f"suvr_change_s400_{i}"] = v
-                for i, v in enumerate(dk_change,  1): row[f"suvr_change_dk_{i}"]   = v
+                for i, v in enumerate(h_dk,      1): row[f"hurst_dk_{i}"]       = v
+                for i, v in enumerate(dk_suvr,   1): row[f"suvr_dk_{i}"]        = v
+                for i, v in enumerate(dk_change, 1): row[f"suvr_change_dk_{i}"] = v
 
                 rows.append(row)
 

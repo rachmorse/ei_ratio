@@ -13,7 +13,7 @@ from find_subjects_to_process import get_subjects_with_pet_sessions
 
 # Configure
 COHORTS: list[Literal["adni", "bacs"]] = ["adni", "bacs"]
-ATLAS:   Literal["schaefer400", "desikan_killiany"] = "desikan_killiany"
+ATLAS:   Literal["desikan_killiany"] = "desikan_killiany"
 MULTI           = True                     # True enables parallel processing
 N_JOBS          = 20                       # Number of parallel worker processes when MULTI is True
 MATCH_THRESHOLD = 180                      # days: max allowed gap between fMRI and matched (session 1) PET scan
@@ -26,26 +26,21 @@ OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/"
 NATIVE_SUVR_NAME = "suvr_cereg.nii"
 
 # Per-subject native-space atlas masks
-SCHAEFER_TEMPLATE = (ROOT + "hurst_exponent/data/schaefer400/t1_masks/{cohort}/"
-                     "ses-0{ses_num}/{subject}/{subject}_ses-0{ses_num}_schaefer400_petspace.nii.gz")
 DK_ATLAS_NAME = "raparc+aseg.nii"
 
 # DK cortical-only: 68 ROIs (34 per hemisphere)
 DK_LABELS = set([*range(1001, 1036), *range(2001, 2036)])
 
 ATLAS_LABELS = {
-    "schaefer400":      None,
     "desikan_killiany": DK_LABELS,
 }
 
 EXPECTED_ROIS = {
-    "schaefer400":      400,
     "desikan_killiany": 68,
 }
 
 # Fixed column order per atlas so column position always maps to the same parcel
 ATLAS_LABEL_ORDER = {
-    "schaefer400":      list(range(1, 401)),
     "desikan_killiany": sorted(DK_LABELS - {1004, 2004}),
 }
 
@@ -54,7 +49,7 @@ def resolve_atlas_path(atlas: str, cohort: str, subject: str, ses_num: int, pet_
     """Returns the native-space atlas path for a subject session.
 
     Args:
-        atlas (str): Atlas name ('schaefer400' or 'desikan_killiany').
+        atlas (str): Atlas name ('desikan_killiany').
         cohort (str): Cohort name ('bacs' or 'adni').
         subject (str): Subject ID.
         ses_num (int): Session number.
@@ -63,8 +58,6 @@ def resolve_atlas_path(atlas: str, cohort: str, subject: str, ses_num: int, pet_
     Returns:
         Path: Path to the per-subject native atlas mask.
     """
-    if atlas == "schaefer400":
-        return Path(SCHAEFER_TEMPLATE.format(cohort=cohort, subject=subject, ses_num=ses_num))
     return pet_path.parent / DK_ATLAS_NAME
 
 
@@ -156,7 +149,7 @@ def process_subject_session(subject: str, ses_num: int, pet_path: Path, atlas: s
         subject (str): Subject ID.
         ses_num (int): Session number (1 = PET closest to fMRI, 2+ = follow-ups in order).
         pet_path (Path): Session PET path used to locate the native suvr_cereg.nii.
-        atlas (str): Atlas name (e.g., 'schaefer400').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         cohort (str): Cohort name (e.g., 'adni', 'bacs').
         output_dir (Path): Directory where processed data is saved.
 
@@ -219,7 +212,7 @@ def get_sessions_to_process(output_dir: Path, cohort: str, atlas: str) -> List:
     Args:
         output_dir (Path): Root output directory.
         cohort (str): Cohort name (e.g., 'adni', 'bacs').
-        atlas (str): Atlas name (e.g., 'schaefer400').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
 
     Returns:
         List: Args tuples ready to pass to process_subject_session.
@@ -263,7 +256,7 @@ def main(cohort: str, atlas: str, output_dir: Union[str, Path], multi: bool = Fa
 
     Args:
         cohort (str): Cohort name (e.g., 'adni', 'bacs').
-        atlas (str): Atlas name (e.g., 'schaefer400').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         output_dir (Union[str, Path]): Root directory where per-session CSVs are saved.
         multi (bool): If True, enables parallel processing using multiprocessing.
 

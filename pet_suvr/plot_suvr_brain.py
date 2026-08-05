@@ -27,7 +27,7 @@ from plot_hurst_brain import (
 )
 
 # Configure
-ATLASES: list[Literal["schaefer400", "desikan_killiany"]] = ["desikan_killiany"]
+ATLASES: list[Literal["desikan_killiany"]] = ["desikan_killiany"]
 COHORTS: list[Literal["adni", "bacs"]] = ["bacs"]   # One figure per cohort, per atlas
 SESSIONS = ["1"]                # Session 1 = PET closest to fMRI. 2, 3 = follow-ups
 CHANGE   = True                # True: plot annual SUVR change. False: plot mean SUVR
@@ -52,7 +52,7 @@ def load_and_average_change(suvr_dir: Path, atlas: str, cohorts: list[str],
 
     Args:
         suvr_dir (Path): Root suvr directory containing the change CSVs.
-        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         cohorts (list[str]): List of cohort names to include.
         keep_ids (set[str] | None): Restrict to these subject IDs (final_cohort_ids).
             None keeps all.
@@ -95,7 +95,7 @@ def load_and_average_suvr(suvr_dir: Path, atlas: str, cohorts: list[str],
 
     Args:
         suvr_dir (Path): Root suvr directory (contains ses-0N subdirectories).
-        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         cohorts (list[str]): List of cohort names to include.
         sessions (list[str] | None): List of session strings (e.g. ["1", "2"]).
             None includes all.
@@ -135,7 +135,7 @@ def load_and_average_suvr(suvr_dir: Path, atlas: str, cohorts: list[str],
 def plot_suvr_surface(
     output_dir: Path,
     cohorts: list[str],
-    atlas: str = "schaefer400",
+    atlas: str = "desikan_killiany",
     sessions: list[str] | None = None,
     change: bool = False,
     vmin: float | None = None,
@@ -149,7 +149,7 @@ def plot_suvr_surface(
     Args:
         output_dir (Path): Directory where the output PNG is saved.
         cohorts (list[str]): List of cohort names to include.
-        atlas (str): Atlas identifier ('schaefer400' or 'desikan_killiany').
+        atlas (str): Atlas identifier ('desikan_killiany').
         sessions (list[str] | None): List of session strings (e.g. ["1"]).
             None includes all.
         change (bool): If True, plot annual SUVR change (from compute_suvr_change.py
@@ -298,7 +298,7 @@ def shared_range(atlas: str, cohorts: list[str], change: bool = False,
     same data as the figure being plotted, so change and mean SUVR are not mixed.
 
     Args:
-        atlas (str): Atlas name (e.g., 'schaefer400', 'desikan_killiany').
+        atlas (str): Atlas name (e.g., 'desikan_killiany').
         cohorts (list[str]): List of cohort names to span (e.g., ['adni', 'bacs']).
         change (bool): If True, span annual SUVR change. If False, span mean SUVR.
         sessions (list[str] | None): List of session strings (e.g. ["1"]).
