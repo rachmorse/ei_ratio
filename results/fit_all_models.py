@@ -268,7 +268,7 @@ def _read_base() -> pd.DataFrame:
     if not Path(DATA_PATH).exists():
         raise FileNotFoundError(
             f"Compiled dataset not found: {DATA_PATH}\n"
-            "Build it with pet_suvr/compile_dataset.py (see README.md)."
+            "Build it with build_dataset/run_dataset_pipeline.py (see README.md)."
         )
     df = pd.read_csv(DATA_PATH, low_memory=False)
     span    = df.groupby("id")["time"].max()
@@ -541,7 +541,7 @@ def run_mmse(base: pd.DataFrame = None) -> pd.DataFrame:
     """Fits the MMSE change models on the meta temporal ROI (no FDR, single ROI).
 
     MMSE change is the annual slope from the MMSE closest to the fMRI, added by
-    pet_suvr/add_mmse.py, so subjects with fewer than two MMSE visits drop out.
+    build_dataset/add_mmse.py, so subjects with fewer than two MMSE visits drop out.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
