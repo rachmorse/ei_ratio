@@ -32,10 +32,10 @@ ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/hurst_exponent/".format(atlas=ATLAS))
 OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
-# Compiled dataset defining the final analysis cohort to restrict the group-mean 
-# surface figures to subjects with H and tau
+# Compiled dataset defining the final analysis cohort to restrict the group-mean
+# surface figures to subjects with H, tau and amyloid
 COMPILED_DATASET   = Path(ROOT + "hurst_exponent/data/compiled_dataset.csv")
-COHORT_SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal"]
+COHORT_SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal", "amyloid_centiloids"]
 
 # Native DK reslice mask defining the ROI order of the CSVs
 DK_ATLAS_FILE = str(next(Path(ROOT + "hurst_exponent/data/fmri/preproc")
@@ -187,7 +187,7 @@ def final_cohort_ids(dataset_path: Path = COMPILED_DATASET,
 
     Args:
         dataset_path (Path): Path to the compiled dataset CSV.
-        sample_vars (list): Columns that must all be non-null (H and baseline tau).
+        sample_vars (list): Columns that must all be non-null (H, baseline tau and amyloid).
 
     Returns:
         set: Subject-id strings.

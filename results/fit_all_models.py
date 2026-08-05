@@ -22,6 +22,10 @@ from plot_hurst_brain import DK_ATLAS_FILE, dk_roi_names
 # ---------------------------------------------------------------------------
 DATA_PATH    = str(REPO_ROOT / "data/compiled_dataset.csv")
 ATLASES      = ["dk"]
+
+# Subs need these variables to be in the analysis cohort
+SAMPLE_VARS  = ["hurst_meta_temporal", "suvr_meta_temporal", "amyloid_centiloids"]
+
 ATLAS_TITLE  = {"dk": "Desikan-Killiany"}
 TABLE_DIR    = REPO_ROOT / "tables"     # CSV result tables for the R Markdown write-up
 
@@ -262,15 +266,29 @@ def print_result(res: pd.DataFrame, title: str, formula: str) -> None:
 # Data loading
 # ---------------------------------------------------------------------------
 
-@lru_cache(maxsize=1)
-def _read_base() -> pd.DataFrame:
-    """Reads DATA_PATH once and builds the baseline frame, cached across calls."""
+def read_dataset() -> pd.DataFrame:
+    """Reads DATA_PATH and keeps every timepoint of the analysis cohort.
+
+    Returns:
+        pd.DataFrame: The rows of the subjects whose baseline row has all SAMPLE_VARS.
+
+    Raises:
+        FileNotFoundError: If the compiled dataset has not been built yet.
+    """
     if not Path(DATA_PATH).exists():
         raise FileNotFoundError(
             f"Compiled dataset not found: {DATA_PATH}\n"
             "Build it with build_dataset/run_dataset_pipeline.py (see README.md)."
         )
     df = pd.read_csv(DATA_PATH, low_memory=False)
+    cohort = df[df["timepoint"] == 1].dropna(subset=SAMPLE_VARS)["id"]
+    return df[df["id"].isin(cohort)].reset_index(drop=True)
+
+
+@lru_cache(maxsize=1)
+def _read_base() -> pd.DataFrame:
+    """Reads DATA_PATH once and builds the baseline frame, cached across calls."""
+    df = read_dataset()
     span    = df.groupby("id")["time"].max()
     n_scans = df.groupby("id").size()
     base = df[df["timepoint"] == 1].copy()
@@ -383,7 +401,7 @@ def age_frame(outcome: str, age_col: str, longitudinal: bool) -> pd.DataFrame:
     Returns:
         pd.DataFrame: The outcome, age, covariates and subject id.
     """
-    df = pd.read_csv(DATA_PATH, low_memory=False)
+    df = read_dataset()
     if not longitudinal:
         df = df[df["timepoint"] == 1]
     cols = ["id", outcome, age_col] + AGE_CONTINUOUS + CATEGORICAL

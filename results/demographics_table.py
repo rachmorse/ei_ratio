@@ -13,7 +13,7 @@ DATA_PATH = REPO_ROOT / "data/compiled_dataset.csv"
 OUT_FILE  = REPO_ROOT / "tables/demographics.csv"
 
 # Subs need these variables to be in the analysis cohort
-SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal"]
+SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal", "amyloid_centiloids"]
 APOE_CARRIERS = ["E3E4", "E4E4"]
 
 
