@@ -7,6 +7,7 @@
   - [conn_setup](#conn_setup)
   - [fmri_hurst](#fmri_hurst)
   - [pet_suvr](#pet_suvr)
+  - [build_dataset](#build_dataset)
   - [results](#results)
 - [Dependencies](#dependencies)
 
@@ -49,12 +50,18 @@
     - `extract_suvr.py`: Extracts SUVR from preprocessed native PET images.
     - `compute_suvr_change.py`: Calculates annual change in SUVR by region.
     - `plot_suvr_brain.py`: Averages SUVR and creates a brain surface plot.
+
+### build_dataset
+- **Scripts:**
     - `compile_dataset.py`: Creates a clean dataset with demographics, SUVR, and H data.
+    - `meta_temporal_roi.py`: Builds a bilateral meta temporal ROI and extracts its Hurst exponent and tau SUVR.
     - `add_mmse.py`: Gathers MMSE scores, calculates the annual MMSE slope, and adds both to the compiled dataset.
+    - `pet_qc_flags.py`: Flags the tau PET scans that failed QC or followed anti amyloid treatment, and reports which subjects have no usable amyloid scan.
+    - `apply_qc_exclusions.py`: Drops the flagged SUVR values and refits the annual SUVR change.
+- **`run_dataset_pipeline.py`**: Runs the scripts above in order as each one rewrites the compiled dataset in place.
 
 ### results
 - **Scripts:**
-    - `meta_temporal_roi.py`: Builds a bilateral meta temporal ROI and extracts its Hurst exponent and tau SUVR.
     - `demographics_table.py`: Builds the demographics table for the analysis cohort.
     - `fit_all_models.py`: Fits the per-ROI and meta temporal ROI models relating H, baseline tau, annual tau change and MMSE change, writing result tables.
     - `plot_tau_change_scatter.py`: Creates scatterplots of meta temporal ROI annual tau change against amyloid and against baseline tau.
