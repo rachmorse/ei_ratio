@@ -71,7 +71,5 @@
 
 ## Dependencies
 
-- Python: `numpy`, `pandas`, `scipy`, `statsmodels`, `matplotlib`, `seaborn`, `nibabel`, `nilearn`, `neuromaps`, `yabplot`
-- R: `knitr` 
-- SPM, Freesurfer, CONN
-- MATLAB with the [nonfractal](https://github.com/wonsang/nonfractal) and [WMTSA](https://atmos.washington.edu/~wmtsa/) toolboxes (WMTSA is a dependency of `bfn_mfin_ml` which uses it internally for wavelet transforms)
+- Python, R, SPM, FreeSurfer, CONN, FSL, MATLAB
+- The [nonfractal](https://github.com/wonsang/nonfractal) and [WMTSA](https://atmos.washington.edu/~wmtsa/) toolboxes (WMTSA is a dependency of `bfn_mfin_ml` which uses it internally for wavelet transforms)
