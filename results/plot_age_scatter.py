@@ -55,7 +55,7 @@ def age_curve(fit, df: pd.DataFrame, age_col: str, longitudinal: bool) -> pd.Dat
     For the CIs and fitted line, predicts every participant at each age and averages, 
     so the line reflects the sample's covariate mix rather than one reference participant.
 
-    value = intercept + β_age·50 + β_edu·mean(edu) + β_M·P(male) + β_CN·P(CN) + β_MCI·P(MCI) + β_BACS·P(BACS)
+    value = intercept + β_age·50 + β_edu·mean(edu) + β_fd·mean(mean_fd) + β_M·P(male) + β_CN·P(CN) + β_MCI·P(MCI) + β_BACS·P(BACS)
     where P is the proportion of the sample in that category for the example age 50. 
 
     Args:

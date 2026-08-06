@@ -29,7 +29,7 @@ COLS = {
 }
 
 # Covariates shared by both residualization models 
-CONT_COVARS = ["age_at_fmri", "edu", PET_FOLLOWUP, PET_N_VISITS]
+CONT_COVARS = ["age_at_fmri", "edu", "mean_fd", PET_FOLLOWUP, PET_N_VISITS]
 CAT_COVARS  = ["diagnosis", "sex", "cohort"]
 
 # Readable axis labels
