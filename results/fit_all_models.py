@@ -106,11 +106,11 @@ FAMILIES = {
 # ---------------------------------------------------------------------------
 # Covariates and FDR settings
 # ---------------------------------------------------------------------------
-CONTINUOUS  = ["amyloid_centiloids", "age_at_fmri", "edu"]
+CONTINUOUS  = ["amyloid_centiloids", "age_at_fmri", "edu", "mean_fd"]
 CATEGORICAL = ["diagnosis", "sex", "cohort"]
 
 # Continuous covariates for the age models
-AGE_CONTINUOUS = ["edu"]
+AGE_CONTINUOUS = ["edu", "mean_fd"]
 
 # Extra covariates added when the outcome is a slope
 PET_FOLLOWUP   = "pet_followup_yrs"
@@ -676,6 +676,41 @@ def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
     return pd.DataFrame(rows)[META_SENS_COLS + ["formula"]]
 
 
+def run_cohort_moderation(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Tests whether the H x baseline-tau interaction differs between cohorts.
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: One row per cohort after the first, giving how far its interaction
+            sits from the first cohort's.
+    """
+    base = load_base() if base is None else base
+    continuous = CONTINUOUS + OUTCOME_COVARS["suvr_change"]
+    work = base.rename(columns=META_RENAME)
+    work = work[["suvr_change", "H", "baseline_tau"] + continuous + CATEGORICAL].dropna()
+    for col in ["suvr_change", "H", "baseline_tau"] + continuous:
+        work[col] = zscore(work[col])
+
+    # Cohort removed from the covariates because the three way term already carries it
+    covariates = [c for c in CATEGORICAL if c != "cohort"]
+    formula = ("suvr_change ~ H * baseline_tau * C(cohort) + "
+               + " + ".join(continuous + [f"C({c})" for c in covariates]))
+    fit = smf.ols(formula, data=work).fit()
+
+    reference, *others = sorted(work["cohort"].unique())
+    rows = []
+    for cohort in others:
+        term = f"H:baseline_tau:C(cohort)[T.{cohort}]"
+        ci_lo, ci_hi = fit.conf_int().loc[term]
+        rows.append({"sample": f"{cohort.upper()} vs {reference.upper()}",
+                     "beta": fit.params[term], "ci_lo": ci_lo, "ci_hi": ci_hi,
+                     "p_raw": fit.pvalues[term], "r2": fit.rsquared,
+                     "n": int(fit.nobs), "formula": formula})
+    return pd.DataFrame(rows)[META_SENS_COLS + ["formula"]]
+
+
 # ---------------------------------------------------------------------------
 # Printing and CSV export
 # ---------------------------------------------------------------------------
@@ -796,6 +831,10 @@ def main() -> None:
     # Interaction robustness across subsamples (Table 4)
     print_meta(run_meta_sensitivity(), "Interaction robustness across subsamples",
                TABLE_DIR / "meta_temporal_sensitivity.csv", key="sample")
+
+    # Whether the interaction differs between cohorts (Supplementary Table 1 text)
+    print_meta(run_cohort_moderation(), "Cohort moderation of the interaction",
+               TABLE_DIR / "cohort_moderation.csv", key="sample")
 
     # Baseline-tau slope at percentiles of H, in raw SUVR units (Figure 3 text)
     print_meta(run_meta_simple_slopes(), "Meta temporal ROI baseline-tau slope across H",
