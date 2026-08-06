@@ -66,6 +66,7 @@
     - `fit_all_models.py`: Fits the per-ROI and meta temporal ROI models relating H, baseline tau, annual tau change and MMSE change, writing result tables.
     - `plot_tau_change_scatter.py`: Creates scatterplots of meta temporal ROI annual tau change against amyloid and against baseline tau.
     - `plot_age_scatter.py`: Creates scatterplots of meta temporal ROI Hurst exponent and tau against age. 
+    - `plot_mmse_change_scatter.py`: Creates a scatterplot of annual MMSE change against the meta temporal ROI Hurst exponent.
     - `plot_tau_h_binned_slopes.py`: Creates plot of the baseline-tau slope on tau change within deciles of H, alongside the meta temporal ROI surface.
     - `plot_surface_grid.py`: Combines the per-cohort H, baseline tau and tau change surface renders into one figure.
 - **`results.Rmd`**: R Markdown write-up that assembles the result tables and figures. 
