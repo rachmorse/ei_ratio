@@ -241,6 +241,9 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
         build_row("Meta temporal region Hurst exponent",
                   lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
                   fmt_p(cont_p(base, "hurst_meta_temporal"))),
+        build_row("Mean framewise displacement, mm",
+                  lambda g: mean_sd(g["mean_fd"], 2), base,
+                  fmt_p(cont_p(base, "mean_fd"))),
     ]
     return pd.DataFrame(rows)
 
