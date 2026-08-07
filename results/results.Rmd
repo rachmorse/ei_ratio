@@ -41,7 +41,9 @@ base_table <- function(df, spec) {
   ft <- colformat_md(ft)
   ft <- align_columns(ft, spec)
   ft <- valign(ft, valign = "bottom", part = "header")
-  set_table_properties(ft, layout = "autofit", width = 1)
+  # Narrower in HTML, full page width in Word
+  set_table_properties(ft, layout = "autofit",
+                       width = if (is_html_output()) 0.6 else 1)
 }
 
 # Attach the numbered title and write the table into the document
@@ -140,7 +142,7 @@ div.figure p.caption { font-size: 0.85em; color: #555; text-align: left; margin:
 .fig-single img { height: auto; }
 ```
 
-# Participants
+## Participants
 
 We summarize characteristics for all included participants and for each contributing cohort in
 Table 1.
@@ -187,7 +189,7 @@ fMRI, functional magnetic resonance imaging.
 `r miss_note`
 :::
 
-# Cortical surface maps
+## Cortical surface maps
 
 Figure 1 shows a descriptive distribution of the Hurst exponent, baseline tau, and annual tau change values across Desikan-Killiany regions in each cohort.
 
@@ -205,7 +207,9 @@ Alzheimer's Disease Neuroimaging Initiative; BACS, Berkeley Aging Cohort Study;
 H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake value ratio.
 :::
 
-# Age, the Hurst exponent, and tau
+## Meta temporal region
+
+## Age, the Hurst exponent, and tau
 
 ```{r age-load, include=FALSE}
 a <- read.csv(AGE, stringsAsFactors = FALSE)
@@ -258,7 +262,7 @@ fig_title(2, "Age as a predictor of the Hurst exponent and tau in the meta tempo
 include_graphics(asset("figures/age_scatter_meta.png"))
 ```
 
-# Meta temporal region tau, baseline amyloid, and the Hurst exponent
+## Meta temporal region tau, baseline amyloid, and the Hurst exponent
 
 ```{r meta-load, include=FALSE}
 m <- read.csv(META, stringsAsFactors = FALSE)
@@ -319,7 +323,7 @@ fig_title(3, "Baseline amyloid and tau as predictors of tau accumulation in the 
 include_graphics(asset("figures/tau_change_scatter_meta.png"))
 ```
 
-## Hurst exponent interaction 
+### Hurst exponent interaction 
 
 ```{r meta-jn, include=FALSE}
 # Johnson-Neyman needs the fitted model, so refit the interaction in raw units here
@@ -344,7 +348,7 @@ The Hurst exponent moderated the coupling between baseline tau and subsequent ac
 (β = `r stat_b(m, "Tau change ~ baseline tau × H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline tau × H")`, Table 4). When the Hurst exponent was low (indicating greater relative excitation), higher baseline tau
 predicts faster accumulation. The strength of this coupling decreased as the Hurst exponent
 increased, and the association was no longer significant above a Hurst exponent of 
-`r round(jn_cut, 2)`, which `r jn_pct`% (`r jn_above` of `r length(jn_h)`) of participants exceeded. Across the observed range,
+`r round(jn_cut, 2)`, which `r jn_pct`% (`r jn_above` / `r length(jn_h)`) of participants exceeded. Across the observed range,
 1 SUVR higher baseline tau predicted `r slope_ci(pct_lo)` SUVR/year more accumulation at the
 `r pct_lo`th percentile of the Hurst exponent (p = `r slope_p(pct_lo)`) and
 `r slope_ci(pct_hi)` SUVR/year at the `r pct_hi`th (p = `r slope_p(pct_hi)`). The Hurst exponent does not moderate the baseline amyloid-tau change relationship
@@ -380,7 +384,7 @@ are in SUVR units. B. The meta temporal region: bilateral entorhinal, parahippoc
 inferior temporal and middle temporal cortex, and amygdala. SUVR, standardized uptake value ratio; β, standardized interaction coefficient; n, participants in the model.
 :::
 
-# Cognition, tau and baseline amyloid burden, and the Hurst exponent
+## Cognition, tau and baseline amyloid burden, and the Hurst exponent
 
 ```{r mmse-load, include=FALSE}
 mm <- read.csv(MMSE, stringsAsFactors = FALSE)
@@ -479,7 +483,7 @@ participants. β, standardized interaction coefficient;
 CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
 :::
 
-# Interaction across the cortex
+### Interaction across the cortex
 
 ```{r xcortex-stats, include=FALSE}
 # Smallest FDR p-value for a per-ROI reference analysis (BH p is monotone in raw p, so the
@@ -549,7 +553,7 @@ coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False Discovery Ra
 n, participants in the model.
 :::
 
-# Cohort-based sensitivity analyses
+### Cohort-based sensitivity analyses
 
 ```{r wcz-load, include=FALSE}
 w <- read.csv(WCZ, stringsAsFactors = FALSE)
