@@ -91,6 +91,8 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str, ylab
         np.ndarray: An HxWx4 RGBA float image array of the rendered jointplot.
     """
     grid = sns.JointGrid(x=x, y=y, height=5)
+    grid.ax_joint.set_axisbelow(True)
+    grid.ax_joint.grid(True, color="0.93", linewidth=0.7)
     grid.ax_joint.axhline(0, color=REF_COLOR, linewidth=0.8, zorder=0)
     grid.ax_joint.axvline(0, color=REF_COLOR, linewidth=0.8, zorder=0)
     sns.regplot(x=x, y=y, ax=grid.ax_joint, scatter=False, color=REG_COLOR,

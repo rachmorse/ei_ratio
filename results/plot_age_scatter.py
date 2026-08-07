@@ -105,6 +105,8 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, curve: pd.DataFra
         np.ndarray: An HxWx4 RGBA float image array of the rendered jointplot.
     """
     grid = sns.JointGrid(x=x, y=y, height=5)
+    grid.ax_joint.set_axisbelow(True)
+    grid.ax_joint.grid(True, color="0.93", linewidth=0.7)
 
     if subject is not None:
         for sid in pd.unique(subject):
