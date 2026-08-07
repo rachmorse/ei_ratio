@@ -72,15 +72,23 @@ META_SPECS = [
     ("suvr_change",  "H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ baseline amyloid × H"),
 ]   # Tables 2 and 3
 # Models where amyloid should be dropped from covariates list
-META_DROP_AMYLOID = {"Baseline amyloid ~ H", "Tau change ~ baseline amyloid × H"}
+META_DROP_AMYLOID = {"Baseline amyloid ~ H", "Tau change ~ baseline amyloid × H",
+                     "MMSE change ~ baseline amyloid (alone)",
+                     "MMSE change ~ baseline amyloid × H"}
 
-# MMSE change models: 
+# MMSE change models:
+# Each predictor on its own first then all three together
 MMSE_SPECS = [
+    ("mmse_slope", "baseline_tau",       "baseline_tau",       "MMSE change ~ baseline tau (alone)"),
+    ("mmse_slope", "suvr_change",        "suvr_change",        "MMSE change ~ tau change (alone)"),
+    ("mmse_slope", "amyloid_centiloids", "amyloid_centiloids", "MMSE change ~ baseline amyloid (alone)"),
     ("mmse_slope", "baseline_tau + suvr_change", "baseline_tau",       "MMSE change ~ baseline tau"),
     ("mmse_slope", "baseline_tau + suvr_change", "suvr_change",        "MMSE change ~ tau change"),
     ("mmse_slope", "baseline_tau + suvr_change", "amyloid_centiloids", "MMSE change ~ baseline amyloid"),
     ("mmse_slope", "H + suvr_change",         "H",                    "MMSE change ~ H"),
     ("mmse_slope", "H * suvr_change",         "H:suvr_change",        "MMSE change ~ tau change × H"),
+    ("mmse_slope", "H * baseline_tau",        "H:baseline_tau",       "MMSE change ~ baseline tau × H"),
+    ("mmse_slope", "H * amyloid_centiloids",  "H:amyloid_centiloids", "MMSE change ~ baseline amyloid × H"),
 ]   # Table 6
 
 # Age models:
@@ -99,8 +107,13 @@ FAMILIES = {
                                      "Tau change ~ H"],
     "Hurst exponent moderation":    ["Tau change ~ baseline tau × H",
                                      "Tau change ~ baseline amyloid × H"],
-    "Cognition":                    ["MMSE change ~ H",
-                                     "MMSE change ~ tau change × H"],
+    "Pathology and cognition":      ["MMSE change ~ baseline tau (alone)",
+                                     "MMSE change ~ tau change (alone)",
+                                     "MMSE change ~ baseline amyloid (alone)"],
+    "Cognition":                    ["MMSE change ~ H"],
+    "Cognition moderation":         ["MMSE change ~ tau change × H",
+                                     "MMSE change ~ baseline tau × H",
+                                     "MMSE change ~ baseline amyloid × H"],
 }
 
 # ---------------------------------------------------------------------------
@@ -207,12 +220,13 @@ def _fdr_frame(rows: list) -> pd.DataFrame:
     return res.sort_values("p_raw").reset_index(drop=True)
 
 
-def _fdr_family(res: pd.DataFrame) -> pd.DataFrame:
+def _fdr_family(res: pd.DataFrame, families: dict = None) -> pd.DataFrame:
     """Corrects p-values within each family in FAMILIES, in table order.
-    For models investigating similar questions. 
+    For models investigating similar questions.
 
     Args:
         res (pd.DataFrame): A meta ROI results frame with model and p_raw columns.
+        families (dict): Family name to its model labels (defaults to FAMILIES).
 
     Returns:
         pd.DataFrame: The same frame with a p_fdr column, NaN where uncorrected.
@@ -222,7 +236,7 @@ def _fdr_family(res: pd.DataFrame) -> pd.DataFrame:
     """
     res = res.copy()
     res["p_fdr"] = np.nan
-    for family, models in FAMILIES.items():
+    for family, models in (FAMILIES if families is None else families).items():
         in_family = res["model"].isin(models)
         if in_family.any():
             if in_family.sum() != len(models):
@@ -502,7 +516,8 @@ def run_age() -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str,
-             drop_amyloid: bool = False, zscore_by: str = None) -> dict:
+             drop_amyloid: bool = False, zscore_by: str = None,
+             continuous: list = None) -> dict:
     """Fits one meta temporal ROI model and returns the stats for the term of interest.
 
     Args:
@@ -515,11 +530,14 @@ def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str
             the predictor of interest.
         zscore_by (str): Optional grouping column to standardize within (e.g. "cohort"),
             so every term is in its own group's SD units. Defaults to pooling the sample.
+        continuous (list): Continuous covariates to adjust for (defaults to CONTINUOUS).
+            OUTCOME_COVARS for the outcome are appended either way.
 
     Returns:
         dict: The model label, beta, 95% CI, raw p-value, R^2, n and the fitted formula.
     """
-    continuous = [c for c in CONTINUOUS if not (drop_amyloid and c == "amyloid_centiloids")]
+    continuous = CONTINUOUS if continuous is None else continuous
+    continuous = [c for c in continuous if not (drop_amyloid and c == "amyloid_centiloids")]
     continuous = continuous + OUTCOME_COVARS.get(outcome, [])
     work = base.rename(columns=META_RENAME)
 
@@ -571,6 +589,7 @@ def run_mmse(base: pd.DataFrame = None) -> pd.DataFrame:
     rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
             for o, t, term, lab in MMSE_SPECS]
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
+
 
 # ---------------------------------------------------------------------------
 # Sensitivity analyses
