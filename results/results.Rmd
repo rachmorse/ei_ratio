@@ -95,7 +95,8 @@ outcome_of   <- function(x) spell_h(sub(" ~ .*$", "", x))
 # Strip the alone marker 
 predictor_of <- function(x) spell_h(sub(" \\(alone\\)$", "", sub("^.* ~ ", "", x)))
 
-# Group the rows of one model under a subsection naming that model
+# Group the rows of one model under a subsection naming that model except single predictor models
+# which stay as one row per model
 build_grouped <- function(d) {
   # The age table marks its marginal R² with a footnote so accept a preformatted column
   r2 <- if (is.null(d$r2_disp)) formatC(d$r2, format = "f", digits = 2) else d$r2_disp
@@ -107,11 +108,12 @@ build_grouped <- function(d) {
   blocks <- list()
   pos    <- 0L
   for (rows in split(seq_len(nrow(d)), factor(fit, levels = unique(fit)))) {
-    heads  <- c(heads, pos + 1L)
-    blocks <- c(blocks, list(pos + 1L + seq_along(rows)))
-    parts <- c(parts, list(
-      data.frame(
-        Predictor = sprintf("*%s ~ %s*", outcome_of(d$model[rows[1]]),
+    solo <- length(rows) == 1L
+    if (!solo) {
+      heads  <- c(heads, pos + 1L)
+      blocks <- c(blocks, list(pos + 1L + seq_along(rows)))
+      parts <- c(parts, list(data.frame(
+        Model     = sprintf("*%s ~ %s*", outcome_of(d$model[rows[1]]),
                             paste(unique(predictor[rows]), collapse = " + ")),
         `β`       = "",
         `95% CI`  = "",
@@ -120,9 +122,11 @@ build_grouped <- function(d) {
         `R²`      = "",
         n         = "",
         check.names = FALSE
-      ),
+      )))
+    }
+    parts <- c(parts, list(
       data.frame(
-        Predictor = predictor[rows],
+        Model     = if (solo) paste(outcome_of(d$model[rows]), "~", predictor[rows]) else predictor[rows],
         `β`       = formatC(d$beta[rows], format = "f", digits = 2),
         `95% CI`  = sprintf("[%.2f, %.2f]", d$ci_lo[rows], d$ci_hi[rows]),
         p         = fmt_p(d$p_raw[rows]),
@@ -132,7 +136,7 @@ build_grouped <- function(d) {
         check.names = FALSE
       )
     ))
-    pos <- pos + 1L + length(rows)
+    pos <- pos + length(rows) + !solo
   }
   list(df = do.call(rbind, parts), heads = heads, blocks = blocks)
 }
@@ -140,13 +144,15 @@ build_grouped <- function(d) {
 # Draw a grouped table - subsection rows span the full width and R² & n are merged down
 # the rows of their model
 render_grouped <- function(g, title = NULL) {
-  body <- setdiff(seq_len(nrow(g$df)), g$heads)
   ft <- base_table(g$df, "lrlrrrr")
-  ft <- merge_h_range(ft, i = g$heads, j1 = 1, j2 = ncol(g$df))
-  for (rows in g$blocks) for (j in c(6, 7)) ft <- merge_at(ft, i = rows, j = j)
-  ft <- valign(ft, i = body, j = c(6, 7), valign = "center")
-  ft <- padding(ft, i = body, j = 1, padding.left = 18)
-  if (length(g$heads) > 1) ft <- padding(ft, i = g$heads[-1], padding.top = 9)
+  for (i in g$heads) ft <- merge_h_range(ft, i = i, j1 = 1, j2 = ncol(g$df))
+  for (rows in g$blocks) {
+    for (j in c(6, 7)) ft <- merge_at(ft, i = rows, j = j)
+    ft <- valign(ft, i = rows, j = c(6, 7), valign = "center")
+    ft <- padding(ft, i = rows, j = 1, padding.left = 18)
+  }
+  # Space above a subsection unless it opens the table
+  for (i in setdiff(g$heads, 1L)) ft <- padding(ft, i = i, padding.top = 9)
   finish_table(ft, title)
 }
 
@@ -352,9 +358,10 @@ render_grouped(build_grouped(rbind(main[!is_h, ], main[is_h, ])),
 
 ::: {.note}
 All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
-education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration, as relevant. 
-Each subsection is one fitted model, named by its outcome and predictors of
-interest with each row below for one predictor from that model and one shared R² and n per model. 
+education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration, as relevant.
+Each row is one fitted model, named by its outcome and predictor of interest, except, where a
+model has more than one predictor of interest, each subsection is one fitted model with a
+shared R² and n.
 Predictors reported from the same model are not FDR corrected.
 β, standardized regression coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False
 Discovery Rate; n, participants in the model.
@@ -469,8 +476,10 @@ render_grouped(build_grouped(mm),
 MMSE change is the annual change slope across each participant's MMSE visits. All continuous
 terms are z-scored, and every model adjusts for baseline amyloid, age, education, mean framewise
 displacement, diagnosis, sex,
-cohort, baseline MMSE, follow-up duration and visits. Each subsection is one fitted model, named by its outcome and predictors of
-interest with each row below for one predictor from that model and one shared R² and n per model. 
+cohort, baseline MMSE, follow-up duration and visits.
+Each row is one fitted model, named by its outcome and predictor of interest, except, where a
+model has more than one predictor of interest, each subsection is one fitted model with a
+shared R² and n.
 Predictors reported from the same model are not FDR corrected.
 β, standardized regression coefficient; CI, confidence
 interval; FDR, Benjamini-Hochberg False Discovery Rate; MMSE, Mini-Mental State Examination;
@@ -660,9 +669,9 @@ render_grouped(build_grouped(w),
 ```
 
 ::: {.note}
-Each subsection refits one of the models reported above with every continuous term
-z-scored within cohort rather than across the pooled sample, with the rows below giving each
-predictor from that fit and R² and n given once per model. Covariates
+Each row refits one of the models reported above with every continuous term
+z-scored within cohort rather than across the pooled sample, except, where a model has more
+than one predictor of interest, each subsection is one fitted model with a shared R² and n. Covariates
 are: baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort,
 follow-up visits and duration, plus
 baseline MMSE and tau accumulation in the MMSE models, as
