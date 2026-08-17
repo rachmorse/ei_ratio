@@ -20,7 +20,7 @@ from plot_hurst_brain import DK_ATLAS_FILE, dk_roi_names
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-DATA_PATH    = str(REPO_ROOT / "data/compiled_dataset.csv")
+DATA_PATH    = str(REPO_ROOT / "data/compiled_dataset_combat.csv")
 ATLASES      = ["dk"]
 
 # Subs need these variables to be in the analysis cohort
@@ -45,6 +45,13 @@ META_RENAME = {
     "suvr_meta_temporal":        "baseline_tau",
     "suvr_change_meta_temporal": "suvr_change",
 }
+
+# Bilateral inferior temporal gyrus predicting tau change in the meta temporal ROI (excluding the ITG)
+ITG_SUVR_COLS  = ["suvr_dk_8",   "suvr_dk_42"]
+ITG_HURST_COLS = ["hurst_dk_22", "hurst_dk_56"]
+ITG_OUTCOME    = "suvr_change_meta_temporal_no_inferior_temporal"
+ITG_MODEL      = ("Tau change (meta temporal excluding inferior temporal) ~ "
+                  "inferior temporal tau × H")
 
 
 # ---------------------------------------------------------------------------
@@ -620,6 +627,40 @@ def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
 
+def itg_base(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Swaps the meta temporal columns for the inferior temporal gyrus model.
+
+    The predictors become bilateral inferior temporal tau and Hurst exponent, each the
+    unweighted mean of the two hemispheres, and the outcome becomes tau change in the meta
+    temporal ROI built without the inferior temporal gyrus. 
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: The baseline rows with the outcome and predictor columns replaced.
+    """
+    base = (load_base() if base is None else base).copy()
+    base["hurst_meta_temporal"]       = base[ITG_HURST_COLS].mean(axis=1)
+    base["suvr_meta_temporal"]        = base[ITG_SUVR_COLS].mean(axis=1)
+    base["suvr_change_meta_temporal"] = base[ITG_OUTCOME]
+    return base
+
+
+def run_itg_interaction(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Refits the H x baseline-tau interaction with the predictor region outside the outcome.
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+
+    Returns:
+        pd.DataFrame: A one-row results frame for the H:baseline_tau interaction term.
+    """
+    row = fit_meta(itg_base(base), "suvr_change", "H * baseline_tau", "H:baseline_tau",
+                   ITG_MODEL)
+    return pd.DataFrame([row]).assign(p_fdr=np.nan)[META_TABLE_COLS + ["formula"]]
+
+
 def run_meta_simple_slopes(base: pd.DataFrame = None) -> pd.DataFrame:
     """Evaluates the baseline-tau slope at percentiles of H, in raw units.
 
@@ -836,6 +877,10 @@ def main() -> None:
     print_section("Meta temporal ROI models (META_SPECS, MMSE_SPECS)")
     print_meta(run_meta(), "Meta temporal ROI models",
                TABLE_DIR / "meta_temporal_models.csv")
+
+    # Interaction refit outside the predictor region (Table 4)
+    print_meta(run_itg_interaction(), "Inferior temporal gyrus interaction",
+               TABLE_DIR / "itg_interaction.csv")
 
     # MMSE change models on the meta temporal ROI (Table 6)
     print_meta(run_mmse(), "MMSE change models (meta temporal ROI)",
