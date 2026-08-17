@@ -58,6 +58,7 @@
     - `add_mmse.py`: Gathers MMSE scores, calculates the annual MMSE slope, and adds both to the compiled dataset.
     - `pet_qc_flags.py`: Flags the tau PET scans that failed QC or followed anti amyloid treatment, and reports which subjects have no usable amyloid scan.
     - `apply_qc_exclusions.py`: Drops the flagged SUVR values and refits the annual SUVR change.
+    - `harmonize_combat.py`: Employs ComBat to harmonize the H values across cohorts.
 - **`run_dataset_pipeline.py`**: Runs the scripts above in order as each one rewrites the compiled dataset in place.
 
 ### results

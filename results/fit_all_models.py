@@ -50,8 +50,7 @@ META_RENAME = {
 ITG_SUVR_COLS  = ["suvr_dk_8",   "suvr_dk_42"]
 ITG_HURST_COLS = ["hurst_dk_22", "hurst_dk_56"]
 ITG_OUTCOME    = "suvr_change_meta_temporal_no_inferior_temporal"
-ITG_MODEL      = ("Tau change (meta temporal excluding inferior temporal) ~ "
-                  "inferior temporal tau × H")
+ITG_MODEL      = ("Tau change ~ inferior temporal gyrus tau × H")
 
 
 # ---------------------------------------------------------------------------
