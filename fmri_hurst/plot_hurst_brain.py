@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import os
+import re
 os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
 import numpy as np
 import nibabel as nib
@@ -36,6 +37,9 @@ OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 # surface figures to subjects with H, tau and amyloid
 COMPILED_DATASET   = Path(ROOT + "hurst_exponent/data/compiled_dataset.csv")
 COHORT_SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal", "amyloid_centiloids"]
+
+# Import combat harmonized H. Set to None to average the per subject CSVs instead
+HARMONIZED_DATASET = Path(ROOT + "hurst_exponent/data/compiled_dataset_combat.csv")
 
 # Native DK reslice mask defining the ROI order of the CSVs
 DK_ATLAS_FILE = str(next(Path(ROOT + "hurst_exponent/data/fmri/preproc")
@@ -257,6 +261,33 @@ def load_and_average_hurst(hurst_dir: Path, cohorts: list, sessions: list = None
     return np.nanmean(all_H, axis=0), len(all_H)
 
 
+def load_harmonized_hurst(dataset_path: Path, cohorts: list, keep_ids: set = None) -> tuple:
+    """Gets the mean harmonized (combat) H across subjects for the given cohort(s).
+
+    Args:
+        dataset_path (Path): Compiled dataset holding the harmonized hurst_dk columns.
+        cohorts (list): List of cohort names to include.
+        keep_ids (set): Restrict to these subject IDs. None keeps all.
+
+    Returns:
+        tuple: The 1D numpy array of mean Hurst exponent per ROI and the
+            number of subjects averaged.
+    """
+    df = pd.read_csv(dataset_path, low_memory=False)
+    df = df[(df["timepoint"] == 1) & df["cohort"].isin(cohorts)]
+    if keep_ids is not None:
+        df = df[df["id"].isin(keep_ids)]
+
+    # The columns are numbered in the same ROI order as the per subject CSVs
+    cols = sorted((c for c in df.columns if re.fullmatch(r"hurst_dk_\d+", c)),
+                  key=lambda c: int(c.rsplit("_", 1)[1]))
+    df = df.dropna(subset=cols)
+
+    print(f"  Averaging harmonized Hurst exponents across {len(df)} subjects "
+          f"({', '.join(cohorts)}).")
+    return df[cols].mean().to_numpy(), len(df)
+
+
 def plot_hurst_surface(
     hurst_dir: Path,
     output_dir: Path,
@@ -300,7 +331,11 @@ def plot_hurst_surface(
     yab_cortical_regions   = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
     yab_subcortical_regions = list(yab.get_atlas_regions(atlas="aseg", category="subcortical")) if include_subcortical else []
 
-    mean_H, n_sub = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions, keep_ids=keep_ids)
+    if HARMONIZED_DATASET is not None:
+        mean_H, n_sub = load_harmonized_hurst(HARMONIZED_DATASET, cohorts, keep_ids=keep_ids)
+    else:
+        mean_H, n_sub = load_and_average_hurst(hurst_dir, cohorts, sessions=sessions,
+                                               keep_ids=keep_ids)
     roi_names = dk_roi_names(include_subcortical=True) if is_dk else yab_cortical_regions
     roi_hurst = dict(zip(roi_names, mean_H))
 

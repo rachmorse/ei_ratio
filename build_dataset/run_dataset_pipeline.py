@@ -23,6 +23,7 @@ STEPS = [
     STEP_DIR / "add_mmse.py",             # adds MMSE and its slope
     STEP_DIR / "pet_qc_flags.py",         # flags the scans to exclude
     STEP_DIR / "apply_qc_exclusions.py",  # drops them and refits change
+    STEP_DIR / "harmonize_combat.py",     # runs ComBat on fMRI data
 ]
 
 
