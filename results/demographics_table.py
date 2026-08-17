@@ -9,7 +9,7 @@ from scipy import stats
 
 # Configure
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_PATH = REPO_ROOT / "data/compiled_dataset.csv"
+DATA_PATH = REPO_ROOT / "data/compiled_dataset_combat.csv"
 OUT_FILE  = REPO_ROOT / "tables/demographics.csv"
 
 # Subs need these variables to be in the analysis cohort
