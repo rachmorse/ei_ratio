@@ -1,8 +1,10 @@
-"""Builds a single meta temporal ROI and extracts its Hurst exponent and tau SUVR.
+"""Builds meta temporal ROIs and extracts their Hurst exponents and tau SUVR.
 
 Included regions (bilateral): entorhinal, amygdala, parahippocampal, inferior
-temporal, middle temporal, and fusiform from Fonseca et al., 2025 (doi: 10.1002/alz.71076). 
+temporal, middle temporal, and fusiform.
 Run compile_dataset.py first so the meta columns can be appended to it.
+
+Set DROP_REGIONS to leave regions out, which builds a variant of the ROI.
 """
 
 import os
@@ -50,16 +52,25 @@ from compute_suvr_change import _compute_annual_change
 from find_subjects_to_process import get_subjects_with_pet_sessions
 
 # Meta temporal ROI: bilateral DK / aparc+aseg labels merged into one region
-META_LABELS = {
-    1006, 2006,   # entorhinal
-    18,   54,     # amygdala
-    1016, 2016,   # parahippocampal
-    1009, 2009,   # inferior temporal
-    1015, 2015,   # middle temporal
-    1007, 2007,   # fusiform
+META_REGIONS = {
+    "entorhinal":        {1006, 2006},
+    "amygdala":          {18,   54},
+    "parahippocampal":   {1016, 2016},
+    "inferior_temporal": {1009, 2009},
+    "middle_temporal":   {1015, 2015},
+    "fusiform":          {1007, 2007},
 }
-META_NAME       = "meta_temporal"
+# Regions to leave out. Empty builds the full ROI
+DROP_REGIONS = ["inferior_temporal"]
+
+META_LABELS = {label for region, labels in META_REGIONS.items()
+               if region not in DROP_REGIONS for label in labels}
+# The dropped regions go in the name so each variant gets its own files and dataset columns
+META_NAME       = "_".join(["meta_temporal"] + [f"no_{r}" for r in DROP_REGIONS])
 META_MASK_VALUE = 1                  # single label all constituent voxels collapse to
+
+# Extraction only builds META_NAME but the merge restores every ROI listed here to the compiled dataset
+MERGE_NAMES = list(dict.fromkeys(["meta_temporal", META_NAME]))
 
 # Output tree - mirrors the per atlas layout (data/<atlas>/native_space/...)
 META_DIR        = DATA_DIR / META_NAME / "native_space"
@@ -349,7 +360,7 @@ def _load_single_value(path: Path) -> float:
 
 
 def merge_into_dataset() -> None:
-    """Appends the meta ROI H, SUVR, and SUVR change columns to compiled_dataset.csv.
+    """Appends each ROI's H, SUVR, and SUVR change columns to compiled_dataset.csv.
 
     Alignment mirrors compile_dataset.py: Hurst and SUVR are matched per subject
     per session (id and timepoint), while SUVR change is one value per subject
@@ -361,41 +372,49 @@ def merge_into_dataset() -> None:
 
     df = pd.read_csv(DATASET)
 
-    # Each helper looks up one saved value for a given dataset row using its
-    # id and timepoint, so df.apply can fill a whole column row by row
-    def hurst_value(row):
-        ses = int(row["timepoint"])
-        return _load_single_value(
-            HURST_DIR / f"{row['id']}_ses-0{ses}_{META_NAME}_hurst_results.csv"
-        )
+    for name in MERGE_NAMES:
+        native     = DATA_DIR / name / "native_space"
+        hurst_dir  = native / "hurst_exponent"
+        suvr_dir   = native / "suvr"
+        change_dir = suvr_dir / "change"
 
-    def suvr_value(row):
-        ses = int(row["timepoint"])
-        return _load_single_value(
-            SUVR_DIR / f"ses-0{ses}" / f"{row['id']}_ses-0{ses}_{META_NAME}_suvr.csv"
-        )
+        # Each helper looks up one saved value for a given dataset row using its
+        # id and timepoint, so df.apply can fill a whole column row by row
+        def hurst_value(row):
+            ses = int(row["timepoint"])
+            return _load_single_value(
+                hurst_dir / f"{row['id']}_ses-0{ses}_{name}_hurst_results.csv"
+            )
 
-    def change_value(row):
-        return _load_single_value(
-            SUVR_CHANGE_DIR / f"{row['id']}_{META_NAME}_suvr_change.csv"
-        )
+        def suvr_value(row):
+            ses = int(row["timepoint"])
+            return _load_single_value(
+                suvr_dir / f"ses-0{ses}" / f"{row['id']}_ses-0{ses}_{name}_suvr.csv"
+            )
 
-    # Build the three meta columns together and add them in one step so the
-    # wide dataset is not fragmented by repeated single column inserts
-    meta_cols = pd.DataFrame({
-        f"hurst_{META_NAME}":       df.apply(hurst_value, axis=1),
-        f"suvr_{META_NAME}":        df.apply(suvr_value, axis=1),
-        f"suvr_change_{META_NAME}": df.apply(change_value, axis=1),
-    })
-    # Drop any earlier meta columns first so a re run replaces rather than duplicates them
-    df = df.drop(columns=meta_cols.columns, errors="ignore")
-    df = pd.concat([df, meta_cols], axis=1)
+        def change_value(row):
+            return _load_single_value(
+                change_dir / f"{row['id']}_{name}_suvr_change.csv"
+            )
+
+        # Build the three meta columns together and add them in one step so the
+        # wide dataset is not fragmented by repeated single column inserts
+        meta_cols = pd.DataFrame({
+            f"hurst_{name}":       df.apply(hurst_value, axis=1),
+            f"suvr_{name}":        df.apply(suvr_value, axis=1),
+            f"suvr_change_{name}": df.apply(change_value, axis=1),
+        })
+        # Drop any earlier meta columns first so a re run replaces rather than duplicates them
+        df = df.drop(columns=meta_cols.columns, errors="ignore")
+        df = pd.concat([df, meta_cols], axis=1)
+
+        n_h = df[f"hurst_{name}"].notna().sum()
+        n_s = df[f"suvr_{name}"].notna().sum()
+        n_c = df[f"suvr_change_{name}"].notna().sum()
+        print(f"  {name}: {n_h} H, {n_s} SUVR, {n_c} change values populated.")
 
     df.to_csv(DATASET, index=False)
-    n_h = df[f"hurst_{META_NAME}"].notna().sum()
-    n_s = df[f"suvr_{META_NAME}"].notna().sum()
-    n_c = df[f"suvr_change_{META_NAME}"].notna().sum()
-    print(f"  Merged into {DATASET.name}: {n_h} H, {n_s} SUVR, {n_c} change values populated.")
+    print(f"  Merged {len(MERGE_NAMES)} ROI(s) into {DATASET.name}.")
 
 
 def _run_stage(name: str, func, args_list) -> None:
