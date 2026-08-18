@@ -36,8 +36,8 @@ META_SENS_COLS  = ["sample", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
 
 # Percentiles of H at which the baseline-tau slope is reported in raw units
 META_SLOPE_PERCENTILES = [10, 50, 90]
-META_SLOPE_COLS = ["percentile", "h", "slope_per_suvr", "se", "ci_lo", "ci_hi", "p_raw",
-                   "slope_per_sd", "n"]
+META_SLOPE_COLS = ["model", "percentile", "h", "slope_per_unit", "se", "ci_lo", "ci_hi",
+                   "p_raw", "slope_per_sd", "n"]
 
 # Meta temporal ROI columns, renamed to short model names
 META_RENAME = {
@@ -50,7 +50,6 @@ META_RENAME = {
 ITG_SUVR_COLS  = ["suvr_dk_8",   "suvr_dk_42"]
 ITG_HURST_COLS = ["hurst_dk_22", "hurst_dk_56"]
 ITG_OUTCOME    = "suvr_change_meta_temporal_no_inferior_temporal"
-ITG_MODEL      = ("Tau change ~ inferior temporal gyrus tau × H")
 
 
 # ---------------------------------------------------------------------------
@@ -71,7 +70,7 @@ ROI_SPECS = [
 META_SPECS = [
     ("amyloid_centiloids", "H",                "H",                    "Baseline amyloid ~ H"),
     ("baseline_tau", "H",                      "H",                    "Baseline tau ~ H"),
-    ("suvr_change",  "H",                      "H",                    "Tau change ~ H"),
+    ("suvr_change",  "H + baseline_tau",       "H",                    "Tau change ~ H"),
     ("suvr_change",  "baseline_tau",           "baseline_tau",         "Tau change ~ baseline tau"),
     ("suvr_change",  "baseline_tau",           "amyloid_centiloids",   "Tau change ~ baseline amyloid"),
     ("suvr_change",  "H * baseline_tau",       "H:baseline_tau",       "Tau change ~ baseline tau × H"),
@@ -80,7 +79,9 @@ META_SPECS = [
 # Models where amyloid should be dropped from covariates list
 META_DROP_AMYLOID = {"Baseline amyloid ~ H", "Tau change ~ baseline amyloid × H",
                      "MMSE change ~ baseline amyloid (alone)",
-                     "MMSE change ~ baseline amyloid × H"}
+                     "MMSE change ~ baseline amyloid × H",
+                     "MMSE change ~ baseline tau (alone)",
+                     "MMSE change ~ tau change (alone)"}
 
 # MMSE change models:
 # Each predictor on its own first then all three together
@@ -91,11 +92,19 @@ MMSE_SPECS = [
     ("mmse_slope", "baseline_tau + suvr_change", "baseline_tau",       "MMSE change ~ baseline tau"),
     ("mmse_slope", "baseline_tau + suvr_change", "suvr_change",        "MMSE change ~ tau change"),
     ("mmse_slope", "baseline_tau + suvr_change", "amyloid_centiloids", "MMSE change ~ baseline amyloid"),
-    ("mmse_slope", "H + suvr_change",         "H",                    "MMSE change ~ H"),
+    ("mmse_slope", "H + suvr_change + baseline_tau", "H",              "MMSE change ~ H"),
     ("mmse_slope", "H * suvr_change",         "H:suvr_change",        "MMSE change ~ tau change × H"),
     ("mmse_slope", "H * baseline_tau",        "H:baseline_tau",       "MMSE change ~ baseline tau × H"),
     ("mmse_slope", "H * amyloid_centiloids",  "H:amyloid_centiloids", "MMSE change ~ baseline amyloid × H"),
-]   # Table 6
+]   # Table 5
+
+# Inferior temporal gyrus models:
+# The predictors are bilateral ITG tau and H, and tau change excludes the ITG
+ITG_SPECS = [
+    ("suvr_change", "baseline_tau",     "baseline_tau",   "Tau change ~ inferior temporal gyrus tau"),      # Table 3
+    ("suvr_change", "H",                "H",              "Tau change ~ inferior temporal gyrus H"),        # Table 4
+    ("suvr_change", "H * baseline_tau", "H:baseline_tau", "Tau change ~ inferior temporal gyrus tau × H"),  # Table 4
+]
 
 # Age models:
 # Tau model runs an LME, where age_at_pet is a repeated measure
@@ -128,8 +137,11 @@ FAMILIES = {
 CONTINUOUS  = ["amyloid_centiloids", "age_at_fmri", "edu", "mean_fd"]
 CATEGORICAL = ["diagnosis", "sex", "cohort"]
 
-# Continuous covariates for the age models
-AGE_CONTINUOUS = ["edu", "mean_fd"]
+# Continuous covariates for the age models, only the fMRI outcome adjusts for motion
+AGE_CONTINUOUS = {
+    "hurst_meta_temporal": ["edu", "mean_fd"],
+    "suvr_meta_temporal":  ["edu"],
+}
 
 # Extra covariates added when the outcome is a slope
 PET_FOLLOWUP   = "pet_followup_yrs"
@@ -424,7 +436,7 @@ def age_frame(outcome: str, age_col: str, longitudinal: bool) -> pd.DataFrame:
     df = read_dataset()
     if not longitudinal:
         df = df[df["timepoint"] == 1]
-    cols = ["id", outcome, age_col] + AGE_CONTINUOUS + CATEGORICAL
+    cols = ["id", outcome, age_col] + AGE_CONTINUOUS[outcome] + CATEGORICAL
     return df[cols].dropna().reset_index(drop=True)
 
 
@@ -443,11 +455,12 @@ def fit_age(df: pd.DataFrame, outcome: str, age_col: str, longitudinal: bool,
         The fitted statsmodels result.
     """
     work = df.copy()
+    continuous = AGE_CONTINUOUS[outcome]
     if standardized:
-        for col in [outcome, age_col] + AGE_CONTINUOUS:
+        for col in [outcome, age_col] + continuous:
             work[col] = zscore(work[col])
 
-    formula = f"{outcome} ~ " + " + ".join([age_col] + AGE_CONTINUOUS +
+    formula = f"{outcome} ~ " + " + ".join([age_col] + continuous +
                                            [f"C({c})" for c in CATEGORICAL])
     if longitudinal:
         return smf.mixedlm(formula, data=work, groups=work["id"]).fit()
@@ -521,9 +534,9 @@ def run_age() -> pd.DataFrame:
 # Meta temporal ROI models (META_SPECS, MMSE_SPECS) and their sensitivity analyses
 # ---------------------------------------------------------------------------
 
-def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str,
-             drop_amyloid: bool = False, zscore_by: str = None,
-             continuous: list = None) -> dict:
+def fit_single_roi(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str,
+                   drop_amyloid: bool = False, zscore_by: str = None,
+                   continuous: list = None) -> dict:
     """Fits one meta temporal ROI model and returns the stats for the term of interest.
 
     Args:
@@ -532,22 +545,24 @@ def fit_meta(base: pd.DataFrame, outcome: str, terms: str, term: str, label: str
         terms (str): Predictor term(s), e.g. "H" or "H * baseline_tau".
         term (str): The design-matrix term to report (e.g. "H:baseline_tau").
         label (str): Readable model name for the table.
-        drop_amyloid (bool): Drops amyloid from the covariates when it is the outcome or
-            the predictor of interest.
+        drop_amyloid (bool): Drops amyloid from the covariates when it is the outcome,
+            the predictor of interest, or the model is meant to hold one predictor alone.
         zscore_by (str): Optional grouping column to standardize within (e.g. "cohort"),
             so every term is in its own group's SD units. Defaults to pooling the sample.
         continuous (list): Continuous covariates to adjust for (defaults to CONTINUOUS).
-            OUTCOME_COVARS for the outcome are appended either way.
+            OUTCOME_COVARS for the outcome are appended either way, and mean_fd is kept
+            only when H is one of the terms.
 
     Returns:
         dict: The model label, beta, 95% CI, raw p-value, R^2, n and the fitted formula.
     """
+    term_vars = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", terms)
     continuous = CONTINUOUS if continuous is None else continuous
     continuous = [c for c in continuous if not (drop_amyloid and c == "amyloid_centiloids")]
+    # Only include FD in models with H
+    continuous = [c for c in continuous if not (c == "mean_fd" and "H" not in term_vars)]
     continuous = continuous + OUTCOME_COVARS.get(outcome, [])
     work = base.rename(columns=META_RENAME)
-
-    term_vars = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", terms)
     cols = list({outcome, *term_vars} | set(continuous) | set(CATEGORICAL))
     work = work[cols].dropna().copy()
 
@@ -574,7 +589,7 @@ def run_meta(base: pd.DataFrame = None) -> pd.DataFrame:
         pd.DataFrame: A results frame with one row per model, in table display order.
     """
     base = load_base() if base is None else base
-    rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
+    rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
             for o, t, term, lab in META_SPECS]
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
@@ -592,7 +607,7 @@ def run_mmse(base: pd.DataFrame = None) -> pd.DataFrame:
         pd.DataFrame: A results frame with one row per model, in table display order.
     """
     base = load_base() if base is None else base
-    rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
+    rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
             for o, t, term, lab in MMSE_SPECS]
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
@@ -620,8 +635,8 @@ def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
              "Baseline tau ~ H", "Tau change ~ H", "Tau change ~ baseline tau × H",
              "Tau change ~ baseline amyloid × H"] + [spec[3] for spec in MMSE_SPECS]
     specs = sorted(META_SPECS + MMSE_SPECS, key=lambda spec: order.index(spec[3]))
-    rows = [fit_meta(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
-                     zscore_by="cohort")
+    rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
+                           zscore_by="cohort")
             for o, t, term, lab in specs]
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
@@ -646,71 +661,89 @@ def itg_base(base: pd.DataFrame = None) -> pd.DataFrame:
     return base
 
 
-def run_itg_interaction(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Refits the H x baseline-tau interaction with the predictor region outside the outcome.
+def run_itg(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Fits the ITG_SPECS models.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
 
     Returns:
-        pd.DataFrame: A one-row results frame for the H:baseline_tau interaction term.
+        pd.DataFrame: A results frame with one row per model, in table display order
+            reported uncorrected.
     """
-    row = fit_meta(itg_base(base), "suvr_change", "H * baseline_tau", "H:baseline_tau",
-                   ITG_MODEL)
-    return pd.DataFrame([row]).assign(p_fdr=np.nan)[META_TABLE_COLS + ["formula"]]
+    work = itg_base(base)
+    rows = [fit_single_roi(work, o, t, term, lab) for o, t, term, lab in ITG_SPECS]
+    return pd.DataFrame(rows).assign(p_fdr=np.nan)[META_TABLE_COLS + ["formula"]]
 
 
-def run_meta_simple_slopes(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Evaluates the baseline-tau slope at percentiles of H, in raw units.
+def run_meta_simple_slopes(base: pd.DataFrame = None, predictor: str = "baseline_tau",
+                           label: str = "Tau change ~ baseline tau × H",
+                           drop_amyloid: bool = False) -> pd.DataFrame:
+    """Evaluates one predictor's slope at percentiles of H, in raw units.
 
-    The interaction is refit without z-scoring, so the slope reads as SUVR/year
-    of tau change per SUVR of baseline tau. 
+    The interaction is refit without z-scoring, so the slope reads as SUVR/year of tau
+    change per unit of the predictor: per SUVR for tau and per centiloid for amyloid.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+            Pass itg_base() to evaluate the inferior temporal gyrus interaction.
+        predictor (str): The predictor whose slope is evaluated ("baseline_tau" or
+            "amyloid_centiloids").
+        label (str): Readable model name for the table.
+        drop_amyloid (bool): Drops amyloid from the covariates when it is the predictor.
 
     Returns:
         pd.DataFrame: One row per percentile in META_SLOPE_PERCENTILES, with the H value
-            there, the slope per SUVR with its SE, CI and p, and the slope per SD.
+            there, the slope per unit with its SE, CI and p, and the slope per SD.
     """
     base = load_base() if base is None else base
-    continuous = CONTINUOUS + OUTCOME_COVARS["suvr_change"]
+    continuous = [c for c in CONTINUOUS if not (drop_amyloid and c == "amyloid_centiloids")]
+    continuous = continuous + OUTCOME_COVARS["suvr_change"]
     work = base.rename(columns=META_RENAME)
-    work = work[["suvr_change", "H", "baseline_tau"] + continuous + CATEGORICAL].dropna()
+    cols = list(dict.fromkeys(["suvr_change", "H", predictor] + continuous + CATEGORICAL))
+    work = work[cols].dropna()
 
-    formula = ("suvr_change ~ H * baseline_tau + "
+    formula = (f"suvr_change ~ H * {predictor} + "
                + " + ".join(continuous + [f"C({c})" for c in CATEGORICAL]))
     fit = smf.ols(formula, data=work).fit()
-    tau_sd = work["baseline_tau"].std(ddof=0)
+    predictor_sd = work[predictor].std(ddof=0)
 
     rows = []
     for pct in META_SLOPE_PERCENTILES:
         h = work["H"].quantile(pct / 100)
-        # Slope of tau change on baseline tau at this level of H
+        # Slope of tau change on the predictor at this level of H
         contrast = pd.Series(0.0, index=fit.params.index)
-        contrast["baseline_tau"]   = 1.0
-        contrast["H:baseline_tau"] = h
+        contrast[predictor]        = 1.0
+        contrast[f"H:{predictor}"] = h
         test = fit.t_test(contrast.to_numpy())
         slope = float(np.squeeze(test.effect))
         ci_lo, ci_hi = np.squeeze(test.conf_int())
-        rows.append({"percentile": pct, "h": h, "slope_per_suvr": slope,
+        rows.append({"model": label, "percentile": pct, "h": h, "slope_per_unit": slope,
                      "se": float(np.squeeze(test.sd)), "ci_lo": float(ci_lo),
                      "ci_hi": float(ci_hi), "p_raw": float(np.squeeze(test.pvalue)),
-                     "slope_per_sd": slope * tau_sd, "n": int(fit.nobs),
+                     "slope_per_sd": slope * predictor_sd, "n": int(fit.nobs),
                      "formula": formula})
     return pd.DataFrame(rows)[META_SLOPE_COLS + ["formula"]]
 
 
-def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Refits the H x baseline-tau meta interaction across robustness subsamples (e.g. amyloid-positive only).
+def run_meta_sensitivity(base: pd.DataFrame = None, terms: str = "H * baseline_tau",
+                         term: str = "H:baseline_tau",
+                         drop_amyloid: bool = False) -> pd.DataFrame:
+    """Refits one interaction across robustness subsamples (e.g. amyloid-positive only).
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+            Pass itg_base() to refit with the inferior temporal gyrus as the predictor region.
+        terms (str): Predictor term(s) of the interaction, e.g. "H * baseline_tau".
+        term (str): The design-matrix term to report (e.g. "H:baseline_tau").
+        drop_amyloid (bool): Drops amyloid from the covariates when it is the predictor of
+            interest.
 
     Returns:
-        pd.DataFrame: A frame with one row per subsample for the H:baseline_tau interaction term.
+        pd.DataFrame: A frame with one row per subsample for the interaction term.
     """
     base = load_base() if base is None else base
+    # The median split is on the tau of the predictor region, so the ITG refit splits on ITG tau
     tau = base["suvr_meta_temporal"]
     median = tau.median()
     genotyped = base["apoe_e4"].notna()
@@ -729,7 +762,7 @@ def run_meta_sensitivity(base: pd.DataFrame = None) -> pd.DataFrame:
     ]
     rows = []
     for name, subset in samples:
-        r = fit_meta(subset, "suvr_change", "H * baseline_tau", "H:baseline_tau", name)
+        r = fit_single_roi(subset, "suvr_change", terms, term, name, drop_amyloid=drop_amyloid)
         r["sample"] = r.pop("model")
         rows.append(r)
     return pd.DataFrame(rows)[META_SENS_COLS + ["formula"]]
@@ -877,11 +910,11 @@ def main() -> None:
     print_meta(run_meta(), "Meta temporal ROI models",
                TABLE_DIR / "meta_temporal_models.csv")
 
-    # Interaction refit outside the predictor region (Table 4)
-    print_meta(run_itg_interaction(), "Inferior temporal gyrus interaction",
-               TABLE_DIR / "itg_interaction.csv")
+    # Models refit with the predictor region outside the outcome (Tables 3, 4 and 5)
+    print_meta(run_itg(), "Inferior temporal gyrus models",
+               TABLE_DIR / "itg_models.csv")
 
-    # MMSE change models on the meta temporal ROI (Table 6)
+    # MMSE change models on the meta temporal ROI (Table 5)
     print_meta(run_mmse(), "MMSE change models (meta temporal ROI)",
                TABLE_DIR / "mmse_change_models.csv")
 
@@ -891,17 +924,31 @@ def main() -> None:
                "Meta temporal ROI and MMSE models: standardized within cohort",
                TABLE_DIR / "within_cohort_z_models.csv")
     
-    # Interaction robustness across subsamples (Table 4)
+    # Interaction robustness across subsamples (Supplementary Tables 1 to 3)
     print_meta(run_meta_sensitivity(), "Interaction robustness across subsamples",
                TABLE_DIR / "meta_temporal_sensitivity.csv", key="sample")
+    print_meta(run_meta_sensitivity(itg_base()),
+               "Inferior temporal gyrus interaction robustness across subsamples",
+               TABLE_DIR / "itg_sensitivity.csv", key="sample")
+    print_meta(run_meta_sensitivity(terms="H * amyloid_centiloids",
+                                    term="H:amyloid_centiloids", drop_amyloid=True),
+               "Baseline amyloid interaction robustness across subsamples",
+               TABLE_DIR / "amyloid_sensitivity.csv", key="sample")
 
     # Whether the interaction differs between cohorts (Supplementary Table 1 text)
     print_meta(run_cohort_moderation(), "Cohort moderation of the interaction",
                TABLE_DIR / "cohort_moderation.csv", key="sample")
 
-    # Baseline-tau slope at percentiles of H, in raw SUVR units (Figure 3 text)
-    print_meta(run_meta_simple_slopes(), "Meta temporal ROI baseline-tau slope across H",
-               TABLE_DIR / "meta_simple_slopes.csv", key="percentile")
+    # Each predictor's slope at percentiles of H, in raw units (Table 4 text)
+    slopes = pd.concat([
+        run_meta_simple_slopes(),
+        run_meta_simple_slopes(predictor="amyloid_centiloids", drop_amyloid=True,
+                               label="Tau change ~ baseline amyloid × H"),
+        run_meta_simple_slopes(itg_base(),
+                               label="Tau change ~ inferior temporal gyrus tau × H"),
+    ], ignore_index=True)
+    print_meta(slopes, "Pathology slope across H", TABLE_DIR / "meta_simple_slopes.csv",
+               key="model")
 
 
 if __name__ == "__main__":
