@@ -24,7 +24,8 @@ BATCH = "cohort"
 
 # Covariates ComBat preserves
 PROTECT_CATEGORICAL = ["sex", "diagnosis"]
-PROTECT_CONTINUOUS  = ["edu", "amyloid_centiloids", "age_at_fmri", "mean_fd"]
+PROTECT_CONTINUOUS  = ["edu", "amyloid_centiloids", "age_at_fmri", "mean_fd",
+                       "suvr_meta_temporal"]
 
 # ComBat settings
 MEAN_ONLY  = False   # True adjusts the cohort means only
