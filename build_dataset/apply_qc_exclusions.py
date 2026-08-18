@@ -27,6 +27,9 @@ FAMILIES = {
     "meta temporal": ("suvr_meta_temporal",   "suvr_change_meta_temporal",   "drop_all"),
 }
 
+# A partial pass approves the meta temporal regions so do not drop data for those ROIs but drop the rest of the atlas
+PARTIAL_KEEP_DK = [5, 6, 8, 14, 15, 39, 40, 42, 48, 49]
+
 # Change needs at least two surviving scans
 MIN_SESSIONS = 2
 
@@ -82,11 +85,21 @@ def apply_drops(df: pd.DataFrame, flags: pd.DataFrame) -> pd.DataFrame:
     """
     df = df.copy()
     scan = key(df)
+    failed = scan.isin(set(key(flags[flags["drop_all"]])))
 
     for name, (suvr_prefix, _, rule) in FAMILIES.items():
-        excluded = set(key(flags[flags[rule]]))
-        rows = scan.isin(excluded)
+        rows = scan.isin(set(key(flags[flags[rule]])))
         cols = match(df, suvr_prefix)
+
+        # A partial pass keeps the DK ROIs, everything else in the atlas is dropped
+        if suvr_prefix == "suvr_dk_":
+            partial = rows & ~failed
+            keep = {f"{suvr_prefix}{i}" for i in PARTIAL_KEEP_DK}
+            df.loc[partial, [c for c in cols if c not in keep]] = np.nan
+            print(f"  {name}: dropped {partial.sum()} partial pass scans across "
+                  f"{len(cols) - len(keep)} ROIs, kept {len(keep)}")
+            rows &= failed
+
         df.loc[rows, cols] = np.nan
         print(f"  {name}: dropped {rows.sum()} scans across {len(cols)} ROIs")
     return df
@@ -109,14 +122,23 @@ def refit_change(df: pd.DataFrame) -> pd.DataFrame:
         dropped = 0
 
         for _, sub in df.groupby("id", sort=False):
-            kept = sub[suvr_cols].notna().any(axis=1)
-            if kept.sum() < MIN_SESSIONS:
-                df.loc[sub.index, change_cols] = np.nan
-                dropped += 1
-                continue
-            times = years(sub)[kept.to_numpy()]
-            suvr  = sub.loc[kept, suvr_cols].to_numpy(dtype=float)
-            df.loc[sub.index, change_cols] = _compute_annual_change(times, suvr)
+            times   = years(sub)
+            suvr    = sub[suvr_cols].to_numpy(dtype=float)
+            present = np.isfinite(suvr)
+            lost    = False
+
+            # A partial pass keeps DK ROIs so ROIs within a subject can be averaged over a 
+            # different number of scans. Each set of ROIs is fitted on the correct scans
+            for kept in np.unique(present, axis=1).T:
+                idx  = [i for i, roi in enumerate(present.T) if np.array_equal(roi, kept)]
+                cols = [change_cols[i] for i in idx]
+                if kept.sum() < MIN_SESSIONS:
+                    df.loc[sub.index, cols] = np.nan
+                    lost = True
+                    continue
+                df.loc[sub.index, cols] = _compute_annual_change(
+                    times[kept], suvr[np.ix_(kept, idx)])
+            dropped += lost
 
         print(f"  {name}: refitted, {dropped} subjects have too few scans for a slope")
     return df
