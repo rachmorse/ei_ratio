@@ -28,12 +28,12 @@ TABLE_CSV = REPO_ROOT / "tables/mmse_change_models.csv"
 MODEL   = "MMSE change ~ H"
 OUTCOME = "mmse_slope"
 TERM    = "H"
-# The other predictor in this model but not all 
-EXTRA_TERM = "suvr_change"
+# The other predictors in this model but not all
+EXTRA_TERMS = ["suvr_change", "baseline_tau"]
 
 # Readable axis labels
 AXIS_LABELS = {
-    "H":          "Meta-temporal Hurst exponent",
+    "H":          "Meta temporal Hurst exponent",
     "mmse_slope": "Annual MMSE change (points/yr)",
 }
 
@@ -47,9 +47,9 @@ def load_frame() -> pd.DataFrame:
     """
     continuous = CONTINUOUS + OUTCOME_COVARS[OUTCOME]
     work = load_base().rename(columns=META_RENAME)
-    cols = list({OUTCOME, TERM, EXTRA_TERM} | set(continuous) | set(CATEGORICAL))
+    cols = list({OUTCOME, TERM, *EXTRA_TERMS} | set(continuous) | set(CATEGORICAL))
     work = work[cols].dropna().copy()
-    for col in {OUTCOME, TERM, EXTRA_TERM} | set(continuous):
+    for col in {OUTCOME, TERM, *EXTRA_TERMS} | set(continuous):
         work[col] = zscore(work[col])
     return work.reset_index(drop=True)
 
@@ -64,7 +64,7 @@ def residualize(df: pd.DataFrame, col: str) -> np.ndarray:
     Returns:
         np.ndarray: The residuals of col after removing the covariate fit.
     """
-    cont = [EXTRA_TERM] + CONTINUOUS + OUTCOME_COVARS[OUTCOME]
+    cont = EXTRA_TERMS + CONTINUOUS + OUTCOME_COVARS[OUTCOME]
     formula = f"{col} ~ " + " + ".join(cont + [f"C({c})" for c in CATEGORICAL])
     return smf.ols(formula, data=df).fit().resid.to_numpy()
 
@@ -113,7 +113,7 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str, ylab
                          loc="lower right", frameon=True)
     grid.ax_joint.text(
         0.05, 0.95,
-        rf"$\beta = {beta:.2f}$; $p = {_format_p(p)}$" "\n"
+        rf"$\beta_{{std}} = {beta:.2f}$; $p = {_format_p(p)}$" "\n"
         rf"$p_{{FDR}} = {_format_p(p_fdr)}$; $n = {n}$",
         transform=grid.ax_joint.transAxes, va="top", ha="left", fontsize=10,
         bbox=dict(boxstyle="round", facecolor=BOX_COLOR, edgecolor="none"),

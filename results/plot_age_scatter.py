@@ -25,8 +25,8 @@ FIG_DIR   = REPO_ROOT / "figures"
 TABLE_CSV = REPO_ROOT / "tables/age_models.csv"
 
 AXIS_LABELS = {
-    "hurst_meta_temporal": "Meta-temporal Hurst exponent",
-    "suvr_meta_temporal":  "Meta-temporal tau (SUVR)",
+    "hurst_meta_temporal": "Meta temporal Hurst exponent",
+    "suvr_meta_temporal":  "Meta temporal tau (SUVR)",
     "age":                 "Age",
 }
 
@@ -55,8 +55,9 @@ def age_curve(fit, df: pd.DataFrame, age_col: str, longitudinal: bool) -> pd.Dat
     For the CIs and fitted line, predicts every participant at each age and averages, 
     so the line reflects the sample's covariate mix rather than one reference participant.
 
-    value = intercept + β_age·50 + β_edu·mean(edu) + β_fd·mean(mean_fd) + β_M·P(male) + β_CN·P(CN) + β_MCI·P(MCI) + β_BACS·P(BACS)
-    where P is the proportion of the sample in that category for the example age 50. 
+    value = intercept + β_age·50 + β_edu·mean(edu) + β_M·P(male) + β_CN·P(CN) + β_MCI·P(MCI) + β_BACS·P(BACS)
+    where P is the proportion of the sample in that category for the example age 50.
+    The Hurst model carries an extra β_fd·mean(mean_fd) term.
 
     Args:
         fit: A fitted statsmodels result from fit_age.
