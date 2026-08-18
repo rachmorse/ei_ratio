@@ -102,7 +102,7 @@ MMSE_SPECS = [
 # The predictors are bilateral ITG tau and H, and tau change excludes the ITG
 ITG_SPECS = [
     ("suvr_change", "baseline_tau",     "baseline_tau",   "Tau change ~ inferior temporal gyrus tau"),      # Table 3
-    ("suvr_change", "H",                "H",              "Tau change ~ inferior temporal gyrus H"),        # Table 4
+    ("suvr_change", "H + baseline_tau", "H",              "Tau change ~ inferior temporal gyrus H"),        # Table 4
     ("suvr_change", "H * baseline_tau", "H:baseline_tau", "Tau change ~ inferior temporal gyrus tau × H"),  # Table 4
 ]
 
