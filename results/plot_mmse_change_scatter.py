@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Subject-level scatterplot of annual MMSE change against the meta temporal ROI Hurst
-exponent. Both axes are adjusted for tau change plus baseline amyloid, age, education, mean
-framewise displacement, baseline MMSE, MMSE follow-up and visits, diagnosis, sex and cohort.
+exponent. Both axes are adjusted for tau change and baseline tau plus baseline amyloid, age,
+education, mean framewise displacement, baseline MMSE, MMSE follow-up and visits, diagnosis,
+sex and cohort.
 """
 import io
 import sys
