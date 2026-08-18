@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Subject-level scatterplots of meta temporal ROI annual tau change against amyloid
-and against baseline tau. Each predictor is adjusted for the other predictor plus age, 
-education, diagnosis, sex and cohort. 
+"""Subject-level scatterplots of annual tau change against amyloid, baseline tau,
+and bilateral inferior temporal gyrus tau. Each predictor is adjusted for the other 
+predictor plus age, education, diagnosis, sex and cohort.
 """
 import io
 import math
@@ -16,10 +16,11 @@ import statsmodels.formula.api as smf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fit_all_models import load_base, zscore, PET_FOLLOWUP, PET_N_VISITS
+from fit_all_models import load_base, itg_base, zscore, PET_FOLLOWUP, PET_N_VISITS
 
 FIG_DIR   = REPO_ROOT / "figures"
 TABLE_CSV = REPO_ROOT / "tables/meta_temporal_models.csv"
+ITG_CSV   = REPO_ROOT / "tables/itg_models.csv"
 
 # Create short names
 COLS = {
@@ -35,8 +36,8 @@ CAT_COVARS  = ["diagnosis", "sex", "cohort"]
 # Readable axis labels
 AXIS_LABELS = {
     "amyloid":      "Baseline amyloid (centiloids)",
-    "baseline_tau": "Baseline tau (SUVR)", 
-    "tau_change":   "Annual tau change (SUVR/yr)",
+    "baseline_tau": "Meta temporal baseline tau (SUVR)",
+    "tau_change":   "Meta temporal annual tau change (SUVR/yr)",
 }
 
 # Diagnosis shape encoding for the scatter points
@@ -50,20 +51,32 @@ POINT_COLOR = "darkred"         # scatter points
 BOX_COLOR   = "#b0c4de"         # annotation box fill
 REF_COLOR   = "0.7"             # zero reference lines
 
+# One panel per model
 PANELS = [
-    ("amyloid",      ["baseline_tau"], "Tau change ~ baseline amyloid"),
-    ("baseline_tau", ["amyloid"],      "Tau change ~ baseline tau"),
+    dict(predictor="baseline_tau", extra=["amyloid"], itg=False, table=TABLE_CSV,
+         model="Tau change ~ baseline tau", xlabel=AXIS_LABELS["baseline_tau"]),
+    dict(predictor="amyloid", extra=["baseline_tau"], itg=False, table=TABLE_CSV,
+         model="Tau change ~ baseline amyloid", xlabel=AXIS_LABELS["amyloid"]),
+    dict(predictor="baseline_tau", extra=["amyloid"], itg=True, table=ITG_CSV,
+         model="Tau change ~ inferior temporal gyrus tau",
+         xlabel="Inferior temporal baseline tau (SUVR)"),
 ]
 
+Y_PAD = 0.04   # share of the shared y-range left as padding
 
-def load_frame() -> pd.DataFrame:
+
+def load_frame(itg: bool = False) -> pd.DataFrame:
     """Loads the baseline rows, renames the meta ROI columns and z-scores continuously.
+
+    Args:
+        itg (bool): Swaps in the bilateral inferior temporal gyrus predictors and the tau
+            change outcome that excludes the inferior temporal gyrus.
 
     Returns:
         pd.DataFrame: A complete-case baseline frame carrying z-scored tau_change, baseline_tau,
             amyloid and continuous covariates plus the categorical covariates.
     """
-    base = load_base().rename(columns={v: k for k, v in COLS.items()})
+    base = (itg_base() if itg else load_base()).rename(columns={v: k for k, v in COLS.items()})
     keep = list(COLS) + CONT_COVARS + CAT_COVARS
     df = base[keep].dropna().reset_index(drop=True)
     for col in list(COLS) + CONT_COVARS:
@@ -105,7 +118,7 @@ def _format_p(p: float) -> str:
 
 def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
                  ylabel: str, n: int, beta: float, p: float,
-                 ci: tuple = None) -> np.ndarray:
+                 ci: tuple = None, ylim: tuple = None) -> np.ndarray:
     """Renders one regression jointplot, with different shapes by diagnosis, to an image array.
 
     Args:
@@ -120,6 +133,8 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
         ci (tuple): The (lo, hi) confidence intervals from the same table row. When
             given, the figure CI band is drawn from the table data instead of seaborn's bootstrap.
             Ensures the CI band and the annotated p-value come from the same fit.
+        ylim (tuple): The (lower, upper) y-limits, shared across panels so their slopes
+            stay comparable. Defaults to whatever the panel's own data needs.
 
     Returns:
         np.ndarray: An HxWx4 RGBA float image array of the rendered jointplot.
@@ -144,11 +159,13 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
     sns.histplot(x=x, ax=grid.ax_marg_x, bins=20, kde=True, color=HIST_COLOR)
     sns.histplot(y=y, ax=grid.ax_marg_y, bins=20, kde=True, color=HIST_COLOR)
 
+    if ylim:
+        grid.ax_joint.set_ylim(*ylim)
     grid.set_axis_labels(xlabel, ylabel, fontsize=11)
     grid.ax_joint.legend(title="Diagnosis", fontsize=9, title_fontsize=9,
                          loc="lower right", frameon=True)
     grid.ax_joint.text(
-        0.05, 0.95, rf"$\beta = {beta:.2f}$; $p = {_format_p(p)}$; $n = {n}$",
+        0.05, 0.95, rf"$\beta_{{std}} = {beta:.2f}$; $p = {_format_p(p)}$; $n = {n}$",
         transform=grid.ax_joint.transAxes, va="top", ha="left", fontsize=10,
         bbox=dict(boxstyle="round", facecolor=BOX_COLOR, edgecolor="none"),
     )
@@ -161,13 +178,13 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
 
 
 def save_panel_figure(panels: list, out_path: Path) -> None:
-    """Assembles the rendered jointplots into one multi-panel figure (2 columns).
+    """Assembles the rendered jointplots into one multi-panel figure (up to 3 columns).
 
     Args:
         panels (list): List of HxWx4 image arrays, one per analysis.
         out_path (Path): Path to write the combined PNG.
     """
-    ncols = min(len(panels), 2)
+    ncols = min(len(panels), 3)
     nrows = math.ceil(len(panels) / ncols)
     fig, axes = plt.subplots(nrows, ncols, figsize=(ncols * 5.2, nrows * 5.2))
     axes = np.atleast_1d(axes).ravel()
@@ -179,7 +196,7 @@ def save_panel_figure(panels: list, out_path: Path) -> None:
         ax.imshow(panel)
         if letter:
             ax.set_title(letter, loc="left", fontweight="bold", fontsize=16, y=0.94, pad=0)
-    fig.tight_layout()
+    fig.tight_layout(pad=0.4, w_pad=0.0)
     fig.savefig(out_path, dpi=200, bbox_inches="tight")
     plt.close(fig)
     print(f"\nSaved figure -> {out_path}")
@@ -188,27 +205,38 @@ def save_panel_figure(panels: list, out_path: Path) -> None:
 def main() -> None:
     """Builds the residualized tau change scatter panels and saves the figure."""
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    meta = pd.read_csv(TABLE_CSV).set_index("model")
-    df = load_frame()
-    n = len(df)
-    print(f"Complete-case subjects: {n}")
+    tables = {path: pd.read_csv(path).set_index("model")
+              for path in {spec["table"] for spec in PANELS}}
 
-    dx = df["diagnosis"].to_numpy()
-    panels = []
-    for predictor, extra, model in PANELS:
-        x = residualize(df, predictor, extra)
-        y = residualize(df, "tau_change", extra)
-        xlabel = f"{AXIS_LABELS[predictor]}"
-        ylabel = f"{AXIS_LABELS['tau_change']}"
-        label  = f"{AXIS_LABELS[predictor].split(' (')[0]} vs tau change, adjusted"
+    built = []
+    for spec in PANELS:
+        df = load_frame(spec["itg"])
+        n = len(df)
+        x = residualize(df, spec["predictor"], spec["extra"])
+        y = residualize(df, "tau_change", spec["extra"])
+        xlabel = spec["xlabel"]
+        label  = f"{xlabel.split(' (')[0]} vs tau change, adjusted"
 
-        beta, p = float(meta.loc[model, "beta"]), float(meta.loc[model, "p_raw"])
-        ci = (float(meta.loc[model, "ci_lo"]), float(meta.loc[model, "ci_hi"]))
+        row = tables[spec["table"]].loc[spec["model"]]
+        beta, p = float(row["beta"]), float(row["p_raw"])
+        ci = (float(row["ci_lo"]), float(row["ci_hi"]))
         # Sanity check: the slope of the drawn variable line should equal the standardized beta from the table.
         slope = float(np.polyfit(x, y, 1)[0])
-        print(f"  {label}: table beta={beta:+.3f}  p={p:.4g}  (drawn slope={slope:+.3f})")
-        panels.append(_joint_panel(x, y, dx, xlabel, ylabel, n, beta, p, ci))
+        print(f"  {label}: n={n}  table beta={beta:+.3f}  p={p:.4g}  "
+              f"(drawn slope={slope:+.3f})")
+        built.append(dict(x=x, y=y, dx=df["diagnosis"].to_numpy(), xlabel=xlabel, n=n,
+                          beta=beta, p=p, ci=ci))
 
+    # Every panel plots the same outcome so they share one y-scale
+    lo = min(b["y"].min() for b in built)
+    hi = max(b["y"].max() for b in built)
+    pad = (hi - lo) * Y_PAD
+    ylim = (lo - pad, hi + pad)
+
+    panels = [_joint_panel(b["x"], b["y"], b["dx"], b["xlabel"],
+                           AXIS_LABELS["tau_change"], b["n"], b["beta"], b["p"], b["ci"],
+                           ylim=ylim)
+              for b in built]
     save_panel_figure(panels, FIG_DIR / "tau_change_scatter_meta.png")
 
 
