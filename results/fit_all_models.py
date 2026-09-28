@@ -117,11 +117,16 @@ AGE_SPECS = [
 FAMILIES = {
     "Age":                          ["Hurst exponent ~ age",
                                      "Tau ~ age"],
+    "Pathology and tau change":     ["Tau change ~ baseline tau",
+                                     "Tau change ~ baseline amyloid",
+                                     "Tau change ~ inferior temporal gyrus tau"],
     "Hurst exponent and pathology": ["Baseline amyloid ~ H",
                                      "Baseline tau ~ H",
-                                     "Tau change ~ H"],
+                                     "Tau change ~ H",
+                                     "Tau change ~ inferior temporal gyrus H"],
     "Hurst exponent moderation":    ["Tau change ~ baseline tau × H",
-                                     "Tau change ~ baseline amyloid × H"],
+                                     "Tau change ~ baseline amyloid × H",
+                                     "Tau change ~ inferior temporal gyrus tau × H"],
     "Pathology and cognition":      ["MMSE change ~ baseline tau (alone)",
                                      "MMSE change ~ tau change (alone)",
                                      "MMSE change ~ baseline amyloid (alone)"],
@@ -580,17 +585,17 @@ def fit_single_roi(base: pd.DataFrame, outcome: str, terms: str, term: str, labe
 
 
 def run_meta(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Fits the meta temporal ROI models in META_SPECS (no FDR, single ROI).
+    """Fits the META_SPECS and ITG_SPECS models, FDR-corrected together.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
 
     Returns:
-        pd.DataFrame: A results frame with one row per model, in table display order.
+        pd.DataFrame: A results frame with one row per model, META_SPECS then ITG_SPECS order.
     """
     base = load_base() if base is None else base
     rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
-            for o, t, term, lab in META_SPECS]
+            for o, t, term, lab in META_SPECS] + fit_itg(base)
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
 
@@ -617,10 +622,10 @@ def run_mmse(base: pd.DataFrame = None) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Refits every meta ROI and MMSE model with each term standardized within cohort.
+    """Refits every meta ROI, ITG and MMSE model with each term standardized within cohort.
 
     Same models, covariates and FDR families as the main analysis, but each continuous
-    term is z-scored inside its own cohort rather than across the pooled sample. 
+    term is z-scored inside its own cohort rather than across the pooled sample.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
@@ -631,13 +636,15 @@ def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
     """
     base = load_base() if base is None else base
     # Match the order from the main results
-    order = ["Tau change ~ baseline tau", "Tau change ~ baseline amyloid", "Baseline amyloid ~ H",
-             "Baseline tau ~ H", "Tau change ~ H", "Tau change ~ baseline tau × H",
-             "Tau change ~ baseline amyloid × H"] + [spec[3] for spec in MMSE_SPECS]
-    specs = sorted(META_SPECS + MMSE_SPECS, key=lambda spec: order.index(spec[3]))
+    order = ["Tau change ~ baseline tau", "Tau change ~ baseline amyloid",
+             "Tau change ~ inferior temporal gyrus tau", "Baseline amyloid ~ H",
+             "Baseline tau ~ H", "Tau change ~ H", "Tau change ~ inferior temporal gyrus H",
+             "Tau change ~ baseline tau × H", "Tau change ~ baseline amyloid × H",
+             "Tau change ~ inferior temporal gyrus tau × H"] + [spec[3] for spec in MMSE_SPECS]
     rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
                            zscore_by="cohort")
-            for o, t, term, lab in specs]
+            for o, t, term, lab in META_SPECS + MMSE_SPECS] + fit_itg(base, zscore_by="cohort")
+    rows.sort(key=lambda row: order.index(row["model"]))
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
 
@@ -661,19 +668,20 @@ def itg_base(base: pd.DataFrame = None) -> pd.DataFrame:
     return base
 
 
-def run_itg(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Fits the ITG_SPECS models.
+def fit_itg(base: pd.DataFrame = None, zscore_by: str = None) -> list:
+    """Fits the ITG_SPECS models, left uncorrected so the caller can FDR-correct them
+    with the meta temporal models.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+        zscore_by (str): Optional grouping column to standardize within (e.g. "cohort").
 
     Returns:
-        pd.DataFrame: A results frame with one row per model, in table display order
-            reported uncorrected.
+        list: One result dict per model, in ITG_SPECS order.
     """
     work = itg_base(base)
-    rows = [fit_single_roi(work, o, t, term, lab) for o, t, term, lab in ITG_SPECS]
-    return pd.DataFrame(rows).assign(p_fdr=np.nan)[META_TABLE_COLS + ["formula"]]
+    return [fit_single_roi(work, o, t, term, lab, zscore_by=zscore_by)
+            for o, t, term, lab in ITG_SPECS]
 
 
 def run_meta_simple_slopes(base: pd.DataFrame = None, predictor: str = "baseline_tau",
@@ -905,13 +913,15 @@ def main() -> None:
     print_meta(run_age(), "Age models (meta temporal ROI)",
                TABLE_DIR / "age_models.csv")
 
-    # Meta temporal ROI models (Tables 2 and 3)
-    print_section("Meta temporal ROI models (META_SPECS, MMSE_SPECS)")
-    print_meta(run_meta(), "Meta temporal ROI models",
+    # Meta temporal ROI and ITG models, corrected together then saved separately (Tables 3 and 4)
+    print_section("Meta temporal ROI models (META_SPECS, ITG_SPECS, MMSE_SPECS)")
+    meta = run_meta()
+    is_itg = meta["model"].isin([spec[3] for spec in ITG_SPECS])
+    print_meta(meta[~is_itg], "Meta temporal ROI models",
                TABLE_DIR / "meta_temporal_models.csv")
 
-    # Models refit with the predictor region outside the outcome (Tables 3, 4 and 5)
-    print_meta(run_itg(), "Inferior temporal gyrus models",
+    # Models refit with the predictor region outside the outcome (Tables 3 and 4)
+    print_meta(meta[is_itg], "Inferior temporal gyrus models",
                TABLE_DIR / "itg_models.csv")
 
     # MMSE change models on the meta temporal ROI (Table 5)
