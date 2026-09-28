@@ -287,8 +287,7 @@ H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake 
 
 Tau and Hurst exponent measures come from either the meta temporal region or the bilateral
 inferior temporal gyrus (referred to as inferior temporal), while baseline amyloid is global.
-The outcome is meta temporal tau change throughout, excluding the bilateral inferior temporal
-gyrus from this region in the inferior temporal models.
+The outcome is meta temporal tau change throughout, excluding the inferior temporal from this region in the inferior temporal models.
 
 ## Age, the Hurst exponent, and tau
 
@@ -348,12 +347,12 @@ cm <- read.csv(COHORT, stringsAsFactors = FALSE)
 
 When modeled together, meta temporal baseline tau and baseline amyloid were both independent
 predictors of meta temporal tau accumulation, with baseline tau appearing as the stronger predictor
-(β = `r stat_b(m, "Tau change ~ baseline tau")`, p = `r stat_p(m, "Tau change ~ baseline tau")` and
-β = `r stat_b(m, "Tau change ~ baseline amyloid")`, p = `r stat_p(m, "Tau change ~ baseline amyloid")`,
+(β = `r stat_b(m, "Tau change ~ baseline tau")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline tau")` and
+β = `r stat_b(m, "Tau change ~ baseline amyloid")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid")`,
 respectively; Table 3 and Figure 3). Inferior temporal baseline tau similarly predicted meta temporal
 tau accumulation
 (β = `r stat_b(itg, "Tau change ~ inferior temporal gyrus tau")`,
-p = `r stat_p(itg, "Tau change ~ inferior temporal gyrus tau")`; Table 3 and Figure 3).
+p~FDR~ = `r stat_p_fdr(itg, "Tau change ~ inferior temporal gyrus tau")`; Table 3 and Figure 3).
 
 ```{r meta-main, results='asis'}
 main <- m[!grepl("×", m$model, fixed = TRUE), ]
@@ -433,9 +432,9 @@ neither meta temporal baseline tau (β = `r stat_b(m, "Baseline tau ~ H")`, p~FD
 baseline amyloid burden (β = `r stat_b(m, "Baseline amyloid ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Baseline amyloid ~ H")`; Table 4).
 The inferior temporal Hurst exponent also did not predict meta temporal tau change
 (β = `r stat_b(itg, "Tau change ~ inferior temporal gyrus H")`,
-p = `r stat_p(itg, "Tau change ~ inferior temporal gyrus H")`).
+p~FDR~ = `r stat_p_fdr(itg, "Tau change ~ inferior temporal gyrus H")`).
 
-The meta temporal Hurst exponent moderated the coupling between meta temporal baseline tau and subsequent tau change
+However, the meta temporal Hurst exponent moderated the coupling between meta temporal baseline tau and subsequent tau change
 (β = `r stat_b(m, "Tau change ~ baseline tau × H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline tau × H")`, Table 4). When the Hurst exponent was low (indicating greater relative excitation), higher
 baseline tau predicted faster accumulation. The strength of this coupling decreased
 as the Hurst exponent increased, and the association was no longer significant above a Hurst exponent of
@@ -447,7 +446,7 @@ This coupling followed a similar pattern, and was no longer significant above a 
 The interaction between inferior temporal baseline tau and the inferior temporal Hurst exponent
 also predicted meta temporal tau change
 (β = `r stat_b(itg, "Tau change ~ inferior temporal gyrus tau × H")`,
-p = `r stat_p(itg, "Tau change ~ inferior temporal gyrus tau × H")`, Table 4).
+p~FDR~ = `r stat_p_fdr(itg, "Tau change ~ inferior temporal gyrus tau × H")`, Table 4).
 Here the coupling was no longer significant above a Hurst exponent of `r jn_itg$cut`, which
 `r jn_itg$pct`% (`r jn_itg$above` / `r jn_itg$n`) of participants exceeded. 
 
