@@ -36,7 +36,8 @@ EB         = True
 BLANK_UNHARMONIZED = True
 
 # Meta ROIs each harmonized on its own 
-META_ROIS = ["meta_temporal", "meta_temporal_no_inferior_temporal"]
+META_ROIS = ["meta_temporal", "meta_temporal_no_inferior_temporal",
+             "meta_temporal_no_middle_temporal"]
 
 # Harmonizes prefixes on their own so a QC dropped atlas (e.g. dropped DK regions) does not blank the meta ROI
 PREFIXES = ("hurst_dk_", *(f"hurst_{roi}" for roi in META_ROIS))

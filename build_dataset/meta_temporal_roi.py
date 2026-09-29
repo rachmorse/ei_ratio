@@ -61,7 +61,7 @@ META_REGIONS = {
     "fusiform":          {1007, 2007},
 }
 # Regions to leave out. Empty builds the full ROI
-DROP_REGIONS = ["inferior_temporal"]
+DROP_REGIONS = ["middle_temporal"]
 
 META_LABELS = {label for region, labels in META_REGIONS.items()
                if region not in DROP_REGIONS for label in labels}
@@ -70,7 +70,8 @@ META_NAME       = "_".join(["meta_temporal"] + [f"no_{r}" for r in DROP_REGIONS]
 META_MASK_VALUE = 1                  # single label all constituent voxels collapse to
 
 # Extraction only builds META_NAME but the merge restores every ROI listed here to the compiled dataset
-MERGE_NAMES = list(dict.fromkeys(["meta_temporal", META_NAME]))
+MERGE_NAMES = list(dict.fromkeys(["meta_temporal", "meta_temporal_no_inferior_temporal",
+                                  META_NAME]))
 
 # Output tree - mirrors the per atlas layout (data/<atlas>/native_space/...)
 META_DIR        = DATA_DIR / META_NAME / "native_space"
