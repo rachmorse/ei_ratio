@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Subject-level scatterplots of annual tau change against amyloid and baseline tau, and of
-bilateral middle temporal gyrus (MTG) tau change against meta temporal baseline tau excluding the
-MTG. Each predictor is adjusted for the other predictor plus age, education, PET follow-up
-duration and visits, diagnosis, sex and cohort.
+bilateral middle temporal gyrus (MTG) tau change against amyloid and meta temporal baseline tau
+excluding the MTG. Each predictor is adjusted for the other predictor plus age, education, PET
+follow-up duration and visits, diagnosis, sex and cohort.
 """
 import io
 import math
@@ -40,6 +40,7 @@ AXIS_LABELS = {
     "amyloid":      "Baseline amyloid (centiloids)",
     "baseline_tau": "Meta temporal baseline tau (SUVR)",
     "tau_change":   "Meta temporal annual tau change (SUVR/yr)",
+    "mtg_change":   "Middle temporal annual tau change (SUVR/yr)",
 }
 
 # Diagnosis shape encoding for the scatter points
@@ -63,8 +64,10 @@ PANELS = [
          ylabel=AXIS_LABELS["tau_change"]),
     dict(predictor="baseline_tau", extra=["amyloid"], mtg=True, table=MTG_CSV,
          model="Middle temporal tau change ~ baseline tau",
-         xlabel=AXIS_LABELS["baseline_tau"],
-         ylabel="Middle temporal annual tau change (SUVR/yr)"),
+         xlabel=AXIS_LABELS["baseline_tau"], ylabel=AXIS_LABELS["mtg_change"]),
+    dict(predictor="amyloid", extra=["baseline_tau"], mtg=True, table=MTG_CSV,
+         model="Middle temporal tau change ~ baseline amyloid",
+         xlabel=AXIS_LABELS["amyloid"], ylabel=AXIS_LABELS["mtg_change"]),
 ]
 
 Y_PAD = 0.04   # share of the shared y-range left as padding
@@ -182,21 +185,22 @@ def _joint_panel(x: np.ndarray, y: np.ndarray, dx: np.ndarray, xlabel: str,
     return plt.imread(buf)
 
 
-def save_panel_figure(panels: list, out_path: Path) -> None:
-    """Assembles the rendered jointplots into one multi-panel figure (up to 3 columns).
+def save_panel_figure(panels: list, out_path: Path, ncols: int = 3) -> None:
+    """Assembles the rendered jointplots into one multi-panel figure, filled row by row.
 
     Args:
         panels (list): List of HxWx4 image arrays, one per analysis.
         out_path (Path): Path to write the combined PNG.
+        ncols (int): Maximum number of panels per row.
     """
-    ncols = min(len(panels), 3)
+    ncols = min(len(panels), ncols)
     nrows = math.ceil(len(panels) / ncols)
     fig, axes = plt.subplots(nrows, ncols, figsize=(ncols * 5.2, nrows * 5.2))
     axes = np.atleast_1d(axes).ravel()
     for ax in axes:
         ax.axis("off")
-    # No letter for a single panel 
-    letters = "" if len(panels) == 1 else "ABC"
+    # No letter for a single panel
+    letters = "" if len(panels) == 1 else "ABCD"
     for ax, panel, letter in zip(axes, panels, letters or [None]):
         ax.imshow(panel)
         if letter:
@@ -242,7 +246,7 @@ def main() -> None:
                            b["ylabel"], b["n"], b["beta"], b["p"], b["ci"],
                            ylim=ylim)
               for b in built]
-    save_panel_figure(panels, FIG_DIR / "tau_change_scatter_meta.png")
+    save_panel_figure(panels, FIG_DIR / "tau_change_scatter_meta.png", ncols=2)
 
 
 if __name__ == "__main__":
