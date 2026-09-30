@@ -66,7 +66,7 @@ ROI_SPECS = [
     ("baseline_tau", "H",                "H",              "hurst_baselinetau_top.csv",   False),  # min p_fdr, text
 ]
 
-# Meta ROI models: 
+# Meta ROI models:
 META_SPECS = [
     ("amyloid_centiloids", "H",                "H",                    "Baseline amyloid ~ H"),
     ("baseline_tau", "H",                      "H",                    "Baseline tau ~ H"),
@@ -78,6 +78,7 @@ META_SPECS = [
 ]   # Tables 2 and 3
 # Models where amyloid should be dropped from covariates list
 META_DROP_AMYLOID = {"Baseline amyloid ~ H", "Tau change ~ baseline amyloid × H",
+                     "Middle temporal tau change ~ baseline amyloid × H",
                      "MMSE change ~ baseline amyloid (alone)",
                      "MMSE change ~ baseline amyloid × H",
                      "MMSE change ~ baseline tau (alone)",
@@ -102,8 +103,11 @@ MMSE_SPECS = [
 # The predictors are meta temporal tau and H excluding the MTG, and the outcome is bilateral MTG tau change
 MTG_SPECS = [
     ("suvr_change", "baseline_tau",     "baseline_tau",   "Middle temporal tau change ~ baseline tau"),      # Table 3
+    ("suvr_change", "baseline_tau",     "amyloid_centiloids", "Middle temporal tau change ~ baseline amyloid"),  # Table 3
     ("suvr_change", "H + baseline_tau", "H",              "Middle temporal tau change ~ H"),                 # Table 4
     ("suvr_change", "H * baseline_tau", "H:baseline_tau", "Middle temporal tau change ~ baseline tau × H"),  # Table 4
+    ("suvr_change", "H * amyloid_centiloids", "H:amyloid_centiloids",
+     "Middle temporal tau change ~ baseline amyloid × H"),                                                    # Table 4
 ]
 
 # Age models:
@@ -119,14 +123,16 @@ FAMILIES = {
                                      "Tau ~ age"],
     "Pathology and tau change":     ["Tau change ~ baseline tau",
                                      "Tau change ~ baseline amyloid",
-                                     "Middle temporal tau change ~ baseline tau"],
+                                     "Middle temporal tau change ~ baseline tau",
+                                     "Middle temporal tau change ~ baseline amyloid"],
     "Hurst exponent and pathology": ["Baseline amyloid ~ H",
                                      "Baseline tau ~ H",
                                      "Tau change ~ H",
                                      "Middle temporal tau change ~ H"],
     "Hurst exponent moderation":    ["Tau change ~ baseline tau × H",
                                      "Tau change ~ baseline amyloid × H",
-                                     "Middle temporal tau change ~ baseline tau × H"],
+                                     "Middle temporal tau change ~ baseline tau × H",
+                                     "Middle temporal tau change ~ baseline amyloid × H"],
     "Pathology and cognition":      ["MMSE change ~ baseline tau (alone)",
                                      "MMSE change ~ tau change (alone)",
                                      "MMSE change ~ baseline amyloid (alone)"],
@@ -394,7 +400,7 @@ def fit_roi(base: pd.DataFrame, roi: dict, atlas: str, outcome: str, terms: str,
 
     # Rename the columns to the short names used in the formula
     work = work.rename(columns={v: k for k, v in src.items()})
-    mean_outcome = work["y"].mean() 
+    mean_outcome = work["y"].mean()
 
     # Z-score every continuous term across the complete cases for this ROI
     for c in ["y"] + term_vars + CONTINUOUS + extra:
@@ -637,10 +643,12 @@ def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
     base = load_base() if base is None else base
     # Match the order from the main results
     order = ["Tau change ~ baseline tau", "Tau change ~ baseline amyloid",
-             "Middle temporal tau change ~ baseline tau", "Baseline amyloid ~ H",
+             "Middle temporal tau change ~ baseline tau",
+             "Middle temporal tau change ~ baseline amyloid", "Baseline amyloid ~ H",
              "Baseline tau ~ H", "Tau change ~ H", "Middle temporal tau change ~ H",
              "Tau change ~ baseline tau × H", "Tau change ~ baseline amyloid × H",
-             "Middle temporal tau change ~ baseline tau × H"] + [spec[3] for spec in MMSE_SPECS]
+             "Middle temporal tau change ~ baseline tau × H",
+             "Middle temporal tau change ~ baseline amyloid × H"] + [spec[3] for spec in MMSE_SPECS]
     rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
                            zscore_by="cohort")
             for o, t, term, lab in META_SPECS + MMSE_SPECS] + fit_mtg(base, zscore_by="cohort")
@@ -680,7 +688,8 @@ def fit_mtg(base: pd.DataFrame = None, zscore_by: str = None) -> list:
         list: One result dict per model, in MTG_SPECS order.
     """
     work = mtg_base(base)
-    return [fit_single_roi(work, o, t, term, lab, zscore_by=zscore_by)
+    return [fit_single_roi(work, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
+                           zscore_by=zscore_by)
             for o, t, term, lab in MTG_SPECS]
 
 
@@ -894,7 +903,7 @@ def export_table(res_by_parc: dict, out_file: Path, sig_only: bool = False) -> P
 # ---------------------------------------------------------------------------
 
 def main() -> None:
-    """Fits every model in ROI_SPECS, META_SPEC, and MMSE_SPECS plus sensitivity analyses 
+    """Fits every model in ROI_SPECS, META_SPEC, and MMSE_SPECS plus sensitivity analyses
     and writes the tables.
     """
     # Per-ROI models across the Desikan-Killiany atlas
@@ -934,27 +943,24 @@ def main() -> None:
     print_meta(run_within_cohort_z(),
                "Meta temporal ROI and MMSE models: standardized within cohort",
                TABLE_DIR / "within_cohort_z_models.csv")
-    
-    # Interaction robustness across subsamples (Supplementary Tables 1 to 3)
+
+    # Interaction robustness across subsamples (Supplementary Tables 1 and 2)
     print_meta(run_meta_sensitivity(), "Interaction robustness across subsamples",
                TABLE_DIR / "meta_temporal_sensitivity.csv", key="sample")
     print_meta(run_meta_sensitivity(mtg_base()),
                "Middle temporal gyrus interaction robustness across subsamples",
                TABLE_DIR / "mtg_sensitivity.csv", key="sample")
-    print_meta(run_meta_sensitivity(terms="H * amyloid_centiloids",
-                                    term="H:amyloid_centiloids", drop_amyloid=True),
-               "Baseline amyloid interaction robustness across subsamples",
-               TABLE_DIR / "amyloid_sensitivity.csv", key="sample")
 
-    # Whether the interaction differs between cohorts (Supplementary Table 1 text)
+    # Whether the interaction differs between cohorts (Supplementary Tables 1 and 2 text)
     print_meta(run_cohort_moderation(), "Cohort moderation of the interaction",
                TABLE_DIR / "cohort_moderation.csv", key="sample")
+    print_meta(run_cohort_moderation(mtg_base()),
+               "Cohort moderation of the middle temporal gyrus interaction",
+               TABLE_DIR / "mtg_cohort_moderation.csv", key="sample")
 
     # Each predictor's slope at percentiles of H, in raw units (Table 4 text)
     slopes = pd.concat([
         run_meta_simple_slopes(),
-        run_meta_simple_slopes(predictor="amyloid_centiloids", drop_amyloid=True,
-                               label="Tau change ~ baseline amyloid × H"),
         run_meta_simple_slopes(mtg_base(),
                                label="Middle temporal tau change ~ baseline tau × H"),
     ], ignore_index=True)
