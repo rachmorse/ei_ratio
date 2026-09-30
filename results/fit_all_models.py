@@ -46,10 +46,10 @@ META_RENAME = {
     "suvr_change_meta_temporal": "suvr_change",
 }
 
-# Bilateral inferior temporal gyrus predicting tau change in the meta temporal ROI (excluding the ITG)
-ITG_SUVR_COLS  = ["suvr_dk_8",   "suvr_dk_42"]
-ITG_HURST_COLS = ["hurst_dk_22", "hurst_dk_56"]
-ITG_OUTCOME    = "suvr_change_meta_temporal_no_inferior_temporal"
+# Meta temporal ROI (excluding the MTG) predicting tau change in the bilateral middle temporal gyrus
+MTG_SUVR        = "suvr_meta_temporal_no_middle_temporal"
+MTG_HURST       = "hurst_meta_temporal_no_middle_temporal"
+MTG_CHANGE_COLS = ["suvr_change_dk_14", "suvr_change_dk_48"]
 
 
 # ---------------------------------------------------------------------------
@@ -98,12 +98,12 @@ MMSE_SPECS = [
     ("mmse_slope", "H * amyloid_centiloids",  "H:amyloid_centiloids", "MMSE change ~ baseline amyloid × H"),
 ]   # Table 5
 
-# Inferior temporal gyrus models:
-# The predictors are bilateral ITG tau and H, and tau change excludes the ITG
-ITG_SPECS = [
-    ("suvr_change", "baseline_tau",     "baseline_tau",   "Tau change ~ inferior temporal gyrus tau"),      # Table 3
-    ("suvr_change", "H + baseline_tau", "H",              "Tau change ~ inferior temporal gyrus H"),        # Table 4
-    ("suvr_change", "H * baseline_tau", "H:baseline_tau", "Tau change ~ inferior temporal gyrus tau × H"),  # Table 4
+# Middle temporal gyrus models:
+# The predictors are meta temporal tau and H excluding the MTG, and the outcome is bilateral MTG tau change
+MTG_SPECS = [
+    ("suvr_change", "baseline_tau",     "baseline_tau",   "Middle temporal tau change ~ baseline tau"),      # Table 3
+    ("suvr_change", "H + baseline_tau", "H",              "Middle temporal tau change ~ H"),                 # Table 4
+    ("suvr_change", "H * baseline_tau", "H:baseline_tau", "Middle temporal tau change ~ baseline tau × H"),  # Table 4
 ]
 
 # Age models:
@@ -119,14 +119,14 @@ FAMILIES = {
                                      "Tau ~ age"],
     "Pathology and tau change":     ["Tau change ~ baseline tau",
                                      "Tau change ~ baseline amyloid",
-                                     "Tau change ~ inferior temporal gyrus tau"],
+                                     "Middle temporal tau change ~ baseline tau"],
     "Hurst exponent and pathology": ["Baseline amyloid ~ H",
                                      "Baseline tau ~ H",
                                      "Tau change ~ H",
-                                     "Tau change ~ inferior temporal gyrus H"],
+                                     "Middle temporal tau change ~ H"],
     "Hurst exponent moderation":    ["Tau change ~ baseline tau × H",
                                      "Tau change ~ baseline amyloid × H",
-                                     "Tau change ~ inferior temporal gyrus tau × H"],
+                                     "Middle temporal tau change ~ baseline tau × H"],
     "Pathology and cognition":      ["MMSE change ~ baseline tau (alone)",
                                      "MMSE change ~ tau change (alone)",
                                      "MMSE change ~ baseline amyloid (alone)"],
@@ -585,17 +585,17 @@ def fit_single_roi(base: pd.DataFrame, outcome: str, terms: str, term: str, labe
 
 
 def run_meta(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Fits the META_SPECS and ITG_SPECS models, FDR-corrected together.
+    """Fits the META_SPECS and MTG_SPECS models, FDR-corrected together.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
 
     Returns:
-        pd.DataFrame: A results frame with one row per model, META_SPECS then ITG_SPECS order.
+        pd.DataFrame: A results frame with one row per model, META_SPECS then MTG_SPECS order.
     """
     base = load_base() if base is None else base
     rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID)
-            for o, t, term, lab in META_SPECS] + fit_itg(base)
+            for o, t, term, lab in META_SPECS] + fit_mtg(base)
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
 
@@ -622,7 +622,7 @@ def run_mmse(base: pd.DataFrame = None) -> pd.DataFrame:
 # ---------------------------------------------------------------------------
 
 def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Refits every meta ROI, ITG and MMSE model with each term standardized within cohort.
+    """Refits every meta ROI, MTG and MMSE model with each term standardized within cohort.
 
     Same models, covariates and FDR families as the main analysis, but each continuous
     term is z-scored inside its own cohort rather than across the pooled sample.
@@ -637,23 +637,23 @@ def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
     base = load_base() if base is None else base
     # Match the order from the main results
     order = ["Tau change ~ baseline tau", "Tau change ~ baseline amyloid",
-             "Tau change ~ inferior temporal gyrus tau", "Baseline amyloid ~ H",
-             "Baseline tau ~ H", "Tau change ~ H", "Tau change ~ inferior temporal gyrus H",
+             "Middle temporal tau change ~ baseline tau", "Baseline amyloid ~ H",
+             "Baseline tau ~ H", "Tau change ~ H", "Middle temporal tau change ~ H",
              "Tau change ~ baseline tau × H", "Tau change ~ baseline amyloid × H",
-             "Tau change ~ inferior temporal gyrus tau × H"] + [spec[3] for spec in MMSE_SPECS]
+             "Middle temporal tau change ~ baseline tau × H"] + [spec[3] for spec in MMSE_SPECS]
     rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
                            zscore_by="cohort")
-            for o, t, term, lab in META_SPECS + MMSE_SPECS] + fit_itg(base, zscore_by="cohort")
+            for o, t, term, lab in META_SPECS + MMSE_SPECS] + fit_mtg(base, zscore_by="cohort")
     rows.sort(key=lambda row: order.index(row["model"]))
     return _fdr_family(pd.DataFrame(rows))[META_TABLE_COLS + ["formula"]]
 
 
-def itg_base(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Swaps the meta temporal columns for the inferior temporal gyrus model.
+def mtg_base(base: pd.DataFrame = None) -> pd.DataFrame:
+    """Swaps the meta temporal columns for the middle temporal gyrus model.
 
-    The predictors become bilateral inferior temporal tau and Hurst exponent, each the
-    unweighted mean of the two hemispheres, and the outcome becomes tau change in the meta
-    temporal ROI built without the inferior temporal gyrus. 
+    The predictors become tau and Hurst exponent in the meta temporal ROI built without the
+    middle temporal gyrus, and the outcome becomes bilateral middle temporal tau change, the
+    unweighted mean of the two hemispheres.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
@@ -662,14 +662,14 @@ def itg_base(base: pd.DataFrame = None) -> pd.DataFrame:
         pd.DataFrame: The baseline rows with the outcome and predictor columns replaced.
     """
     base = (load_base() if base is None else base).copy()
-    base["hurst_meta_temporal"]       = base[ITG_HURST_COLS].mean(axis=1)
-    base["suvr_meta_temporal"]        = base[ITG_SUVR_COLS].mean(axis=1)
-    base["suvr_change_meta_temporal"] = base[ITG_OUTCOME]
+    base["hurst_meta_temporal"]       = base[MTG_HURST]
+    base["suvr_meta_temporal"]        = base[MTG_SUVR]
+    base["suvr_change_meta_temporal"] = base[MTG_CHANGE_COLS].mean(axis=1)
     return base
 
 
-def fit_itg(base: pd.DataFrame = None, zscore_by: str = None) -> list:
-    """Fits the ITG_SPECS models, left uncorrected so the caller can FDR-correct them
+def fit_mtg(base: pd.DataFrame = None, zscore_by: str = None) -> list:
+    """Fits the MTG_SPECS models, left uncorrected so the caller can FDR-correct them
     with the meta temporal models.
 
     Args:
@@ -677,11 +677,11 @@ def fit_itg(base: pd.DataFrame = None, zscore_by: str = None) -> list:
         zscore_by (str): Optional grouping column to standardize within (e.g. "cohort").
 
     Returns:
-        list: One result dict per model, in ITG_SPECS order.
+        list: One result dict per model, in MTG_SPECS order.
     """
-    work = itg_base(base)
+    work = mtg_base(base)
     return [fit_single_roi(work, o, t, term, lab, zscore_by=zscore_by)
-            for o, t, term, lab in ITG_SPECS]
+            for o, t, term, lab in MTG_SPECS]
 
 
 def run_meta_simple_slopes(base: pd.DataFrame = None, predictor: str = "baseline_tau",
@@ -694,7 +694,7 @@ def run_meta_simple_slopes(base: pd.DataFrame = None, predictor: str = "baseline
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
-            Pass itg_base() to evaluate the inferior temporal gyrus interaction.
+            Pass mtg_base() to evaluate the middle temporal gyrus interaction.
         predictor (str): The predictor whose slope is evaluated ("baseline_tau" or
             "amyloid_centiloids").
         label (str): Readable model name for the table.
@@ -741,7 +741,7 @@ def run_meta_sensitivity(base: pd.DataFrame = None, terms: str = "H * baseline_t
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
-            Pass itg_base() to refit with the inferior temporal gyrus as the predictor region.
+            Pass mtg_base() to refit with the middle temporal gyrus as the outcome region.
         terms (str): Predictor term(s) of the interaction, e.g. "H * baseline_tau".
         term (str): The design-matrix term to report (e.g. "H:baseline_tau").
         drop_amyloid (bool): Drops amyloid from the covariates when it is the predictor of
@@ -751,7 +751,8 @@ def run_meta_sensitivity(base: pd.DataFrame = None, terms: str = "H * baseline_t
         pd.DataFrame: A frame with one row per subsample for the interaction term.
     """
     base = load_base() if base is None else base
-    # The median split is on the tau of the predictor region, so the ITG refit splits on ITG tau
+    # The median split is on the tau of the predictor region, so the MTG refit splits on meta
+    # temporal tau excluding the MTG
     tau = base["suvr_meta_temporal"]
     median = tau.median()
     genotyped = base["apoe_e4"].notna()
@@ -913,16 +914,16 @@ def main() -> None:
     print_meta(run_age(), "Age models (meta temporal ROI)",
                TABLE_DIR / "age_models.csv")
 
-    # Meta temporal ROI and ITG models, corrected together then saved separately (Tables 3 and 4)
-    print_section("Meta temporal ROI models (META_SPECS, ITG_SPECS, MMSE_SPECS)")
+    # Meta temporal ROI and MTG models, corrected together then saved separately (Tables 3 and 4)
+    print_section("Meta temporal ROI models (META_SPECS, MTG_SPECS, MMSE_SPECS)")
     meta = run_meta()
-    is_itg = meta["model"].isin([spec[3] for spec in ITG_SPECS])
-    print_meta(meta[~is_itg], "Meta temporal ROI models",
+    is_mtg = meta["model"].isin([spec[3] for spec in MTG_SPECS])
+    print_meta(meta[~is_mtg], "Meta temporal ROI models",
                TABLE_DIR / "meta_temporal_models.csv")
 
     # Models refit with the predictor region outside the outcome (Tables 3 and 4)
-    print_meta(meta[is_itg], "Inferior temporal gyrus models",
-               TABLE_DIR / "itg_models.csv")
+    print_meta(meta[is_mtg], "Middle temporal gyrus models",
+               TABLE_DIR / "mtg_models.csv")
 
     # MMSE change models on the meta temporal ROI (Table 5)
     print_meta(run_mmse(), "MMSE change models (meta temporal ROI)",
@@ -937,9 +938,9 @@ def main() -> None:
     # Interaction robustness across subsamples (Supplementary Tables 1 to 3)
     print_meta(run_meta_sensitivity(), "Interaction robustness across subsamples",
                TABLE_DIR / "meta_temporal_sensitivity.csv", key="sample")
-    print_meta(run_meta_sensitivity(itg_base()),
-               "Inferior temporal gyrus interaction robustness across subsamples",
-               TABLE_DIR / "itg_sensitivity.csv", key="sample")
+    print_meta(run_meta_sensitivity(mtg_base()),
+               "Middle temporal gyrus interaction robustness across subsamples",
+               TABLE_DIR / "mtg_sensitivity.csv", key="sample")
     print_meta(run_meta_sensitivity(terms="H * amyloid_centiloids",
                                     term="H:amyloid_centiloids", drop_amyloid=True),
                "Baseline amyloid interaction robustness across subsamples",
@@ -954,8 +955,8 @@ def main() -> None:
         run_meta_simple_slopes(),
         run_meta_simple_slopes(predictor="amyloid_centiloids", drop_amyloid=True,
                                label="Tau change ~ baseline amyloid × H"),
-        run_meta_simple_slopes(itg_base(),
-                               label="Tau change ~ inferior temporal gyrus tau × H"),
+        run_meta_simple_slopes(mtg_base(),
+                               label="Middle temporal tau change ~ baseline tau × H"),
     ], ignore_index=True)
     print_meta(slopes, "Pathology slope across H", TABLE_DIR / "meta_simple_slopes.csv",
                key="model")
