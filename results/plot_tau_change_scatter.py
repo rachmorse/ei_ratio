@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Subject-level scatterplots of annual tau change against amyloid, baseline tau,
-and bilateral inferior temporal gyrus tau. Each predictor is adjusted for the other 
-predictor plus age, education, diagnosis, sex and cohort.
+"""Subject-level scatterplots of annual tau change against amyloid and baseline tau, and of
+bilateral middle temporal gyrus (MTG) tau change against meta temporal baseline tau excluding the
+MTG. Each predictor is adjusted for the other predictor plus age, education, PET follow-up
+duration and visits, diagnosis, sex and cohort.
 """
 import io
 import math
@@ -16,11 +17,11 @@ import statsmodels.formula.api as smf
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fit_all_models import load_base, itg_base, zscore, PET_FOLLOWUP, PET_N_VISITS
+from fit_all_models import load_base, mtg_base, zscore, PET_FOLLOWUP, PET_N_VISITS
 
 FIG_DIR   = REPO_ROOT / "figures"
 TABLE_CSV = REPO_ROOT / "tables/meta_temporal_models.csv"
-ITG_CSV   = REPO_ROOT / "tables/itg_models.csv"
+MTG_CSV   = REPO_ROOT / "tables/mtg_models.csv"
 
 # Create short names
 COLS = {
@@ -29,8 +30,9 @@ COLS = {
     "amyloid":      "amyloid_centiloids",
 }
 
-# Covariates shared by both residualization models 
-CONT_COVARS = ["age_at_fmri", "edu", "mean_fd", PET_FOLLOWUP, PET_N_VISITS]
+# Covariates shared by both residualization models, without mean_fd to match the table models
+# which only adjust for motion when H is a term
+CONT_COVARS = ["age_at_fmri", "edu", PET_FOLLOWUP, PET_N_VISITS]
 CAT_COVARS  = ["diagnosis", "sex", "cohort"]
 
 # Readable axis labels
@@ -53,30 +55,33 @@ REF_COLOR   = "0.7"             # zero reference lines
 
 # One panel per model
 PANELS = [
-    dict(predictor="baseline_tau", extra=["amyloid"], itg=False, table=TABLE_CSV,
-         model="Tau change ~ baseline tau", xlabel=AXIS_LABELS["baseline_tau"]),
-    dict(predictor="amyloid", extra=["baseline_tau"], itg=False, table=TABLE_CSV,
-         model="Tau change ~ baseline amyloid", xlabel=AXIS_LABELS["amyloid"]),
-    dict(predictor="baseline_tau", extra=["amyloid"], itg=True, table=ITG_CSV,
-         model="Tau change ~ inferior temporal gyrus tau",
-         xlabel="Inferior temporal baseline tau (SUVR)"),
+    dict(predictor="baseline_tau", extra=["amyloid"], mtg=False, table=TABLE_CSV,
+         model="Tau change ~ baseline tau", xlabel=AXIS_LABELS["baseline_tau"],
+         ylabel=AXIS_LABELS["tau_change"]),
+    dict(predictor="amyloid", extra=["baseline_tau"], mtg=False, table=TABLE_CSV,
+         model="Tau change ~ baseline amyloid", xlabel=AXIS_LABELS["amyloid"],
+         ylabel=AXIS_LABELS["tau_change"]),
+    dict(predictor="baseline_tau", extra=["amyloid"], mtg=True, table=MTG_CSV,
+         model="Middle temporal tau change ~ baseline tau",
+         xlabel=AXIS_LABELS["baseline_tau"],
+         ylabel="Middle temporal annual tau change (SUVR/yr)"),
 ]
 
 Y_PAD = 0.04   # share of the shared y-range left as padding
 
 
-def load_frame(itg: bool = False) -> pd.DataFrame:
+def load_frame(mtg: bool = False) -> pd.DataFrame:
     """Loads the baseline rows, renames the meta ROI columns and z-scores continuously.
 
     Args:
-        itg (bool): Swaps in the bilateral inferior temporal gyrus predictors and the tau
-            change outcome that excludes the inferior temporal gyrus.
+        mtg (bool): Swaps in the meta temporal predictors that exclude the middle temporal
+            gyrus and the bilateral middle temporal tau change outcome.
 
     Returns:
         pd.DataFrame: A complete-case baseline frame carrying z-scored tau_change, baseline_tau,
             amyloid and continuous covariates plus the categorical covariates.
     """
-    base = (itg_base() if itg else load_base()).rename(columns={v: k for k, v in COLS.items()})
+    base = (mtg_base() if mtg else load_base()).rename(columns={v: k for k, v in COLS.items()})
     keep = list(COLS) + CONT_COVARS + CAT_COVARS
     df = base[keep].dropna().reset_index(drop=True)
     for col in list(COLS) + CONT_COVARS:
@@ -210,7 +215,7 @@ def main() -> None:
 
     built = []
     for spec in PANELS:
-        df = load_frame(spec["itg"])
+        df = load_frame(spec["mtg"])
         n = len(df)
         x = residualize(df, spec["predictor"], spec["extra"])
         y = residualize(df, "tau_change", spec["extra"])
@@ -224,17 +229,17 @@ def main() -> None:
         slope = float(np.polyfit(x, y, 1)[0])
         print(f"  {label}: n={n}  table beta={beta:+.3f}  p={p:.4g}  "
               f"(drawn slope={slope:+.3f})")
-        built.append(dict(x=x, y=y, dx=df["diagnosis"].to_numpy(), xlabel=xlabel, n=n,
-                          beta=beta, p=p, ci=ci))
+        built.append(dict(x=x, y=y, dx=df["diagnosis"].to_numpy(), xlabel=xlabel,
+                          ylabel=spec["ylabel"], n=n, beta=beta, p=p, ci=ci))
 
-    # Every panel plots the same outcome so they share one y-scale
+    # Every outcome is z-scored before residualizing so the panels share one y-scale
     lo = min(b["y"].min() for b in built)
     hi = max(b["y"].max() for b in built)
     pad = (hi - lo) * Y_PAD
     ylim = (lo - pad, hi + pad)
 
     panels = [_joint_panel(b["x"], b["y"], b["dx"], b["xlabel"],
-                           AXIS_LABELS["tau_change"], b["n"], b["beta"], b["p"], b["ci"],
+                           b["ylabel"], b["n"], b["beta"], b["p"], b["ci"],
                            ylim=ylim)
               for b in built]
     save_panel_figure(panels, FIG_DIR / "tau_change_scatter_meta.png")

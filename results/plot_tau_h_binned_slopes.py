@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 """Simple slopes view of the H x pathology interactions on annual tau change.
 
-One panel per interaction reported in the moderation table: baseline tau x H, baseline
-amyloid x H, and baseline inferior temporal tau x H on tau change in the
-meta temporal ROI.
+One panel per interaction reported in the moderation table: baseline tau x H and baseline
+amyloid x H on tau change in the meta temporal ROI, and baseline tau x H in the meta temporal
+ROI excluding the middle temporal gyrus on tau change in the bilateral middle temporal gyrus.
 
 Each adjusted model suvr_change ~ predictor * H + covariates is fit once, then drawn at
 three levels of H: the mean and +/- 1 SD. 
@@ -27,7 +27,7 @@ import fit_all_models as HB
 
 FIG_DIR   = REPO_ROOT / "figures"
 TABLE_CSV = REPO_ROOT / "tables/meta_temporal_models.csv"
-ITG_CSV   = REPO_ROOT / "tables/itg_models.csv"
+MTG_CSV   = REPO_ROOT / "tables/mtg_models.csv"
 
 CMAP   = plt.colormaps["coolwarm"]        # H colomap
 LINE_W = 3.5                              # line width
@@ -44,16 +44,16 @@ H_LEVELS = [("$-$1 SD", -1.0), ("Mean", 0.0), ("$+$1 SD", 1.0)]
 # One panel per interaction
 PANEL_SPECS = [
     dict(predictor="baseline_tau", term="Meta temporal H $\\times$ meta temporal baseline tau",
-         xlabel="Meta temporal baseline tau (SUVR)", table=TABLE_CSV, itg=False,
+         xlabel="Meta temporal baseline tau (SUVR)", table=TABLE_CSV, mtg=False,
          model="Tau change ~ baseline tau × H"),
     dict(predictor="amyloid_centiloids", term="Meta temporal H $\\times$ baseline amyloid",
-         xlabel="Baseline amyloid (Centiloids)", table=TABLE_CSV, itg=False,
+         xlabel="Baseline amyloid (Centiloids)", table=TABLE_CSV, mtg=False,
          model="Tau change ~ baseline amyloid × H"),
     dict(predictor="baseline_tau",
-         term="Inferior temporal H $\\times$ inferior temporal baseline tau",
-         xlabel="Inferior temporal baseline tau (SUVR)", table=ITG_CSV, itg=True,
-         model="Tau change ~ inferior temporal gyrus tau × H",
-         cbar="Inferior temporal Hurst exponent"),
+         term="Meta temporal H $\\times$ meta temporal baseline tau",
+         xlabel="Meta temporal baseline tau (SUVR)", table=MTG_CSV, mtg=True,
+         model="Middle temporal tau change ~ baseline tau × H",
+         ylabel="Middle temporal annual tau change (SUVR/yr)"),
 ]
 PANEL_LETTERS = "ABC"
 
@@ -83,7 +83,7 @@ def load_raw_frame(spec: dict) -> pd.DataFrame:
         pd.DataFrame: A baseline frame with suvr_change, predictor, H and the interaction
             covariates, one row per subject, no missing values.
     """
-    base = HB.itg_base() if spec["itg"] else HB.load_base()
+    base = HB.mtg_base() if spec["mtg"] else HB.load_base()
     base = base.rename(columns=HB.META_RENAME).rename(columns={spec["predictor"]: "predictor"})
     keep = ["suvr_change", "predictor", "H"] + covariates(spec) + HB.CATEGORICAL
     return base[keep].dropna().reset_index(drop=True)
@@ -191,8 +191,7 @@ def build_panel(spec: dict) -> dict:
 
     Returns:
         dict: The spec, its complete-case frame, predicted lines, and the reported
-            interaction effect. The inferior temporal model is reported uncorrected,
-            so its raw p-value is used.
+            interaction effect, FDR-corrected where the table has a corrected p-value.
     """
     df = load_raw_frame(spec)
     print(f"\n{spec['model']}\nComplete-case subjects: {len(df)}")
