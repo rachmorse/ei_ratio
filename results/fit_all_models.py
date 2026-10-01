@@ -23,8 +23,11 @@ from plot_hurst_brain import DK_ATLAS_FILE, dk_roi_names
 DATA_PATH    = str(REPO_ROOT / "data/compiled_dataset_combat.csv")
 ATLASES      = ["dk"]
 
+# Meta temporal H - currently the average of the left and right hemisphere H
+META_HURST   = "hurst_meta_temporal_hemi"
+
 # Subs need these variables to be in the analysis cohort
-SAMPLE_VARS  = ["hurst_meta_temporal", "suvr_meta_temporal", "amyloid_centiloids"]
+SAMPLE_VARS  = [META_HURST, "suvr_meta_temporal", "amyloid_centiloids"]
 
 ATLAS_TITLE  = {"dk": "Desikan-Killiany"}
 TABLE_DIR    = REPO_ROOT / "tables"     # CSV result tables for the R Markdown write-up
@@ -41,14 +44,14 @@ META_SLOPE_COLS = ["model", "percentile", "h", "slope_per_unit", "se", "ci_lo", 
 
 # Meta temporal ROI columns, renamed to short model names
 META_RENAME = {
-    "hurst_meta_temporal":       "H",
+    META_HURST:                  "H",
     "suvr_meta_temporal":        "baseline_tau",
     "suvr_change_meta_temporal": "suvr_change",
 }
 
 # Meta temporal ROI (excluding the MTG) predicting tau change in the bilateral middle temporal gyrus
 MTG_SUVR        = "suvr_meta_temporal_no_middle_temporal"
-MTG_HURST       = "hurst_meta_temporal_no_middle_temporal"
+MTG_HURST       = "hurst_meta_temporal_no_middle_temporal_hemi"
 MTG_CHANGE_COLS = ["suvr_change_dk_14", "suvr_change_dk_48"]
 
 
@@ -113,7 +116,7 @@ MTG_SPECS = [
 # Age models:
 # Tau model runs an LME, where age_at_pet is a repeated measure
 AGE_SPECS = [
-    ("hurst_meta_temporal", "age_at_fmri", False, "Hurst exponent ~ age"),
+    (META_HURST,            "age_at_fmri", False, "Hurst exponent ~ age"),
     ("suvr_meta_temporal",  "age_at_pet",  True,  "Tau ~ age"),
 ]
 
@@ -150,7 +153,7 @@ CATEGORICAL = ["diagnosis", "sex", "cohort"]
 
 # Continuous covariates for the age models, only the fMRI outcome adjusts for motion
 AGE_CONTINUOUS = {
-    "hurst_meta_temporal": ["edu", "mean_fd"],
+    META_HURST:            ["edu", "mean_fd"],
     "suvr_meta_temporal":  ["edu"],
 }
 
@@ -670,7 +673,7 @@ def mtg_base(base: pd.DataFrame = None) -> pd.DataFrame:
         pd.DataFrame: The baseline rows with the outcome and predictor columns replaced.
     """
     base = (load_base() if base is None else base).copy()
-    base["hurst_meta_temporal"]       = base[MTG_HURST]
+    base[META_HURST]                  = base[MTG_HURST]
     base["suvr_meta_temporal"]        = base[MTG_SUVR]
     base["suvr_change_meta_temporal"] = base[MTG_CHANGE_COLS].mean(axis=1)
     return base
@@ -770,7 +773,8 @@ def run_meta_sensitivity(base: pd.DataFrame = None, terms: str = "H * baseline_t
         ("Whole cohort",         base),
         ("ADNI",                 base[base["cohort"] == "adni"]),
         ("BACS",                 base[base["cohort"] == "bacs"]),
-        ("Cognitively normal",   base[base["diagnosis"] == "CN"]),
+        ("ADNI cognitively normal",
+                                 base[(base["cohort"] == "adni") & (base["diagnosis"] == "CN")]),
         ("Amyloid-positive",     base[base["amyloid_status"] == 1]),
         ("Amyloid-negative",     base[base["amyloid_status"] == 0]),
         ("APOE e4 carrier",      base[carrier]),
@@ -787,7 +791,8 @@ def run_meta_sensitivity(base: pd.DataFrame = None, terms: str = "H * baseline_t
 
 
 def run_cohort_moderation(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Tests whether the H x baseline-tau interaction differs between cohorts.
+    """Tests whether the H x baseline-tau interaction differs between cohorts within
+    cognitively normal participants.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
@@ -797,14 +802,15 @@ def run_cohort_moderation(base: pd.DataFrame = None) -> pd.DataFrame:
             sits from the first cohort's.
     """
     base = load_base() if base is None else base
+    base = base[base["diagnosis"] == "CN"]
     continuous = CONTINUOUS + OUTCOME_COVARS["suvr_change"]
     work = base.rename(columns=META_RENAME)
     work = work[["suvr_change", "H", "baseline_tau"] + continuous + CATEGORICAL].dropna()
     for col in ["suvr_change", "H", "baseline_tau"] + continuous:
         work[col] = zscore(work[col])
 
-    # Cohort removed from the covariates because the three way term already carries it
-    covariates = [c for c in CATEGORICAL if c != "cohort"]
+    # Cohort is carried by the three way term and diagnosis is constant within CN
+    covariates = [c for c in CATEGORICAL if c not in ("cohort", "diagnosis")]
     formula = ("suvr_change ~ H * baseline_tau * C(cohort) + "
                + " + ".join(continuous + [f"C({c})" for c in covariates]))
     fit = smf.ols(formula, data=work).fit()
@@ -950,6 +956,11 @@ def main() -> None:
     print_meta(run_meta_sensitivity(mtg_base()),
                "Middle temporal gyrus interaction robustness across subsamples",
                TABLE_DIR / "mtg_sensitivity.csv", key="sample")
+    # Amyloid interaction across the same subsamples
+    print_meta(run_meta_sensitivity(terms="H * amyloid_centiloids", term="H:amyloid_centiloids",
+                                    drop_amyloid=True),
+               "Amyloid interaction robustness across subsamples",
+               TABLE_DIR / "meta_temporal_amyloid_sensitivity.csv", key="sample")
 
     # Whether the interaction differs between cohorts (Supplementary Tables 1 and 2 text)
     print_meta(run_cohort_moderation(), "Cohort moderation of the interaction",
