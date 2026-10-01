@@ -138,9 +138,9 @@ FAMILIES = {
                                      "Middle temporal tau change ~ baseline amyloid × H"],
     "Pathology and cognition":      ["MMSE change ~ baseline tau (alone)",
                                      "MMSE change ~ tau change (alone)",
-                                     "MMSE change ~ baseline amyloid (alone)"],
-    "Cognition":                    ["MMSE change ~ H"],
-    "Cognition moderation":         ["MMSE change ~ tau change × H",
+                                     "MMSE change ~ baseline amyloid (alone)",
+                                     "MMSE change ~ H"],
+    "Cognition moderation":        ["MMSE change ~ tau change × H",
                                      "MMSE change ~ baseline tau × H",
                                      "MMSE change ~ baseline amyloid × H"],
 }
