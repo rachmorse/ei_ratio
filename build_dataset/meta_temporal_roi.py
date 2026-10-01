@@ -5,6 +5,7 @@ temporal, middle temporal, and fusiform.
 Run compile_dataset.py first so the meta columns can be appended to it.
 
 Set DROP_REGIONS to leave regions out, which builds a variant of the ROI.
+Set HEMI_SPLIT to estimate H per hemisphere and average the two.
 """
 
 import os
@@ -51,32 +52,43 @@ from extract_suvr import extract_suvr, resolve_atlas_path, NATIVE_SUVR_NAME
 from compute_suvr_change import _compute_annual_change
 from find_subjects_to_process import get_subjects_with_pet_sessions
 
-# Meta temporal ROI: bilateral DK / aparc+aseg labels merged into one region
+# Meta temporal ROI: (left, right) DK / aparc+aseg labels merged into one region
 META_REGIONS = {
-    "entorhinal":        {1006, 2006},
-    "amygdala":          {18,   54},
-    "parahippocampal":   {1016, 2016},
-    "inferior_temporal": {1009, 2009},
-    "middle_temporal":   {1015, 2015},
-    "fusiform":          {1007, 2007},
+    "entorhinal":        (1006, 2006),
+    "amygdala":          (18,   54),
+    "parahippocampal":   (1016, 2016),
+    "inferior_temporal": (1009, 2009),
+    "middle_temporal":   (1015, 2015),
+    "fusiform":          (1007, 2007),
 }
+
 # Regions to leave out. Empty builds the full ROI
-DROP_REGIONS = ["middle_temporal"]
+DROP_REGIONS = []
+
+# True estimates H separately for each hemisphere and averages the two. SUVR stays pooled bilaterally
+HEMI_SPLIT   = True
 
 META_LABELS = {label for region, labels in META_REGIONS.items()
                if region not in DROP_REGIONS for label in labels}
+# Left hemisphere labels, used to split the mask when HEMI_SPLIT is on
+LEFT_LABELS = {labels[0] for region, labels in META_REGIONS.items()
+               if region not in DROP_REGIONS}
 # The dropped regions go in the name so each variant gets its own files and dataset columns
 META_NAME       = "_".join(["meta_temporal"] + [f"no_{r}" for r in DROP_REGIONS])
+# The hemisphere split H gets its own name to keep all calculated H variants
+HURST_NAME      = f"{META_NAME}_hemi" if HEMI_SPLIT else META_NAME
 META_MASK_VALUE = 1                  # single label all constituent voxels collapse to
+RIGHT_MASK_VALUE = 2                 # right hemisphere label when HEMI_SPLIT is on, left keeps META_MASK_VALUE
 
 # Extraction only builds META_NAME but the merge restores every ROI listed here to the compiled dataset
 MERGE_NAMES = list(dict.fromkeys(["meta_temporal", "meta_temporal_no_inferior_temporal",
-                                  META_NAME]))
+                                  "meta_temporal_no_middle_temporal", META_NAME]))
 
 # Output tree - mirrors the per atlas layout (data/<atlas>/native_space/...)
 META_DIR        = DATA_DIR / META_NAME / "native_space"
-TIMESERIES_DIR  = META_DIR / "timeseries"
-HURST_DIR       = META_DIR / "hurst_exponent"
+HURST_META_DIR  = DATA_DIR / HURST_NAME / "native_space"
+TIMESERIES_DIR  = HURST_META_DIR / "timeseries"
+HURST_DIR       = HURST_META_DIR / "hurst_exponent"
 SUVR_DIR        = META_DIR / "suvr"
 SUVR_CHANGE_DIR = SUVR_DIR / "change"
 
@@ -86,25 +98,29 @@ DATASET = DATA_DIR / "compiled_dataset.csv"
 DK_BOLD_ATLAS = ATLAS_TEMPLATES["desikan_killiany"]
 
 
-def build_meta_mask(atlas_path: Path, out_path: Path, labels=None) -> int:
-    """Collapses the given atlas labels into a single label mask.
+def build_meta_mask(atlas_path: Path, out_path: Path, split_hemi: bool = False) -> int:
+    """Collapses the META_LABELS atlas labels into a single label mask.
 
-    Every voxel whose atlas label is in labels is set to META_MASK_VALUE,
-    all other voxels are set to zero.
+    Every voxel whose atlas label is in META_LABELS is set to META_MASK_VALUE,
+    all other voxels are set to zero. With split_hemi the right hemisphere
+    voxels are set to RIGHT_MASK_VALUE instead, giving one label per hemisphere.
 
     Args:
         atlas_path (Path): Path to the source DK / aparc+aseg atlas NIfTI.
-        out_path (Path): Path where the single label mask NIfTI is written.
-        labels: Iterable of atlas labels to keep, defaults to META_LABELS.
+        out_path (Path): Path where the mask NIfTI is written.
+        split_hemi (bool): Whether to label the two hemispheres separately.
 
     Returns:
         int: Number of voxels in the merged ROI (0 means no labels were found).
     """
-    labels = META_LABELS if labels is None else labels
     atlas_img  = nib.load(str(atlas_path))
     atlas_data = atlas_img.get_fdata().astype(np.int32)
     # Flag every wanted label as 1 and everything else as 0 to make one merged ROI
-    mask = np.where(np.isin(atlas_data, list(labels)), META_MASK_VALUE, 0).astype(np.int32)
+    in_roi = np.isin(atlas_data, list(META_LABELS))
+    mask = np.where(in_roi, META_MASK_VALUE, 0).astype(np.int32)
+    if split_hemi:
+        # Relabel the right hemisphere so the masker returns one column per hemisphere
+        mask[in_roi & ~np.isin(atlas_data, list(LEFT_LABELS))] = RIGHT_MASK_VALUE
     # Keep the source affine and header so the mask stays aligned to the atlas
     mask_img = nib.Nifti1Image(mask, atlas_img.affine, atlas_img.header)
     nib.save(mask_img, str(out_path))
@@ -163,6 +179,9 @@ def suvr_sessions() -> List[Tuple[str, str, int, Path]]:
 def process_meta_timeseries(subject: str, cohort: str) -> Optional[str]:
     """Extracts the meta ROI mean BOLD timeseries for one subject.
 
+    Writes one column for the pooled ROI, or one column per hemisphere
+    (left then right) when HEMI_SPLIT is on.
+
     Args:
         subject (str): Subject ID.
         cohort (str): Cohort name (e.g., 'adni', 'bacs').
@@ -177,7 +196,7 @@ def process_meta_timeseries(subject: str, cohort: str) -> Optional[str]:
 
     out_dir = TIMESERIES_DIR / f"ses-0{ses}"
     out_dir.mkdir(parents=True, exist_ok=True)
-    out_path = out_dir / f"{subject}_ses-0{ses}_{META_NAME}_timeseries.csv"
+    out_path = out_dir / f"{subject}_ses-0{ses}_{HURST_NAME}_timeseries.csv"
 
     if out_path.exists():
         print(f"  Skipping {subject} timeseries (already done)")
@@ -190,7 +209,7 @@ def process_meta_timeseries(subject: str, cohort: str) -> Optional[str]:
 
     mask_path = _temp_mask_path()
     try:
-        n_vox = build_meta_mask(atlas_path, mask_path)
+        n_vox = build_meta_mask(atlas_path, mask_path, split_hemi=HEMI_SPLIT)
         if n_vox == 0:
             msg = f"[warn] {subject} ({cohort}): meta ROI has 0 voxels in BOLD space"
             print(msg)
@@ -203,6 +222,14 @@ def process_meta_timeseries(subject: str, cohort: str) -> Optional[str]:
 
     if timeseries is None or timeseries.size == 0:
         msg = f"[error] {subject} ({cohort}): no valid meta timeseries extracted"
+        print(msg)
+        return msg
+
+    # Throw an error for missing column by hemisphere
+    n_expected = 2 if HEMI_SPLIT else 1
+    if timeseries.shape[1] != n_expected:
+        msg = (f"[error] {subject} ({cohort}): expected {n_expected} meta timeseries "
+               f"column(s), got {timeseries.shape[1]}")
         print(msg)
         return msg
 
@@ -221,9 +248,9 @@ def process_meta_hurst(subject: str, _cohort: str) -> None:
     """
     ses = SESSION_HURST
 
-    csv_file = TIMESERIES_DIR / f"ses-0{ses}" / f"{subject}_ses-0{ses}_{META_NAME}_timeseries.csv"
+    csv_file = TIMESERIES_DIR / f"ses-0{ses}" / f"{subject}_ses-0{ses}_{HURST_NAME}_timeseries.csv"
     HURST_DIR.mkdir(parents=True, exist_ok=True)
-    out_file = HURST_DIR / f"{subject}_ses-0{ses}_{META_NAME}_hurst_results.csv"
+    out_file = HURST_DIR / f"{subject}_ses-0{ses}_{HURST_NAME}_hurst_results.csv"
 
     if not csv_file.exists():
         print(f"  Skipping {subject} Hurst (no timeseries)")
@@ -235,7 +262,7 @@ def process_meta_hurst(subject: str, _cohort: str) -> None:
 
     print(f"  Processing {subject} Hurst...")
 
-    # bfn_mfin_ml runs on the single column meta signal and returns one H value
+    # bfn_mfin_ml returns H per timeseries 
     matlab_cmd = (
         f"addpath(genpath('{NONFRACTAL_PATH}')); "
         f"addpath(genpath('{WMTSA_PATH}')); "
@@ -342,19 +369,22 @@ def compute_meta_change() -> None:
     print(f"  Done! {saved} meta change files written.")
 
 
-def _load_single_value(path: Path) -> float:
-    """Reads a single value CSV and returns it as a float.
+def _load_mean_value(path: Path) -> float:
+    """Reads a CSV and returns the mean of its values.
+
+    Single value files return that value, while the two value hemisphere
+    split Hurst files return the average of the left and right H.
 
     Args:
-        path (Path): Path to a one value CSV.
+        path (Path): Path to a one or two value CSV.
 
     Returns:
-        float: The value, or NaN if the file is missing or unreadable.
+        float: The mean value, or NaN if the file is missing or unreadable.
     """
     if not path.exists():
         return np.nan
     try:
-        return float(np.loadtxt(path, delimiter=",").flatten()[0])
+        return float(np.loadtxt(path, delimiter=",").mean())
     except Exception as e:
         print(f"  WARNING: could not read {path.name}: {e}. Using NaN.")
         return np.nan
@@ -365,7 +395,8 @@ def merge_into_dataset() -> None:
 
     Alignment mirrors compile_dataset.py: Hurst and SUVR are matched per subject
     per session (id and timepoint), while SUVR change is one value per subject
-    repeated across that subject's rows.
+    repeated across that subject's rows. ROIs with a hemisphere split run also
+    get a hurst_<name>_hemi column holding the left and right H average.
     """
     if not DATASET.exists():
         print(f"  Dataset not found: {DATASET}. Run compile_dataset.py first.")
@@ -378,33 +409,44 @@ def merge_into_dataset() -> None:
         hurst_dir  = native / "hurst_exponent"
         suvr_dir   = native / "suvr"
         change_dir = suvr_dir / "change"
+        hemi_dir   = DATA_DIR / f"{name}_hemi" / "native_space" / "hurst_exponent"
 
         # Each helper looks up one saved value for a given dataset row using its
         # id and timepoint, so df.apply can fill a whole column row by row
         def hurst_value(row):
             ses = int(row["timepoint"])
-            return _load_single_value(
+            return _load_mean_value(
                 hurst_dir / f"{row['id']}_ses-0{ses}_{name}_hurst_results.csv"
+            )
+
+        def hemi_value(row):
+            ses = int(row["timepoint"])
+            return _load_mean_value(
+                hemi_dir / f"{row['id']}_ses-0{ses}_{name}_hemi_hurst_results.csv"
             )
 
         def suvr_value(row):
             ses = int(row["timepoint"])
-            return _load_single_value(
+            return _load_mean_value(
                 suvr_dir / f"ses-0{ses}" / f"{row['id']}_ses-0{ses}_{name}_suvr.csv"
             )
 
         def change_value(row):
-            return _load_single_value(
+            return _load_mean_value(
                 change_dir / f"{row['id']}_{name}_suvr_change.csv"
             )
 
-        # Build the three meta columns together and add them in one step so the
+        # Build the meta columns together and add them in one step so the
         # wide dataset is not fragmented by repeated single column inserts
-        meta_cols = pd.DataFrame({
+        cols = {
             f"hurst_{name}":       df.apply(hurst_value, axis=1),
             f"suvr_{name}":        df.apply(suvr_value, axis=1),
             f"suvr_change_{name}": df.apply(change_value, axis=1),
-        })
+        }
+        # Only ROIs split by hemisphere get this average column
+        if hemi_dir.exists():
+            cols[f"hurst_{name}_hemi"] = df.apply(hemi_value, axis=1)
+        meta_cols = pd.DataFrame(cols)
         # Drop any earlier meta columns first so a re run replaces rather than duplicates them
         df = df.drop(columns=meta_cols.columns, errors="ignore")
         df = pd.concat([df, meta_cols], axis=1)
@@ -413,6 +455,9 @@ def merge_into_dataset() -> None:
         n_s = df[f"suvr_{name}"].notna().sum()
         n_c = df[f"suvr_change_{name}"].notna().sum()
         print(f"  {name}: {n_h} H, {n_s} SUVR, {n_c} change values populated.")
+        if hemi_dir.exists():
+            n_hemi = df[f"hurst_{name}_hemi"].notna().sum()
+            print(f"  {name}: {n_hemi} hemisphere split H values populated.")
 
     df.to_csv(DATASET, index=False)
     print(f"  Merged {len(MERGE_NAMES)} ROI(s) into {DATASET.name}.")
