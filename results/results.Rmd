@@ -276,7 +276,9 @@ Alzheimer's Disease Neuroimaging Initiative; BACS, Berkeley Aging Cohort Study;
 H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake value ratio.
 :::
 
-Unless stated otherwise, tau and Hurst exponent measures come from the meta temporal region while baseline amyloid measures from a cortical summary region. The exception is the middle temporal models. Their outcome is tau change in the bilateral middle temporal gyrus, and the predictors are meta temporal tau and Hurst exponent excluding this region.
+Unless stated otherwise, tau and Hurst exponent measures come from the meta temporal region while baseline amyloid measures from a cortical summary region. 
+The exception is the middle temporal models. Their outcome is tau change in the bilateral middle temporal gyrus, and the predictors are tau and Hurst exponent 
+values from meta temporal region excluding middle temporal gyrus.
 
 ## Age, the Hurst exponent, and tau
 
@@ -437,7 +439,7 @@ meta temporal tau change (β = `r stat_b(m, "Tau change ~ baseline amyloid × H"
 p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid × H")`, Table 4), and this association
 was no longer significant above a Hurst exponent of `r jn_amy$cut`, which `r jn_amy$pct`%
 (`r jn_amy$above` / `r jn_amy$n`) of participants exceeded.
-The interaction between meta temporal baseline tau and the meta temporal Hurst exponent also
+The interaction between meta temporal baseline tau and the meta temporal Hurst exponent similarly
 predicted middle temporal tau change
 (β = `r stat_b(mtg, "Middle temporal tau change ~ baseline tau × H")`,
 p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ baseline tau × H")`, Table 4).
@@ -519,7 +521,7 @@ p = `r stat_p(mm, "MMSE change ~ baseline tau")`) and baseline amyloid
 (β = `r stat_b(mm, "MMSE change ~ baseline amyloid")`, p = `r stat_p(mm, "MMSE change ~ baseline amyloid")`) were not independently associated with MMSE change.
 The meta temporal Hurst exponent was associated with MMSE change, with greater relative
 inhibition associated with slower cognitive decline
-(β = `r stat_b(mm, "MMSE change ~ H")`, p = `r stat_p(mm, "MMSE change ~ H")`; Figure 5).
+(β = `r stat_b(mm, "MMSE change ~ H")`, p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ H")`; Figure 5).
 The Hurst exponent did not moderate the association between MMSE change and tau change
 (β = `r stat_b(mm, "MMSE change ~ tau change × H")`,
 p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ tau change × H")`), baseline tau
