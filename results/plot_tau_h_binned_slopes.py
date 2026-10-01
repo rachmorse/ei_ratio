@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Simple slopes view of the H x pathology interactions on annual tau change.
 
-Panels for tau change in the meta temporal ROI and the meta temporal ROI excluding 
-the middle temporal gyrus on tau change in the bilateral middle temporal gyrus.
+One panel per interaction reported in the moderation table: baseline tau x H and baseline
+amyloid x H on tau change in the meta temporal ROI, and baseline tau x H in the meta temporal
+ROI excluding the middle temporal gyrus on tau change in the bilateral middle temporal gyrus.
 
 Each adjusted model suvr_change ~ predictor * H + covariates is fit once, then drawn at
 three levels of H: the mean and +/- 1 SD.
@@ -45,13 +46,16 @@ PANEL_SPECS = [
     dict(predictor="baseline_tau", term="Meta temporal H $\\times$ meta temporal baseline tau",
          xlabel="Meta temporal baseline tau (SUVR)", table=TABLE_CSV, mtg=False,
          model="Tau change ~ baseline tau × H"),
+    dict(predictor="amyloid_centiloids", term="Meta temporal H $\\times$ baseline amyloid",
+         xlabel="Baseline amyloid (Centiloids)", table=TABLE_CSV, mtg=False,
+         model="Tau change ~ baseline amyloid × H"),
     dict(predictor="baseline_tau",
          term="Meta temporal H $\\times$ meta temporal baseline tau",
          xlabel="Meta temporal baseline tau (SUVR)", table=MTG_CSV, mtg=True,
          model="Middle temporal tau change ~ baseline tau × H",
          ylabel="Middle temporal annual tau change (SUVR/yr)"),
 ]
-PANEL_LETTERS = "AB"
+PANEL_LETTERS = "ABC"
 
 
 def covariates(spec: dict) -> list:
