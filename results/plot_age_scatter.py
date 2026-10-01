@@ -25,7 +25,7 @@ FIG_DIR   = REPO_ROOT / "figures"
 TABLE_CSV = REPO_ROOT / "tables/age_models.csv"
 
 AXIS_LABELS = {
-    "hurst_meta_temporal": "Meta temporal Hurst exponent",
+    "hurst_meta_temporal_hemi": "Meta temporal Hurst exponent",
     "suvr_meta_temporal":  "Meta temporal tau (SUVR)",
     "age":                 "Age",
 }

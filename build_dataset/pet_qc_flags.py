@@ -22,7 +22,7 @@ ADNI_QC = SQUID / "adni/csv_tracer_formatted/TAU/ADNI_TAU_2026-07-30.csv"
 BACS_QC = SQUID / "bacs/csv_tracer_formatted/FTP/LONI_BACS_FTP_2026-04-07.csv"
 
 # Vars for the final analysis cohort
-SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal"]
+SAMPLE_VARS = ["hurst_meta_temporal_hemi", "suvr_meta_temporal"]
 
 # Flag 1 approves only primary ROIs (entorhinal, meta temporal, inferior cerebellum) 
 # These subs can keep the meta temporal SUVR but not the whole cortex atlases

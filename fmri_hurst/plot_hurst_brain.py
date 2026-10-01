@@ -36,7 +36,7 @@ OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 # Compiled dataset defining the final analysis cohort to restrict the group-mean
 # surface figures to subjects with H, tau and amyloid
 COMPILED_DATASET   = Path(ROOT + "hurst_exponent/data/compiled_dataset.csv")
-COHORT_SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal", "amyloid_centiloids"]
+COHORT_SAMPLE_VARS = ["hurst_meta_temporal_hemi", "suvr_meta_temporal", "amyloid_centiloids"]
 
 # Import combat harmonized H. Set to None to average the per subject CSVs instead
 HARMONIZED_DATASET = Path(ROOT + "hurst_exponent/data/compiled_dataset_combat.csv")

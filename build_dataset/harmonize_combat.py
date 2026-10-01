@@ -37,13 +37,14 @@ BLANK_UNHARMONIZED = True
 
 # Meta ROIs each harmonized on its own 
 META_ROIS = ["meta_temporal", "meta_temporal_no_inferior_temporal",
-             "meta_temporal_no_middle_temporal"]
+             "meta_temporal_no_middle_temporal",
+             "meta_temporal_hemi", "meta_temporal_no_middle_temporal_hemi"]
 
 # Harmonizes prefixes on their own so a QC dropped atlas (e.g. dropped DK regions) does not blank the meta ROI
 PREFIXES = ("hurst_dk_", *(f"hurst_{roi}" for roi in META_ROIS))
 
 # Feature summarised before and after
-SUMMARY_FEATURE = "hurst_meta_temporal"
+SUMMARY_FEATURE = "hurst_meta_temporal_hemi"
 
 
 def feature_cols(df: pd.DataFrame, prefix: str) -> list[str]:

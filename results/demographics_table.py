@@ -12,8 +12,11 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 DATA_PATH = REPO_ROOT / "data/compiled_dataset_combat.csv"
 OUT_FILE  = REPO_ROOT / "tables/demographics.csv"
 
+# Meta temporal H - the average of the left and right hemisphere H
+META_HURST = "hurst_meta_temporal_hemi"
+
 # Subs need these variables to be in the analysis cohort
-SAMPLE_VARS = ["hurst_meta_temporal", "suvr_meta_temporal", "amyloid_centiloids"]
+SAMPLE_VARS = [META_HURST, "suvr_meta_temporal", "amyloid_centiloids"]
 APOE_CARRIERS = ["E3E4", "E4E4"]
 
 
@@ -239,8 +242,8 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
 
         build_heading("fMRI"),
         build_row("Meta temporal region Hurst exponent",
-                  lambda g: mean_sd(g["hurst_meta_temporal"], 2), base,
-                  fmt_p(cont_p(base, "hurst_meta_temporal"))),
+                  lambda g: mean_sd(g[META_HURST], 2), base,
+                  fmt_p(cont_p(base, META_HURST))),
         build_row("Mean framewise displacement, mm",
                   lambda g: mean_sd(g["mean_fd"], 2), base,
                   fmt_p(cont_p(base, "mean_fd"))),
