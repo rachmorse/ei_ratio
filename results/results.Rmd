@@ -276,9 +276,8 @@ Alzheimer's Disease Neuroimaging Initiative; BACS, Berkeley Aging Cohort Study;
 H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake value ratio.
 :::
 
-Unless stated otherwise, tau and Hurst exponent measures come from the meta temporal region while baseline amyloid measures from a cortical summary region. 
-The exception is the middle temporal models. Their outcome is tau change in the bilateral middle temporal gyrus, and the predictors are tau and Hurst exponent 
-values from meta temporal region excluding middle temporal gyrus.
+Throughout the following sections, the tau and Hurst exponent measures come from the meta temporal region except when the 
+outcome is the middle temporal gyrus; in these models the meta temporal region excludes the middle temporal gyrus.
 
 ## Age, the Hurst exponent, and tau
 
@@ -293,9 +292,9 @@ stat_p_fdr <- function(d, key, col = "model") fmt_p(d$p_fdr[d[[col]] == key])
 ```
 
 In the meta temporal region, the Hurst exponent decreases with age
-(β = `r stat_b(a, "Hurst exponent ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Hurst exponent ~ age")`;
-Table 2 and Figure 2), indicating greater relative excitation at older ages. Tau increases in this region with age
-(β = `r stat_b(a, "Tau ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Tau ~ age")`).
+(β = `r stat_b(a, "Hurst exponent ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Hurst exponent ~ age")`), 
+indicating greater relative excitation at older ages. Tau increases in this region with age
+(β = `r stat_b(a, "Tau ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Tau ~ age")`; Table 2 and Figure 2).
 
 ```{r age-table, results='asis'}
 # Only the mixed effects tau model reports a marginal R², mark it as a note
@@ -339,10 +338,10 @@ cmm <- read.csv(COHORT_M, stringsAsFactors = FALSE)
 ```
 
 When modeled together, meta temporal baseline tau and baseline amyloid were both independent
-predictors of meta temporal tau change, with baseline tau appearing as the stronger predictor
+predictors of tau change, with baseline tau appearing as the stronger predictor
 (β = `r stat_b(m, "Tau change ~ baseline tau")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline tau")` and
 β = `r stat_b(m, "Tau change ~ baseline amyloid")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid")`,
-respectively; Table 3 and Figure 3). Both predictors also independently predicted middle temporal tau change, with baseline tau again appearing as the stronger predictor
+respectively). Both predictors also independently predicted middle temporal tau change with baseline tau again appearing as the stronger predictor
 (β = `r stat_b(mtg, "Middle temporal tau change ~ baseline tau")`,
 p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ baseline tau")` and
 β = `r stat_b(mtg, "Middle temporal tau change ~ baseline amyloid")`,
@@ -423,23 +422,23 @@ jn_amy <- jn_stats(jn_amy_fit, "hurst_meta_temporal_hemi", jn_amy_cut)
 ```
 
 The meta temporal Hurst exponent on its own predicted
-neither meta temporal baseline tau (β = `r stat_b(m, "Baseline tau ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Baseline tau ~ H")`), rate of meta temporal tau change (β = `r stat_b(m, "Tau change ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ H")`), nor
+neither baseline tau (β = `r stat_b(m, "Baseline tau ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Baseline tau ~ H")`), rate of tau change (β = `r stat_b(m, "Tau change ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ H")`), nor
 baseline amyloid burden (β = `r stat_b(m, "Baseline amyloid ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Baseline amyloid ~ H")`; Table 4).
 The meta temporal Hurst exponent also did not predict middle temporal tau change
 (β = `r stat_b(mtg, "Middle temporal tau change ~ H")`,
 p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ H")`).
 
-However, the meta temporal Hurst exponent moderated the relationship between meta temporal baseline tau and subsequent tau change
+However, the meta temporal Hurst exponent moderated the relationship between baseline tau and subsequent tau change
 (β = `r stat_b(m, "Tau change ~ baseline tau × H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline tau × H")`, Table 4). When the Hurst exponent was low (indicating greater relative excitation), higher
 baseline tau predicted faster tau change. The strength of this relationship decreased
 as the Hurst exponent increased, and the association was no longer significant above a Hurst exponent of
 `r jn$cut` which `r jn$pct`% (`r jn$above` / `r jn$n`) of participants exceeded.
 The meta temporal Hurst exponent also moderated the relationship between baseline amyloid and
-meta temporal tau change (β = `r stat_b(m, "Tau change ~ baseline amyloid × H")`,
+tau change (β = `r stat_b(m, "Tau change ~ baseline amyloid × H")`,
 p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid × H")`, Table 4), and this association
 was no longer significant above a Hurst exponent of `r jn_amy$cut`, which `r jn_amy$pct`%
 (`r jn_amy$above` / `r jn_amy$n`) of participants exceeded.
-The interaction between meta temporal baseline tau and the meta temporal Hurst exponent similarly
+The interaction between meta temporal baseline tau and the Hurst exponent similarly
 predicted middle temporal tau change
 (β = `r stat_b(mtg, "Middle temporal tau change ~ baseline tau × H")`,
 p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ baseline tau × H")`, Table 4).
@@ -499,6 +498,13 @@ Abbreviations: SUVR, standardized uptake value ratio; β~std~, standardized regr
 n, participants in the model.
 :::
 
+In sensitivity analyses, the Hurst exponent and baseline tau interactions were significant in ADNI, 
+amyloid-positive, APOE ε4 carriers and high baseline tau participants. They were not significant in BACS,
+cognitively normal ADNI participants or their lower-risk subsample, for both meta temporal and middle 
+temporal tau change models (Supplementary Tables 1–2). Among cognitively normal participants, the 
+interaction terms did not significantly differ between cohorts, and the Hurst exponent and baseline amyloid 
+interaction was not significant in any subsample. We provide further details in the Supplementary Materials.
+
 ## Cognition, tau, amyloid, and the Hurst exponent
 
 ```{r mmse-load, include=FALSE}
@@ -507,7 +513,7 @@ mm <- read.csv(MMSE, stringsAsFactors = FALSE)
 
 Modeled on its own, each measure of pathology predicted faster cognitive decline: meta temporal baseline tau
 (β = `r stat_b(mm, "MMSE change ~ baseline tau (alone)")`,
-p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ baseline tau (alone)")`), meta temporal tau change
+p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ baseline tau (alone)")`), tau change
 (β = `r stat_b(mm, "MMSE change ~ tau change (alone)")`,
 p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ tau change (alone)")`) and baseline amyloid
 (β = `r stat_b(mm, "MMSE change ~ baseline amyloid (alone)")`,
