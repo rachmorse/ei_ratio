@@ -78,9 +78,13 @@ META_SPECS = [
     ("suvr_change",  "baseline_tau",           "amyloid_centiloids",   "Tau change ~ baseline amyloid"),
     ("suvr_change",  "H * baseline_tau",       "H:baseline_tau",       "Tau change ~ baseline tau × H"),
     ("suvr_change",  "H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ baseline amyloid × H"),
+    ("suvr_change",  "H * baseline_tau + H * amyloid_centiloids", "H:baseline_tau",       "Tau change ~ baseline tau × H (joint)"),
+    ("suvr_change",  "H * baseline_tau + H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ baseline amyloid × H (joint)"),
 ]   # Tables 2 and 3
 # Models where amyloid should be dropped from covariates list
 META_DROP_AMYLOID = {"Baseline amyloid ~ H", "Tau change ~ baseline amyloid × H",
+                     "Tau change ~ baseline tau × H (joint)",
+                     "Tau change ~ baseline amyloid × H (joint)",
                      "Middle temporal tau change ~ baseline amyloid × H",
                      "MMSE change ~ baseline amyloid (alone)",
                      "MMSE change ~ baseline amyloid × H",
@@ -650,6 +654,7 @@ def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
              "Middle temporal tau change ~ baseline amyloid", "Baseline amyloid ~ H",
              "Baseline tau ~ H", "Tau change ~ H", "Middle temporal tau change ~ H",
              "Tau change ~ baseline tau × H", "Tau change ~ baseline amyloid × H",
+             "Tau change ~ baseline tau × H (joint)", "Tau change ~ baseline amyloid × H (joint)",
              "Middle temporal tau change ~ baseline tau × H",
              "Middle temporal tau change ~ baseline amyloid × H"] + [spec[3] for spec in MMSE_SPECS]
     rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,

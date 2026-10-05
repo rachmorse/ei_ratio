@@ -106,9 +106,9 @@ spell_h      <- function(x, mark = "") {
   }, x, mark, USE.NAMES = FALSE)
 }
 outcome_of   <- function(x) spell_h(sub(" ~ .*$", "", x))
-# Strip the alone marker
+# Strip the alone and joint markers
 predictor_of <- function(x, mark = "") {
-  spell_h(sub(" \\(alone\\)$", "", sub("^.* ~ ", "", x)), mark)
+  spell_h(sub(" \\((alone|joint)\\)$", "", sub("^.* ~ ", "", x)), mark)
 }
 
 # Group the rows of one model under a subsection naming that model except single predictor models
@@ -276,7 +276,7 @@ Alzheimer's Disease Neuroimaging Initiative; BACS, Berkeley Aging Cohort Study;
 H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake value ratio.
 :::
 
-Throughout the following sections, the tau and Hurst exponent measures come from the meta temporal region except when the 
+Throughout the following sections, the tau and Hurst exponent measures come from the meta temporal region except when the
 outcome is the middle temporal gyrus; in these models the meta temporal region excludes the middle temporal gyrus.
 
 ## Age, the Hurst exponent, and tau
@@ -292,7 +292,7 @@ stat_p_fdr <- function(d, key, col = "model") fmt_p(d$p_fdr[d[[col]] == key])
 ```
 
 In the meta temporal region, the Hurst exponent decreases with age
-(β = `r stat_b(a, "Hurst exponent ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Hurst exponent ~ age")`), 
+(β = `r stat_b(a, "Hurst exponent ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Hurst exponent ~ age")`),
 indicating greater relative excitation at older ages. Tau increases in this region with age
 (β = `r stat_b(a, "Tau ~ age")`, p~FDR~ = `r stat_p_fdr(a, "Tau ~ age")`; Table 2 and Figure 2).
 
@@ -438,6 +438,11 @@ tau change (β = `r stat_b(m, "Tau change ~ baseline amyloid × H")`,
 p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid × H")`, Table 4), and this association
 was no longer significant above a Hurst exponent of `r jn_amy$cut`, which `r jn_amy$pct`%
 (`r jn_amy$above` / `r jn_amy$n`) of participants exceeded.
+When both interactions were modeled together, only the Hurst exponent × baseline tau interaction
+remained significant (β = `r stat_b(m, "Tau change ~ baseline tau × H (joint)")`,
+p = `r stat_p(m, "Tau change ~ baseline tau × H (joint)")`), while the Hurst exponent × baseline
+amyloid interaction did not (β = `r stat_b(m, "Tau change ~ baseline amyloid × H (joint)")`,
+p = `r stat_p(m, "Tau change ~ baseline amyloid × H (joint)")`).
 The interaction between meta temporal baseline tau and the Hurst exponent similarly
 predicted middle temporal tau change
 (β = `r stat_b(mtg, "Middle temporal tau change ~ baseline tau × H")`,
@@ -468,6 +473,7 @@ render_grouped(build_grouped(int),
 All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
 education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration, as relevant.
 The Hurst exponent models of tau change also adjust for baseline tau in the predictor region.
+The subsection is one model fitting both interactions, with a shared R² and n, and is not FDR corrected.
 ^a^Tau and the Hurst exponent in the meta temporal region excluding the middle temporal gyrus.
 Higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: β, standardized regression coefficient; CI, confidence
@@ -498,11 +504,11 @@ Abbreviations: SUVR, standardized uptake value ratio; β~std~, standardized regr
 n, participants in the model.
 :::
 
-In sensitivity analyses, the Hurst exponent and baseline tau interactions were significant in ADNI, 
+In sensitivity analyses, the Hurst exponent and baseline tau interactions were significant in ADNI,
 amyloid-positive, APOE ε4 carriers and high baseline tau participants. They were not significant in BACS,
-cognitively normal ADNI participants or their lower-risk subsample, for both meta temporal and middle 
-temporal tau change models (Supplementary Tables 1–2). Among cognitively normal participants, the 
-interaction terms did not significantly differ between cohorts, and the Hurst exponent and baseline amyloid 
+cognitively normal ADNI participants or their lower-risk subsample, for both meta temporal and middle
+temporal tau change models (Supplementary Tables 1–2). Among cognitively normal participants, the
+interaction terms did not significantly differ between cohorts, and the Hurst exponent and baseline amyloid
 interaction was not significant in any subsample. We provide further details in the Supplementary Materials.
 
 ## Cognition, tau, amyloid, and the Hurst exponent
