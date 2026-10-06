@@ -438,9 +438,9 @@ tau change (β = `r stat_b(m, "Tau change ~ baseline amyloid × H")`,
 p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid × H")`, Table 4), and this association
 was no longer significant above a Hurst exponent of `r jn_amy$cut`, which `r jn_amy$pct`%
 (`r jn_amy$above` / `r jn_amy$n`) of participants exceeded.
-When both interactions were modeled together, only the Hurst exponent × baseline tau interaction
+When both interactions were modeled together, only the Hurst exponent and baseline tau interaction
 remained significant (β = `r stat_b(m, "Tau change ~ baseline tau × H (joint)")`,
-p = `r stat_p(m, "Tau change ~ baseline tau × H (joint)")`), while the Hurst exponent × baseline
+p = `r stat_p(m, "Tau change ~ baseline tau × H (joint)")`), while the Hurst exponent and baseline
 amyloid interaction did not (β = `r stat_b(m, "Tau change ~ baseline amyloid × H (joint)")`,
 p = `r stat_p(m, "Tau change ~ baseline amyloid × H (joint)")`).
 The interaction between meta temporal baseline tau and the Hurst exponent similarly
