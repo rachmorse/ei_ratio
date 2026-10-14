@@ -270,7 +270,7 @@ single_figure("figures/surface_grid.png", "60%")
 
 ::: {.note}
 For visualization, negative annual tau change values were set to 0.
-Higher Hurst exponent indicates greater relative
+A higher Hurst exponent indicates greater relative
 inhibition. Abbreviations: ADNI,
 Alzheimer's Disease Neuroimaging Initiative; BACS, Berkeley Aging Cohort Study;
 H, Hurst exponent; PET, positron emission tomography; SUVR, standardized uptake value ratio.
@@ -311,7 +311,7 @@ sex and cohort. The Hurst exponent model is a linear model that also adjusts for
 displacement, and the tau model is a linear mixed
 effects model fit across every PET visit with a random intercept per participant.
 ^a^Marginal R².
-Higher Hurst exponent indicates greater relative inhibition.
+A higher Hurst exponent indicates greater relative inhibition.
 β, standardized regression coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False
 Discovery Rate; H, Hurst exponent; n, participants in the model.
 :::
@@ -320,7 +320,7 @@ Discovery Rate; H, Hurst exponent; n, participants in the model.
 fig_title(2, "Age as a predictor of the Hurst exponent and tau in the meta temporal region")
 ```
 
-```{r age-scatter, fig.cap="A. The Hurst exponent and B. tau plotted against age. Points are unadjusted and the fitted line is adjusted for the covariates, averaged over the sample. Repeated PET visits for a participant are connected by a red line in B. Higher Hurst exponent indicates greater relative inhibition. Marker shape gives diagnosis. Abbreviations: AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; SUVR, standardized uptake value ratio; β, unstandardized regression coefficient, in units of the y-axis per year; β~std~, standardized regression coefficient.", out.width="95%", fig.align="center"}
+```{r age-scatter, fig.cap="A. The Hurst exponent and B. tau plotted against age. Points are unadjusted and the fitted line is adjusted for the covariates, averaged over the sample. Repeated PET visits for a participant are connected by a red line in B. A higher Hurst exponent indicates greater relative inhibition. Marker shape gives diagnosis. Abbreviations: AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; SUVR, standardized uptake value ratio; β, unstandardized regression coefficient, in units of the y-axis per year; β~std~, standardized regression coefficient.", out.width="95%", fig.align="center"}
 include_graphics(asset("figures/age_scatter_meta.png"))
 ```
 
@@ -363,8 +363,8 @@ render_grouped(build_grouped(t3),
 ```
 
 ::: {.note}
-All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
-education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration, as relevant.
+All continuous terms are z-scored and every model adjusts for age, education, diagnosis, sex, cohort, 
+follow-up visits and duration.
 ^a^Tau in the meta temporal region excluding the middle temporal gyrus.
 Each subsection is one fitted model with a shared R² and n.
 Abbreviations: β, standardized regression coefficient; CI, confidence interval; FDR, Benjamini-Hochberg False
@@ -375,7 +375,7 @@ Discovery Rate; n, participants in the model.
 fig_title(3, "Baseline amyloid and tau as predictors of tau change")
 ```
 
-```{r meta-scatter, fig.cap="Annual tau change plotted with (A) meta temporal baseline tau predicting tau change or (B) baseline amyloid predicting meta temporal tau change, and (C) meta temporal (excluding the middle temporal gyrus) baseline tau or (D) baseline amyloid predicting middle temporal tau change. Each predictor is residualized on the other predictor and covariates, leaving both axes in residual units. Marker shape gives diagnosis. Abbreviations: AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; SUVR, standardized uptake value ratio; β~std~, standardized regression coefficient.", out.width="95%", fig.align="center"}
+```{r meta-scatter, fig.cap="Annual tau change plotted with (A) meta temporal baseline tau predicting tau change or (B) baseline amyloid predicting meta temporal tau change, and (C) meta temporal (excluding the middle temporal gyrus) baseline tau or (D) baseline amyloid predicting middle temporal tau change. All axes are in residual units. Marker shape gives diagnosis. Abbreviations: AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; SUVR, standardized uptake value ratio; β~std~, standardized regression coefficient.", out.width="95%", fig.align="center"}
 include_graphics(asset("figures/tau_change_scatter_meta.png"))
 ```
 
@@ -473,9 +473,10 @@ render_grouped(build_grouped(int),
 All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
 education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration, as relevant.
 The Hurst exponent models of tau change also adjust for baseline tau in the predictor region.
-The subsection is one model fitting both interactions, with a shared R² and n, and is not FDR corrected.
+Each row is one fitted model, named by its outcome and predictor of interest, except, where a model has 
+more than one predictor of interest, each subsection is one fitted model with a shared R² and n. 
 ^a^Tau and the Hurst exponent in the meta temporal region excluding the middle temporal gyrus.
-Higher Hurst exponent indicates greater relative inhibition.
+A higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: β, standardized regression coefficient; CI, confidence
 interval; FDR, Benjamini-Hochberg False Discovery Rate; H, Hurst exponent;
 n, participants in the model.
@@ -498,8 +499,8 @@ Hurst exponent exclude the middle temporal gyrus. Each line is
 the fitted slope at one level of the Hurst
 exponent, its mean or ±1 SD, colored by that level and shaded with the 95% confidence interval
 for the slope. Covariates are held at their mean or most
-common level, the axes are in raw units.
-Higher Hurst exponent indicates greater relative inhibition.
+common level. The axes are in raw units.
+A higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: SUVR, standardized uptake value ratio; β~std~, standardized regression coefficient;
 n, participants in the model.
 :::
@@ -511,7 +512,7 @@ temporal tau change models (Supplementary Tables 1–2). Among cognitively norma
 interaction terms did not significantly differ between cohorts, and the Hurst exponent and baseline amyloid
 interaction was not significant in any subsample. We provide further details in the Supplementary Materials.
 
-## Cognition, tau, amyloid, and the Hurst exponent
+## Cognition, pathology, and the Hurst exponent
 
 ```{r mmse-load, include=FALSE}
 mm <- read.csv(MMSE, stringsAsFactors = FALSE)
@@ -538,7 +539,7 @@ The Hurst exponent did not moderate the association between MMSE change and tau 
 (β = `r stat_b(mm, "MMSE change ~ tau change × H")`,
 p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ tau change × H")`), baseline tau
 (β = `r stat_b(mm, "MMSE change ~ baseline tau × H")`,
-p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ baseline tau × H")`), nor baseline amyloid
+p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ baseline tau × H")`), or baseline amyloid
 (β = `r stat_b(mm, "MMSE change ~ baseline amyloid × H")`,
 p~FDR~ = `r stat_p_fdr(mm, "MMSE change ~ baseline amyloid × H")`).
 
@@ -555,7 +556,7 @@ cohort, baseline MMSE, follow-up duration and visits, as relevant.
 Each row is one fitted model, named by its outcome and predictor of interest, except, where a
 model has more than one predictor of interest, each subsection is one fitted model with a
 shared R² and n.
-Higher Hurst exponent indicates greater relative inhibition.
+A higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: β, standardized regression coefficient; CI, confidence
 interval; FDR, Benjamini-Hochberg False Discovery Rate; H, Hurst exponent;
 MMSE, Mini-Mental State Examination; n, participants in the model.
@@ -568,7 +569,7 @@ single_figure("figures/mmse_change_scatter_meta.png", "70%")
 
 ::: {.note}
 Annual MMSE change plotted against the meta temporal Hurst exponent. Both axes are in
-residual units. Higher Hurst exponent
+residual units. A higher Hurst exponent
 indicates greater relative inhibition. Marker shape gives diagnosis. Abbreviations: AD, Alzheimer's disease;
 CN, cognitively normal; MCI, mild cognitive impairment; MMSE, Mini-Mental State Examination;
 FDR, Benjamini-Hochberg False Discovery Rate; β~std~, standardized regression coefficient;
@@ -612,7 +613,7 @@ sens_table(s, caption_title("Supplementary Table", 1,
 ::: {.note}
 Each row refits the meta temporal Hurst exponent × meta temporal baseline tau interaction in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration. High and low baseline tau are a median split on mean meta temporal tau. APOE e4 carriers are E3E4 or E4E4, and genotype was unavailable for
 `r s$n[s$sample == "Whole cohort"] - s$n[s$sample == "APOE e4 carrier"] - s$n[s$sample == "APOE e4 non-carrier"]`
-participants. Higher Hurst exponent indicates greater relative inhibition. Abbreviations: β, standardized interaction coefficient;
+participants. A higher Hurst exponent indicates greater relative inhibition. Abbreviations: β, standardized interaction coefficient;
 CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
 :::
 
@@ -639,7 +640,7 @@ sens_table(sm, caption_title("Supplementary Table", 2,
 ```
 
 ::: {.note}
-Each row refits the meta temporal Hurst exponent × meta temporal baseline tau interaction on middle temporal tau change in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration. The meta temporal Hurst exponent and baseline tau exclude the middle temporal gyrus, and high and low baseline tau are a median split on this meta temporal tau. APOE e4 carriers are E3E4 or E4E4. Higher Hurst exponent indicates greater relative inhibition.
+Each row refits the meta temporal Hurst exponent × meta temporal baseline tau interaction on middle temporal tau change in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up visits and duration. The meta temporal Hurst exponent and baseline tau exclude the middle temporal gyrus, and high and low baseline tau are a median split on this meta temporal tau. APOE e4 carriers are E3E4 or E4E4. A higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: β, standardized interaction coefficient;
 CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
 :::
