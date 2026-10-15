@@ -2,8 +2,9 @@
 """Simple slopes view of the H x pathology interactions on annual tau change.
 
 One panel per interaction reported in the moderation table: baseline tau x H and baseline
-amyloid x H on tau change in the meta temporal ROI, and baseline tau x H in the meta temporal
-ROI excluding the middle temporal gyrus on tau change in the bilateral middle temporal gyrus.
+amyloid x H on tau change in the meta temporal ROI, and baseline tau x H and baseline amyloid x H
+in the meta temporal ROI excluding the middle temporal gyrus on tau change in the bilateral
+middle temporal gyrus.
 
 Each adjusted model suvr_change ~ predictor * H + covariates is fit once, then drawn at
 three levels of H: the mean and +/- 1 SD.
@@ -37,6 +38,7 @@ BOX_BLUE  = CMAP(0.40)                    # annotation box fill, from the colorm
 Y_PAD     = 0.06                          # share of the shared y-range left as padding
 LABEL_FS, TICK_FS, BOX_FS = 14, 12, 9.5   # axis label, tick, and stats box type sizes
 PANEL_W, PANEL_H = 7.6, 5.5               # one panel and its colourbar, in inches
+N_COLS = 2                                # panels per row
 
 # H levels each panel is drawn at, lowest first
 H_LEVELS = [("$-$1 SD", -1.0), ("Mean", 0.0), ("$+$1 SD", 1.0)]
@@ -54,14 +56,18 @@ PANEL_SPECS = [
          xlabel="Meta temporal baseline tau (SUVR)", table=MTG_CSV, mtg=True,
          model="Middle temporal tau change ~ baseline tau × H",
          ylabel="Middle temporal annual tau change (SUVR/yr)"),
+    dict(predictor="amyloid_centiloids", term="Meta temporal H $\\times$ baseline amyloid",
+         xlabel="Baseline amyloid (Centiloids)", table=MTG_CSV, mtg=True,
+         model="Middle temporal tau change ~ baseline amyloid × H",
+         ylabel="Middle temporal annual tau change (SUVR/yr)"),
 ]
-PANEL_LETTERS = "ABC"
+PANEL_LETTERS = "ABCD"
 
 
 def covariates(spec: dict) -> list:
     """Lists the continuous covariates for one panel, matching fit_all_models.
 
-    Amyloid drops out when it is the predictor of interest.
+    Amyloid drops out when it is the predictor of interest, and baseline tau is added.
 
     Args:
         spec (dict): A panel from PANEL_SPECS.
@@ -70,6 +76,7 @@ def covariates(spec: dict) -> list:
         list: Continuous covariate column names.
     """
     return ([c for c in HB.CONTINUOUS if c != spec["predictor"]]
+            + (["baseline_tau"] if spec["predictor"] == "amyloid_centiloids" else [])
             + HB.OUTCOME_COVARS["suvr_change"])
 
 
@@ -225,8 +232,8 @@ def _format_p(p: float) -> str:
 
 
 def std_scale(pan: dict) -> float:
-    """Converts a raw slope into a standardized beta: 
-    
+    """Converts a raw slope into a standardized beta:
+
         multiply by SD(predictor)/SD(outcome)
 
     Args:
@@ -326,27 +333,29 @@ def h_norm(pan: dict) -> Normalize:
 
 
 def make_figure(panels: list, out_path: Path) -> Path:
-    """Draws the simple-slope panels side by side, each with its own H colourbar.
+    """Draws the simple-slope panels in a grid of N_COLS per row, each with its own H colourbar.
 
     Args:
-        panels (list): Panels from build_panel, drawn left to right.
+        panels (list): Panels from build_panel, drawn left to right then top to bottom.
         out_path (Path): Destination PNG path.
 
     Returns:
         Path: The path to the saved figure.
     """
-    fig = plt.figure(figsize=(PANEL_W * len(panels), PANEL_H))
+    n_rows = int(np.ceil(len(panels) / N_COLS))
+    fig = plt.figure(figsize=(PANEL_W * N_COLS, PANEL_H * n_rows))
     # Each panel is a wide axis, a thin colourbar, then a spacer before the next panel
-    ratios = ([30, 1, 9.5] * len(panels))[:-1]
-    gs = fig.add_gridspec(1, len(ratios), width_ratios=ratios, wspace=0.06)
+    ratios = ([30, 1, 9.5] * N_COLS)[:-1]
+    gs = fig.add_gridspec(n_rows, len(ratios), width_ratios=ratios, wspace=0.06, hspace=0.3)
     ylim = shared_ylim(panels)
     for i, (letter, pan) in enumerate(zip(PANEL_LETTERS, panels)):
+        row, col = divmod(i, N_COLS)
         norm = h_norm(pan)
-        ax = fig.add_subplot(gs[0, 3 * i])
+        ax = fig.add_subplot(gs[row, 3 * col])
         panel(ax, pan, norm)
         ax.set_ylim(*ylim)
-        colourbar(fig, fig.add_subplot(gs[0, 3 * i + 1]), norm, pan)
-        ax.text(-0.16, 1.08, letter, transform=ax.transAxes, fontsize=18,
+        colourbar(fig, fig.add_subplot(gs[row, 3 * col + 1]), norm, pan)
+        ax.text(-0.27, 1.08, letter, transform=ax.transAxes, fontsize=18,
                 fontweight="bold", va="top", ha="left")
 
     out_path.parent.mkdir(parents=True, exist_ok=True)
