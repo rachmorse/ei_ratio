@@ -77,19 +77,17 @@ META_SPECS = [
     ("suvr_change",  "baseline_tau",           "baseline_tau",         "Tau change ~ baseline tau"),
     ("suvr_change",  "baseline_tau",           "amyloid_centiloids",   "Tau change ~ baseline amyloid"),
     ("suvr_change",  "H * baseline_tau",       "H:baseline_tau",       "Tau change ~ baseline tau × H"),
-    ("suvr_change",  "H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ baseline amyloid × H"),
-    ("suvr_change",  "H * baseline_tau + H * amyloid_centiloids", "H:baseline_tau",       "Tau change ~ baseline tau × H (joint)"),
-    ("suvr_change",  "H * baseline_tau + H * amyloid_centiloids", "H:amyloid_centiloids", "Tau change ~ baseline amyloid × H (joint)"),
-]   # Tables 2 and 3
+    ("suvr_change",  "H * amyloid_centiloids + baseline_tau", "H:amyloid_centiloids", "Tau change ~ baseline amyloid × H"),
+]   # Tables 3 and 4
 # Models where amyloid should be dropped from covariates list
 META_DROP_AMYLOID = {"Baseline amyloid ~ H", "Tau change ~ baseline amyloid × H",
-                     "Tau change ~ baseline tau × H (joint)",
-                     "Tau change ~ baseline amyloid × H (joint)",
                      "Middle temporal tau change ~ baseline amyloid × H",
                      "MMSE change ~ baseline amyloid (alone)",
                      "MMSE change ~ baseline amyloid × H",
                      "MMSE change ~ baseline tau (alone)",
-                     "MMSE change ~ tau change (alone)"}
+                     "MMSE change ~ tau change (alone)",
+                     "MMSE change ~ tau change × H",
+                     "MMSE change ~ baseline tau × H"}
 
 # MMSE change models:
 # Each predictor on its own first then all three together
@@ -113,7 +111,7 @@ MTG_SPECS = [
     ("suvr_change", "baseline_tau",     "amyloid_centiloids", "Middle temporal tau change ~ baseline amyloid"),  # Table 3
     ("suvr_change", "H + baseline_tau", "H",              "Middle temporal tau change ~ H"),                 # Table 4
     ("suvr_change", "H * baseline_tau", "H:baseline_tau", "Middle temporal tau change ~ baseline tau × H"),  # Table 4
-    ("suvr_change", "H * amyloid_centiloids", "H:amyloid_centiloids",
+    ("suvr_change", "H * amyloid_centiloids + baseline_tau", "H:amyloid_centiloids",
      "Middle temporal tau change ~ baseline amyloid × H"),                                                    # Table 4
 ]
 
@@ -654,7 +652,6 @@ def run_within_cohort_z(base: pd.DataFrame = None) -> pd.DataFrame:
              "Middle temporal tau change ~ baseline amyloid", "Baseline amyloid ~ H",
              "Baseline tau ~ H", "Tau change ~ H", "Middle temporal tau change ~ H",
              "Tau change ~ baseline tau × H", "Tau change ~ baseline amyloid × H",
-             "Tau change ~ baseline tau × H (joint)", "Tau change ~ baseline amyloid × H (joint)",
              "Middle temporal tau change ~ baseline tau × H",
              "Middle temporal tau change ~ baseline amyloid × H"] + [spec[3] for spec in MMSE_SPECS]
     rows = [fit_single_roi(base, o, t, term, lab, drop_amyloid=lab in META_DROP_AMYLOID,
@@ -795,12 +792,15 @@ def run_meta_sensitivity(base: pd.DataFrame = None, terms: str = "H * baseline_t
     return pd.DataFrame(rows)[META_SENS_COLS + ["formula"]]
 
 
-def run_cohort_moderation(base: pd.DataFrame = None) -> pd.DataFrame:
-    """Tests whether the H x baseline-tau interaction differs between cohorts within
+def run_cohort_moderation(base: pd.DataFrame = None,
+                          predictor: str = "baseline_tau") -> pd.DataFrame:
+    """Tests whether one H x pathology interaction differs between cohorts within
     cognitively normal participants.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
+        predictor (str): The pathology interacting with H ("baseline_tau" or
+            "amyloid_centiloids"). The other pathology measure is adjusted for.
 
     Returns:
         pd.DataFrame: One row per cohort after the first, giving how far its interaction
@@ -808,22 +808,24 @@ def run_cohort_moderation(base: pd.DataFrame = None) -> pd.DataFrame:
     """
     base = load_base() if base is None else base
     base = base[base["diagnosis"] == "CN"]
-    continuous = CONTINUOUS + OUTCOME_COVARS["suvr_change"]
+    other = "amyloid_centiloids" if predictor == "baseline_tau" else "baseline_tau"
+    continuous = ([other if c == "amyloid_centiloids" else c for c in CONTINUOUS]
+                  + OUTCOME_COVARS["suvr_change"])
     work = base.rename(columns=META_RENAME)
-    work = work[["suvr_change", "H", "baseline_tau"] + continuous + CATEGORICAL].dropna()
-    for col in ["suvr_change", "H", "baseline_tau"] + continuous:
+    work = work[["suvr_change", "H", predictor] + continuous + CATEGORICAL].dropna()
+    for col in ["suvr_change", "H", predictor] + continuous:
         work[col] = zscore(work[col])
 
     # Cohort is carried by the three way term and diagnosis is constant within CN
     covariates = [c for c in CATEGORICAL if c not in ("cohort", "diagnosis")]
-    formula = ("suvr_change ~ H * baseline_tau * C(cohort) + "
+    formula = (f"suvr_change ~ H * {predictor} * C(cohort) + "
                + " + ".join(continuous + [f"C({c})" for c in covariates]))
     fit = smf.ols(formula, data=work).fit()
 
     reference, *others = sorted(work["cohort"].unique())
     rows = []
     for cohort in others:
-        term = f"H:baseline_tau:C(cohort)[T.{cohort}]"
+        term = f"H:{predictor}:C(cohort)[T.{cohort}]"
         ci_lo, ci_hi = fit.conf_int().loc[term]
         rows.append({"sample": f"{cohort.upper()} vs {reference.upper()}",
                      "beta": fit.params[term], "ci_lo": ci_lo, "ci_hi": ci_hi,
@@ -961,18 +963,28 @@ def main() -> None:
     print_meta(run_meta_sensitivity(mtg_base()),
                "Middle temporal gyrus interaction robustness across subsamples",
                TABLE_DIR / "mtg_sensitivity.csv", key="sample")
-    # Amyloid interaction across the same subsamples
-    print_meta(run_meta_sensitivity(terms="H * amyloid_centiloids", term="H:amyloid_centiloids",
-                                    drop_amyloid=True),
+    # Amyloid interaction across the same subsamples (Supplementary Tables 3 and 4)
+    print_meta(run_meta_sensitivity(terms="H * amyloid_centiloids + baseline_tau",
+                                    term="H:amyloid_centiloids", drop_amyloid=True),
                "Amyloid interaction robustness across subsamples",
                TABLE_DIR / "meta_temporal_amyloid_sensitivity.csv", key="sample")
+    print_meta(run_meta_sensitivity(mtg_base(), terms="H * amyloid_centiloids + baseline_tau",
+                                    term="H:amyloid_centiloids", drop_amyloid=True),
+               "Middle temporal gyrus amyloid interaction robustness across subsamples",
+               TABLE_DIR / "mtg_amyloid_sensitivity.csv", key="sample")
 
-    # Whether the interaction differs between cohorts (Supplementary Tables 1 and 2 text)
+    # Whether each interaction differs between cohorts (Supplementary Tables 1 to 4 text)
     print_meta(run_cohort_moderation(), "Cohort moderation of the interaction",
                TABLE_DIR / "cohort_moderation.csv", key="sample")
     print_meta(run_cohort_moderation(mtg_base()),
                "Cohort moderation of the middle temporal gyrus interaction",
                TABLE_DIR / "mtg_cohort_moderation.csv", key="sample")
+    print_meta(run_cohort_moderation(predictor="amyloid_centiloids"),
+               "Cohort moderation of the amyloid interaction",
+               TABLE_DIR / "amyloid_cohort_moderation.csv", key="sample")
+    print_meta(run_cohort_moderation(mtg_base(), predictor="amyloid_centiloids"),
+               "Cohort moderation of the middle temporal gyrus amyloid interaction",
+               TABLE_DIR / "mtg_amyloid_cohort_moderation.csv", key="sample")
 
     # Each predictor's slope at percentiles of H, in raw units (Table 4 text)
     slopes = pd.concat([
