@@ -309,7 +309,7 @@ render_grouped(build_grouped(a),
 ```
 
 ::: {.note}
-All continuous terms are z-scored and every model adjusts for education, diagnosis,
+All continuous terms are z-scored, and every model adjusts for education, diagnosis,
 sex, and cohort. The Hurst exponent model is a linear model that also adjusts for mean framewise
 displacement, and the tau model is a linear mixed
 effects model fit across every PET visit with a random intercept per participant.
@@ -323,7 +323,7 @@ Discovery Rate; H, Hurst exponent; n, participants in the model.
 fig_title(2, "Age as a predictor of the Hurst exponent and tau in the meta temporal region")
 ```
 
-```{r age-scatter, fig.cap="A. The Hurst exponent and B. tau plotted against age. Points are unadjusted and the fitted line is adjusted for the covariates, averaged over the sample. Repeated PET visits for a participant are connected by a red line in B. A higher Hurst exponent indicates greater relative inhibition. Marker shape gives diagnosis. Abbreviations: AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; SUVR, standardized uptake value ratio; β, unstandardized regression coefficient, in units of the y-axis per year; β~std~, standardized regression coefficient.", out.width="95%", fig.align="center"}
+```{r age-scatter, fig.cap="A. The Hurst exponent and B. tau plotted against age. Points are unadjusted and the fitted line is adjusted for covariates, averaged over the sample. Repeated PET visits for a participant are connected by a red line in B. A higher Hurst exponent indicates greater relative inhibition. Marker shape gives diagnosis. Abbreviations: AD, Alzheimer's disease; CN, cognitively normal; MCI, mild cognitive impairment; SUVR, standardized uptake value ratio; β, unstandardized regression coefficient, in units of the y-axis per year; β~std~, standardized regression coefficient.", out.width="95%", fig.align="center"}
 include_graphics(asset("figures/age_scatter_meta.png"))
 ```
 
@@ -368,7 +368,7 @@ render_grouped(build_grouped(t3),
 ```
 
 ::: {.note}
-All continuous terms are z-scored and every model adjusts for age, education, diagnosis, sex, cohort,
+All continuous terms are z-scored, and every model adjusts for age, education, diagnosis, sex, cohort,
 follow-up duration, and visits.
 ^a^Tau in the meta temporal region excluding the middle temporal gyrus.
 Each subsection is one fitted model with a shared R² and n.
@@ -435,34 +435,34 @@ jn_amy_mtg <- jn_stats(jn_amy_mtg_fit, "hurst_meta_temporal_no_middle_temporal_h
 ```
 
 The meta temporal Hurst exponent on its own predicted
-neither baseline tau (β = `r stat_b(m, "Baseline tau ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Baseline tau ~ H")`), rate of tau change (β = `r stat_b(m, "Tau change ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ H")`), nor
+neither baseline tau (β = `r stat_b(m, "Baseline tau ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Baseline tau ~ H")`), tau change (β = `r stat_b(m, "Tau change ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ H")`), nor
 baseline amyloid burden (β = `r stat_b(m, "Baseline amyloid ~ H")`, p~FDR~ = `r stat_p_fdr(m, "Baseline amyloid ~ H")`; Table 4).
 The meta temporal Hurst exponent also did not predict middle temporal tau change
 (β = `r stat_b(mtg, "Middle temporal tau change ~ H")`,
 p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ H")`).
 
 However, the meta temporal Hurst exponent moderated the relationship between baseline tau and subsequent tau change
-(β = `r stat_b(m, "Tau change ~ baseline tau × H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline tau × H")`, Table 4). When the Hurst exponent was low (indicating greater relative excitation), higher
+(β = `r stat_b(m, "Tau change ~ baseline tau × H")`, p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline tau × H")`; Table 4). When the Hurst exponent was low (indicating greater relative excitation), higher
 baseline tau predicted faster tau change. The strength of this relationship decreased
 as the Hurst exponent increased, and the association was no longer significant above a Hurst exponent of
 `r jn$cut` which `r jn$pct`% (`r jn$above` / `r jn$n`) of participants exceeded.
 The meta temporal Hurst exponent also moderated the relationship between baseline amyloid and
 tau change (β = `r stat_b(m, "Tau change ~ baseline amyloid × H")`,
-p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid × H")`, Table 4), and this association
-was no longer significant above a Hurst exponent of `r jn_amy$cut`, which `r jn_amy$pct`%
+p~FDR~ = `r stat_p_fdr(m, "Tau change ~ baseline amyloid × H")`; Table 4), and this association
+was no longer significant above a Hurst exponent of `r jn_amy$cut` which `r jn_amy$pct`%
 (`r jn_amy$above` / `r jn_amy$n`) of participants exceeded.
 
 The interaction between meta temporal baseline tau and the Hurst exponent similarly
 predicted middle temporal tau change
 (β = `r stat_b(mtg, "Middle temporal tau change ~ baseline tau × H")`,
-p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ baseline tau × H")`, Table 4).
+p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ baseline tau × H")`; Table 4).
 Here the coupling was no longer significant above a Hurst exponent of `r jn_mtg$cut`, which
 `r jn_mtg$pct`% (`r jn_mtg$above` / `r jn_mtg$n`) of participants exceeded.
 The meta temporal Hurst exponent also moderated the relationship between baseline amyloid and
 middle temporal tau change
 (β = `r stat_b(mtg, "Middle temporal tau change ~ baseline amyloid × H")`,
-p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ baseline amyloid × H")`, Table 4), and
-this association was no longer significant above a Hurst exponent of `r jn_amy_mtg$cut`, which
+p~FDR~ = `r stat_p_fdr(mtg, "Middle temporal tau change ~ baseline amyloid × H")`; Table 4), and
+this association was no longer significant above a Hurst exponent of `r jn_amy_mtg$cut` which
 `r jn_amy_mtg$pct`% (`r jn_amy_mtg$above` / `r jn_amy_mtg$n`) of participants exceeded.
 
 ```{r meta-int, results='asis'}
@@ -481,7 +481,7 @@ render_grouped(build_grouped(int),
 ```
 
 ::: {.note}
-All continuous terms are z-scored and every model adjusts for baseline amyloid, age,
+All continuous terms are z-scored, and models adjust for baseline amyloid, age,
 education, mean framewise displacement, diagnosis, sex, and cohort, as relevant.
 Tau change models also adjust for baseline tau, follow-up duration, and visits.
 ^a^Tau and the Hurst exponent in the meta temporal region excluding the middle temporal gyrus.
@@ -495,7 +495,7 @@ Figure 4 shows the covariate-adjusted slopes of baseline tau and baseline amyloi
 at the mean and ±1 SD of the Hurst exponent.
 
 ```{r jn-meta, results='asis'}
-fig_title(4, paste("Coupling between baseline pathology and tau change across",
+fig_title(4, paste("The relationship between baseline pathology and tau change across",
                    "levels of the Hurst exponent"))
 single_figure("figures/tau_h_binned_slopes_meta.png", "100%")
 ```
@@ -561,7 +561,7 @@ render_grouped(build_grouped(mm),
 ```
 
 ::: {.note}
-All continuous terms are z-scored and every model adjusts for age, education, mean framewise
+All continuous terms are z-scored, and models adjust for age, education, mean framewise
 displacement, diagnosis, sex, cohort, baseline MMSE, follow-up duration, and visits, as relevant.
 The Hurst exponent main effect model also adjusts for baseline tau, tau change, and baseline amyloid.
 Each row is one fitted model, named by its outcome and predictor of interest, except, where a
@@ -574,7 +574,7 @@ MMSE, Mini-Mental State Examination; n, participants in the model.
 :::
 
 ```{r mmse-scatter, results='asis'}
-fig_title(5, "The Hurst exponent as a predictor of MMSE change in the meta temporal region")
+fig_title(5, "The Hurst exponent and cognitive change in the meta temporal region")
 single_figure("figures/mmse_change_scatter_meta.png", "70%")
 ```
 
@@ -619,7 +619,7 @@ sens_table(s, caption_title("Supplementary Table", 1,
 ```
 
 ::: {.note}
-Each row refits the meta temporal Hurst exponent × meta temporal baseline tau interaction in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. High and low baseline tau are a median split on mean meta temporal tau. APOE e4 carriers are E3E4 or E4E4, and genotype was unavailable for
+Each row refits the meta temporal Hurst exponent × meta temporal baseline tau interaction in a subsample. All continuous terms are z-scored, and models adjust for baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. High and low baseline tau are a median split on mean meta temporal tau. APOE e4 carriers are E3E4 or E4E4, and genotype was unavailable for
 `r s$n[s$sample == "Whole cohort"] - s$n[s$sample == "APOE e4 carrier"] - s$n[s$sample == "APOE e4 non-carrier"]`
 participants. A higher Hurst exponent indicates greater relative inhibition. Abbreviations: β, standardized interaction coefficient;
 CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
@@ -632,9 +632,9 @@ tau change followed the same pattern (Supplementary Table 2). The interaction wa
 APOE e4 carrier (β = `r stat_b(sm, "APOE e4 carrier", "sample")`,
 p = `r stat_p(sm, "APOE e4 carrier", "sample")`), and high baseline tau
 (β = `r stat_b(sm, "High baseline tau", "sample")`,
-p = `r stat_p(sm, "High baseline tau", "sample")`) participants, approached significance in the
+p = `r stat_p(sm, "High baseline tau", "sample")`) participants. The interaction significance in the
 cognitively normal ADNI participants (β = `r stat_b(sm, "ADNI cognitively normal", "sample")`,
-p = `r stat_p(sm, "ADNI cognitively normal", "sample")`), and was non-significant in every other
+p = `r stat_p(sm, "ADNI cognitively normal", "sample")`) and was non-significant in every other
 subsample, including BACS (β = `r stat_b(sm, "BACS", "sample")`,
 p = `r stat_p(sm, "BACS", "sample")`).
 Among cognitively normal participants, the cohort difference approached but was not significant
@@ -648,7 +648,7 @@ sens_table(sm, caption_title("Supplementary Table", 2,
 ```
 
 ::: {.note}
-Each row refits the meta temporal Hurst exponent × meta temporal baseline tau interaction on middle temporal tau change in a subsample. All continuous terms are z-scored and every model adjusts for baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. The meta temporal Hurst exponent and baseline tau exclude the middle temporal gyrus, and high and low baseline tau are a median split on this meta temporal tau. APOE e4 carriers are E3E4 or E4E4. A higher Hurst exponent indicates greater relative inhibition.
+Each row refits the meta temporal Hurst exponent × meta temporal baseline tau interaction on middle temporal tau change in a subsample. All continuous terms are z-scored, and models adjust for baseline amyloid, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. The meta temporal Hurst exponent and baseline tau exclude the middle temporal gyrus, and high and low baseline tau are a median split on this meta temporal tau. APOE e4 carriers are E3E4 or E4E4. A higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: β, standardized interaction coefficient;
 CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
 :::
@@ -673,7 +673,7 @@ sens_table(sa, caption_title("Supplementary Table", 3,
 ```
 
 ::: {.note}
-Each row refits the meta temporal Hurst exponent × baseline amyloid interaction in a subsample. All continuous terms are z-scored and every model adjusts for meta temporal baseline tau, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. High and low baseline tau are a median split on mean meta temporal tau. APOE e4 carriers are E3E4 or E4E4. A higher Hurst exponent indicates greater relative inhibition.
+Each row refits the meta temporal Hurst exponent × baseline amyloid interaction in a subsample. All continuous terms are z-scored, and models adjust for meta temporal baseline tau, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. High and low baseline tau are a median split on mean meta temporal tau. APOE e4 carriers are E3E4 or E4E4. A higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: β, standardized interaction coefficient;
 CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
 :::
@@ -698,7 +698,7 @@ sens_table(sam, caption_title("Supplementary Table", 4,
 ```
 
 ::: {.note}
-Each row refits the meta temporal Hurst exponent × baseline amyloid interaction on middle temporal tau change in a subsample. All continuous terms are z-scored and every model adjusts for meta temporal baseline tau, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. The meta temporal Hurst exponent and baseline tau exclude the middle temporal gyrus, and high and low baseline tau are a median split on this meta temporal tau. APOE e4 carriers are E3E4 or E4E4. A higher Hurst exponent indicates greater relative inhibition.
+Each row refits the meta temporal Hurst exponent × baseline amyloid interaction on middle temporal tau change in a subsample. All continuous terms are z-scored, and models adjust for meta temporal baseline tau, age, education, mean framewise displacement, diagnosis, sex, cohort, follow-up duration, and visits, as relevant. The meta temporal Hurst exponent and baseline tau exclude the middle temporal gyrus, and high and low baseline tau are a median split on this meta temporal tau. APOE e4 carriers are E3E4 or E4E4. A higher Hurst exponent indicates greater relative inhibition.
 Abbreviations: β, standardized interaction coefficient;
 CI, confidence interval; n, participants in the model; APOE e4, apolipoprotein E e4.
 :::
