@@ -1,8 +1,7 @@
-#!/usr/bin/env python3
 """Harmonizes the Hurst exponent across cohorts with ComBat.
 
 ComBat (Fortin et al., 2017) removes the ADNI and BACS scanner effect per feature while
-preserving the covariates for fMRI data. 
+preserving the covariates for fMRI data.
 """
 
 import sys
@@ -35,7 +34,7 @@ EB         = True
 # ComBat cant take missing values so drop rows with missing covars
 BLANK_UNHARMONIZED = True
 
-# Meta ROIs each harmonized on its own 
+# Meta ROIs each harmonized on its own
 META_ROIS = ["meta_temporal", "meta_temporal_no_inferior_temporal",
              "meta_temporal_no_middle_temporal",
              "meta_temporal_hemi", "meta_temporal_no_middle_temporal_hemi"]

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Adds QC or anti amyloid treatment flags for tau PET scans."""
 
 import sys
@@ -24,12 +23,12 @@ BACS_QC = SQUID / "bacs/csv_tracer_formatted/FTP/LONI_BACS_FTP_2026-04-07.csv"
 # Vars for the final analysis cohort
 SAMPLE_VARS = ["hurst_meta_temporal_hemi", "suvr_meta_temporal"]
 
-# Flag 1 approves only primary ROIs (entorhinal, meta temporal, inferior cerebellum) 
+# Flag 1 approves only primary ROIs (entorhinal, meta temporal, inferior cerebellum)
 # These subs can keep the meta temporal SUVR but not the whole cortex atlases
 QC_LABELS = {2: "pass", 1: "partial pass", 0: "fail",
              -1: "not assessed", -2: "cannot be processed"}
 
-# QC done manually seperately for the scans that had not yet been processed.
+# QC done manually separately for the scans that had not yet been processed.
 # These override the export flag
 MANUAL_QC = {
 }
@@ -90,8 +89,7 @@ def load_treatment(ids: list[str]) -> pd.DataFrame:
 
 
 def amyloid_gaps() -> tuple[pd.DataFrame, int]:
-    """Finds the analysis subjects with no amyloid data and looks at their QC flag
-    and days from fMRI.
+    """Finds the analysis subjects with no amyloid data and looks at their QC flag and days from fMRI.
 
     Returns:
         tuple[pd.DataFrame, int]: One row per subject with no amyloid, holding the

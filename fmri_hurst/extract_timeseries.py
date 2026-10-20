@@ -1,12 +1,12 @@
 import os
 from multiprocessing import Pool
 from pathlib import Path
-from typing import List, Literal, Union, Optional
+from typing import Literal
+
+import nibabel as nib
 import numpy as np
 import pandas as pd
-import nibabel as nib
 from nilearn.maskers import NiftiLabelsMasker
-
 
 # Configure paths
 COHORTS:  list[Literal["adni", "bacs"]] = ["bacs", "adni"]
@@ -16,26 +16,26 @@ MULTI    = True                      # True enables parallel processing
 TEST_SUBJECT = None                  # Set to a subject ID to process only that subject or put None
 
 ROOT    = "/home/jagust/rmorse/Desktop/"
-PREPROC = ROOT + "hurst_exponent/data/fmri/preproc"  
+PREPROC = ROOT + "hurst_exponent/data/fmri/preproc"
 OUTPUT_DIRECTORY = ROOT + "hurst_exponent/data/{atlas}/native_space/timeseries/"
 
-# SPM prefix per cohort 
+# SPM prefix per cohort
 COREG = {"bacs": "craf", "adni": "crf"}
 
-# CONN-denoised native 4D BOLD 
+# CONN-denoised native 4D BOLD
 BOLD_TEMPLATE = PREPROC + "/{cohort}/{subject}/rest_1/ds84D_{coreg}{subject}.nii.gz"
 
-# Per-subject native-space atlas masks 
+# Per-subject native-space atlas masks
 ATLAS_TEMPLATES = {
     "desikan_killiany": PREPROC + "/{cohort}/{subject}/struct_1/reslicedtorest_{subject}_raparc+aseg.nii",
 }
 
 # Labels to keep per atlas — None means keep all
-DK_LABELS = set([
+DK_LABELS = {
     10, 11, 12, 13, 17, 18, 26,              # L subcortical: thalamus, caudate, putamen, pallidum, hippocampus, amygdala, accumbens
     49, 50, 51, 52, 53, 54, 58,              # R subcortical
     *range(1001, 1036), *range(2001, 2036),  # cortical (1000/2000=unknown excluded; 1004/2004=corpus callosum not in atlas)
-])
+}
 
 ATLAS_LABELS = {"desikan_killiany": DK_LABELS}
 EXPECTED_ROIS = {"desikan_killiany": 82}
@@ -44,7 +44,7 @@ EXPECTED_ROIS = {"desikan_killiany": 82}
 ATLAS_LABEL_ORDER = {"desikan_killiany": sorted(DK_LABELS - {1004, 2004})}
 
 
-def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, label_order=None) -> Optional[np.ndarray]:
+def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, label_order=None) -> np.ndarray | None:
     """Extracts timeseries data from a BOLD image using an atlas mask.
 
     Args:
@@ -52,11 +52,7 @@ def extract_timeseries(atlas_file: str, fmri_file: str, labels_to_keep=None, lab
         fmri_file (str): Path to the fMRI preprocessed BOLD image file.
 
     Returns:
-        Optional[np.ndarray]: Extracted timeseries data, or None if an error occurred.
-
-    Raises:
-        FileNotFoundError: If the fMRI or atlas file is not found.
-        ValueError: If the mask type is not recognized.
+        np.ndarray | None: Extracted timeseries data, or None if an error occurred.
     """
     try:
         if not os.path.exists(fmri_file):
@@ -118,7 +114,7 @@ def resolve_bold_path(subject: str, cohort: str) -> Path:
 
 
 def process_subject_extract(subject: str, ses: str, cohort: str, atlas: str,
-                            output_dir: Path) -> Optional[str]:
+                            output_dir: Path) -> str | None:
     """Processes a single subject. Extracts timeseries and saves it.
 
     Args:
@@ -129,7 +125,7 @@ def process_subject_extract(subject: str, ses: str, cohort: str, atlas: str,
         output_dir (Path): Directory where processed data and any outputs are saved.
 
     Returns:
-        Optional[str]: A warning/error line if anything was off (missing mask, no
+        str | None: A warning/error line if anything was off (missing mask, no
         timeseries, or NaN-filled missing parcels), else None. Collected and
         reprinted as a summary at the end of the run.
     """
@@ -158,7 +154,7 @@ def process_subject_extract(subject: str, ses: str, cohort: str, atlas: str,
         print(msg)
         return msg
 
-    # Flag parcels that resampled to zero voxels (saved as all-NaN columns) 
+    # Flag parcels that resampled to zero voxels (saved as all-NaN columns)
     missing_cols = np.where(np.all(np.isnan(timeseries), axis=0))[0]
     warning = None
     if missing_cols.size:
@@ -180,11 +176,11 @@ def process_subject_extract(subject: str, ses: str, cohort: str, atlas: str,
     return warning
 
 
-def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas: str) -> List[str]:
+def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas: str) -> list[str]:
     """List subjects with a denoised BOLD whose timeseries isn't already extracted.
 
     Subjects are discovered by globbing the CONN-denoised 4D files present on disk, so
-    unprocessed or coreg-excluded subjects are skipped. A subject is re-processed if 
+    unprocessed or coreg-excluded subjects are skipped. A subject is re-processed if
     its existing CSV has the wrong ROI count.
 
     Args:
@@ -194,7 +190,7 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
         atlas (str): Atlas name ('desikan_killiany').
 
     Returns:
-        List[str]: Subject IDs to process.
+        list[str]: Subject IDs to process.
     """
     cohort_dir = Path(PREPROC) / cohort
     prefix = f"ds84D_{COREG[cohort]}"
@@ -212,7 +208,7 @@ def get_subjects_to_process(output_directory: Path, ses: str, cohort: str, atlas
             if atlas in EXPECTED_ROIS and existing.shape[1] != EXPECTED_ROIS[atlas]:
                 print(f"Re-processing {subject}: existing timeseries has {existing.shape[1]} ROIs, expected {EXPECTED_ROIS[atlas]}.")
                 subjects_to_process.append(subject)
-        except Exception as e:
+        except (OSError, ValueError) as e:
             print(f"Could not read existing timeseries for {subject}: {e}. Re-processing.")
             subjects_to_process.append(subject)
 
@@ -224,20 +220,20 @@ def main(
     ses: str,
     cohort: str,
     atlas: str,
-    output_dir: Union[str, Path],
+    output_dir: str | Path,
     multi: bool = False,
-) -> List[str]:
+) -> list[str]:
     """Processes one cohort/atlas/session's timeseries, sequentially or in parallel.
 
     Args:
         ses (str): Timepoint.
         cohort (str): Cohort name ('bacs' or 'adni').
         atlas (str): Atlas name ('desikan_killiany').
-        output_dir (Union[str, Path]): Path where processed data will be output.
+        output_dir (str | Path): Path where processed data will be output.
         multi (bool): If True, enables parallel processing using multiprocessing. Defaults to False.
 
     Returns:
-        List[str]: Per-subject warning/error lines for this cohort/atlas/session.
+        list[str]: Per-subject warning/error lines for this cohort/atlas/session.
     """
     output_dir = Path(output_dir)
 
@@ -247,7 +243,7 @@ def main(
     if TEST_SUBJECT is not None:
         if not resolve_bold_path(TEST_SUBJECT, cohort).exists():
             print(f"Test subject {TEST_SUBJECT} has no BOLD file for {cohort} ses-0{ses}; skipping.")
-            return
+            return []
         print(f"TEST MODE: processing only {TEST_SUBJECT}.")
         subjects = [TEST_SUBJECT]
         multi = False
@@ -286,7 +282,7 @@ if __name__ == "__main__":
                     multi=MULTI,
                 )
 
-    # Reprint every warning/error collected across all runs so they are not burried
+    # Reprint every warning/error collected across all runs so they are not buried
     print("\n========== SUMMARY: warnings / errors ==========")
     if all_warnings:
         for msg in all_warnings:

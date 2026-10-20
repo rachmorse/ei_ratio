@@ -1,12 +1,12 @@
 import sys
 from pathlib import Path
+
 import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
-from find_subjects_to_process import get_subjects_with_pet_sessions, get_fmri_date
 from exclude_high_motion import mean_fd
-
+from find_subjects_to_process import get_fmri_date, get_subjects_with_pet_sessions
 
 # Configure
 COHORTS         = ["adni", "bacs"]
@@ -24,7 +24,7 @@ MULTISTUDY_CSV = Path(
 )
 ADNI_FMRI_CSV = DATA_DIR / "ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv"
 
-# Pull the amyloid data from petcore which has more data than MULTISTUDY CSV 
+# Pull the amyloid data from petcore which has more data than MULTISTUDY CSV
 # and includes a QC flag
 SQUID = Path("/home/jagust/petcore/squid_data_aggregator")
 ADNI_AMYLOID    = SQUID / "adni/csv_tracer_formatted/AMYLOID/ADNI_AMYLOID_2026-07-30.csv"
@@ -94,6 +94,7 @@ def build_demo_lookup(demo: pd.DataFrame) -> dict:
 
 def load_adni_fmri_meta(path: Path) -> pd.DataFrame:
     """Loads ADNI diagnosis, sex, and age at fMRI from the ADNI fMRI metadata CSV.
+
     These fields are anchored to the fMRI scan date.
 
     Args:
@@ -184,7 +185,7 @@ def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
     """Loads a single-row ROI CSV and returns a 1D array of length n_rois.
 
     Returns a NaN-filled array (and warns) if the file is missing, unreadable,
-    or does not contain exactly n_rois values. 
+    or does not contain exactly n_rois values.
 
     Args:
         path (Path): Path to the CSV file.
@@ -197,7 +198,7 @@ def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
         return np.full(n_rois, np.nan)
     try:
         arr = np.loadtxt(path, delimiter=",").flatten()
-    except Exception as e:
+    except (OSError, ValueError) as e:
         print(f"  WARNING: could not read {path.name}: {e}. Filling with NaN.")
         return np.full(n_rois, np.nan)
     if arr.size != n_rois:
@@ -292,7 +293,7 @@ def compile_dataset() -> pd.DataFrame:
             dk_change = load_roi_csv(
                 DATA_DIR / "desikan_killiany" / "native_space" / "suvr" / "change" /
                 f"{subject}_desikan_killiany_suvr_change.csv",
-                N_DK_SUVR_ROIS,  
+                N_DK_SUVR_ROIS,
             )
 
             for ses_num, pet_date, _pet_path in sessions:

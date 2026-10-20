@@ -9,16 +9,16 @@ Set HEMI_SPLIT to estimate H per hemisphere and average the two.
 """
 
 import os
-import sys
 import subprocess
+import sys
 import tempfile
 from multiprocessing import Pool
 from pathlib import Path
-from typing import List, Literal, Optional, Tuple
+from typing import Literal
+
+import nibabel as nib
 import numpy as np
 import pandas as pd
-import nibabel as nib
-
 
 # Configure
 COHORTS: list[Literal["adni", "bacs"]] = ["adni", "bacs"]
@@ -44,13 +44,17 @@ sys.path.insert(0, str(REPO_ROOT / "fmri_hurst"))
 sys.path.insert(0, str(REPO_ROOT / "pet_suvr"))
 sys.path.insert(0, str(REPO_ROOT / "preproc_fmri"))
 
-from extract_timeseries import (
-    extract_timeseries, resolve_bold_path, COREG, PREPROC, ATLAS_TEMPLATES,
-)
-from hurst_exponent import NONFRACTAL_PATH, WMTSA_PATH
-from extract_suvr import extract_suvr, resolve_atlas_path, NATIVE_SUVR_NAME
 from compute_suvr_change import _compute_annual_change
+from extract_suvr import NATIVE_SUVR_NAME, extract_suvr, resolve_atlas_path
+from extract_timeseries import (
+    ATLAS_TEMPLATES,
+    COREG,
+    PREPROC,
+    extract_timeseries,
+    resolve_bold_path,
+)
 from find_subjects_to_process import get_subjects_with_pet_sessions
+from hurst_exponent import NONFRACTAL_PATH, WMTSA_PATH
 
 # Meta temporal ROI: (left, right) DK / aparc+aseg labels merged into one region
 META_REGIONS = {
@@ -129,6 +133,7 @@ def build_meta_mask(atlas_path: Path, out_path: Path, split_hemi: bool = False) 
 
 def _temp_mask_path() -> Path:
     """Creates a unique temporary NIfTI path for a per subject mask.
+
     Allows reuse of funcs from fMRI and PET pipelines.
 
     Returns:
@@ -139,12 +144,13 @@ def _temp_mask_path() -> Path:
     return Path(name)
 
 
-def hurst_subjects() -> List[Tuple[str, str]]:
+def hurst_subjects() -> list[tuple[str, str]]:
     """Lists subjects with a denoised 4D BOLD file, discovered from disk.
+
     Skips unprocessed or excluded subjects.
 
     Returns:
-        List[Tuple[str, str]]: (subject, cohort) pairs for the Hurst session.
+        list[tuple[str, str]]: (subject, cohort) pairs for the Hurst session.
     """
     pairs = []
     for cohort in COHORTS:
@@ -158,11 +164,11 @@ def hurst_subjects() -> List[Tuple[str, str]]:
     return pairs
 
 
-def suvr_sessions() -> List[Tuple[str, str, int, Path]]:
+def suvr_sessions() -> list[tuple[str, str, int, Path]]:
     """Lists all matched PET sessions across cohorts.
 
     Returns:
-        List[Tuple[str, str, int, Path]]: (subject, cohort, ses_num, pet_path)
+        list[tuple[str, str, int, Path]]: (subject, cohort, ses_num, pet_path)
         tuples, where pet_path is the session PET path used to locate the
         native suvr image and the DK atlas beside it.
     """
@@ -176,7 +182,7 @@ def suvr_sessions() -> List[Tuple[str, str, int, Path]]:
     return sessions
 
 
-def process_meta_timeseries(subject: str, cohort: str) -> Optional[str]:
+def process_meta_timeseries(subject: str, cohort: str) -> str | None:
     """Extracts the meta ROI mean BOLD timeseries for one subject.
 
     Writes one column for the pooled ROI, or one column per hemisphere
@@ -187,7 +193,7 @@ def process_meta_timeseries(subject: str, cohort: str) -> Optional[str]:
         cohort (str): Cohort name (e.g., 'adni', 'bacs').
 
     Returns:
-        Optional[str]: A warning or error line if anything was off, else None.
+        str | None: A warning or error line if anything was off, else None.
     """
     ses = SESSION_HURST
 
@@ -262,7 +268,7 @@ def process_meta_hurst(subject: str, _cohort: str) -> None:
 
     print(f"  Processing {subject} Hurst...")
 
-    # bfn_mfin_ml returns H per timeseries 
+    # bfn_mfin_ml returns H per timeseries
     matlab_cmd = (
         f"addpath(genpath('{NONFRACTAL_PATH}')); "
         f"addpath(genpath('{WMTSA_PATH}')); "
@@ -271,13 +277,13 @@ def process_meta_hurst(subject: str, _cohort: str) -> None:
         f"writematrix(H', '{out_file}');"
     )
     result = subprocess.run(
-        ['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd]
+        ['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd], check=False
     )
     if result.returncode != 0:
         print(f"  ERROR for {subject} (see output above)")
 
 
-def process_meta_suvr(subject: str, cohort: str, ses_num: int, pet_path: Path) -> Optional[str]:
+def process_meta_suvr(subject: str, cohort: str, ses_num: int, pet_path: Path) -> str | None:
     """Extracts the meta ROI mean SUVR for one PET session.
 
     Args:
@@ -287,9 +293,8 @@ def process_meta_suvr(subject: str, cohort: str, ses_num: int, pet_path: Path) -
         pet_path (Path): Session PET path used to locate the native suvr_cereg.nii.
 
     Returns:
-        Optional[str]: A warning or error line if anything was off, else None.
+        str | None: A warning or error line if anything was off, else None.
     """
-
     pet_file   = pet_path.with_name(NATIVE_SUVR_NAME)
     atlas_path = resolve_atlas_path("desikan_killiany", cohort, subject, ses_num, pet_file)
 
@@ -385,7 +390,7 @@ def _load_mean_value(path: Path) -> float:
         return np.nan
     try:
         return float(np.loadtxt(path, delimiter=",").mean())
-    except Exception as e:
+    except (OSError, ValueError) as e:
         print(f"  WARNING: could not read {path.name}: {e}. Using NaN.")
         return np.nan
 

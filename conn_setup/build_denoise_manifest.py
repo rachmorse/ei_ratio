@@ -23,8 +23,8 @@ OUT_CSV = REPO / "conn_setup" / "conn_denoise_manifest.csv"
 
 # Per-cohort acquisition and filename conventions
 COHORTS = {
-    "bacs": dict(rt=1.067, coreg="craf"),
-    "adni": dict(rt=0.607, coreg="crf"),
+    "bacs": {"rt": 1.067, "coreg": "craf"},
+    "adni": {"rt": 0.607, "coreg": "crf"},
 }
 
 

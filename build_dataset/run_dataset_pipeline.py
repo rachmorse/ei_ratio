@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Runs the compiled dataset and every script that adds columns onto it, in order.
 
 Each step rewrites data/compiled_dataset.csv, so rerunning compile_dataset.py
@@ -38,7 +37,7 @@ def run_step(script: Path) -> float:
     """
     print(f"\n========== {script.stem} ==========", flush=True)
     start  = time.time()
-    result = subprocess.run([sys.executable, str(script)], cwd=script.parent)
+    result = subprocess.run([sys.executable, str(script)], check=False, cwd=script.parent)
     if result.returncode != 0:
         sys.exit(f"\nERROR: {script.stem} failed (exit {result.returncode}). Stopping.")
     return (time.time() - start) / 60
@@ -64,7 +63,7 @@ def main(names: list) -> None:
     times = [run_step(s) for s in steps]
 
     print(f"\nPipeline done in {sum(times):.1f} min")
-    for step, minutes in zip(steps, times):
+    for step, minutes in zip(steps, times, strict=True):
         print(f"  {step.stem:<20} {minutes:>6.1f} min")
 
 

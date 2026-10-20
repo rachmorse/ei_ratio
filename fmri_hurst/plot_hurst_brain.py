@@ -1,24 +1,26 @@
-#!/usr/bin/env python3
 import os
 import re
+
 os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
-import numpy as np
-import nibabel as nib
-import pandas as pd
-import matplotlib.pyplot as plt
-import matplotlib.cm as cm
-import matplotlib.ticker as mticker
-from matplotlib.colors import Normalize
-from matplotlib.image import imread
+import shutil
 from pathlib import Path
 from typing import Literal
+
+import matplotlib.pyplot as plt
+import matplotlib.ticker as mticker
+import nibabel as nib
+import numpy as np
+import pandas as pd
+
 # pip install git+https://github.com/teanijarv/yabplot.git as needed
 import yabplot as yab
-import shutil
+from matplotlib import cm
+from matplotlib.colors import Normalize
+from matplotlib.image import imread
 
 # Configure paths
 ATLAS:    Literal["desikan_killiany"] = "desikan_killiany"
-COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ["bacs", "adni"] 
+COHORTS:  list[Literal["bbhi", "bbhi senior", "adni", "bacs"]] = ["bacs", "adni"]
 SESSIONS: list[Literal["1", "2"]] = ["1"]
 VMIN     = None                       # Set to None to use data min
 VMAX     = None                       # Set to None to use data max
@@ -30,7 +32,7 @@ BBHI_ROOT  = "/home/rachel/Desktop/"
 OTHER_ROOT = "/home/jagust/rmorse/Desktop/"
 ROOT = BBHI_ROOT if os.path.exists(BBHI_ROOT) else OTHER_ROOT
 
-HURST_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/hurst_exponent/".format(atlas=ATLAS))
+HURST_BASE_DIR = Path(ROOT + f"hurst_exponent/data/{ATLAS}/native_space/hurst_exponent/")
 OUTPUT_DIR     = Path(ROOT + "hurst_exponent/figures/")
 
 # Compiled dataset defining the final analysis cohort to restrict the group-mean
@@ -106,10 +108,10 @@ def dk_roi_names(atlas_file: Path = DK_ATLAS_FILE, include_subcortical: bool = F
 # Helpers
 def _trim_whitespace(img: np.ndarray) -> np.ndarray:
     """Crop whitespace from edges of a rendered brain image.
-    
+
     Args:
         img (np.ndarray): HxWx3 or HxWx4 uint8 or float RGB(A) image array.
-    
+
     Returns:
         np.ndarray: Cropped image array.
     """
@@ -162,11 +164,11 @@ def _crop_colorbar(img: np.ndarray) -> np.ndarray:
 
 def _matches_cohort(filepath: Path, cohort: str) -> bool:
     """Determine which cohort a given filepath belongs to.
-    
+
     Args:
         filepath (Path): Path to a file.
         cohort (str): Cohort name to check against.
-        
+
     Returns:
         bool: True if the file belongs to the specified cohort, False otherwise.
     """
@@ -223,15 +225,15 @@ def filter_files_to_cohort(files: list, keep_ids: set | None, label: str = "subj
     return kept
 
 
-def load_and_average_hurst(hurst_dir: Path, cohorts: list, sessions: list = None,
-                           keep_ids: set = None) -> tuple:
+def load_and_average_hurst(hurst_dir: Path, cohorts: list, sessions: list | None = None,
+                           keep_ids: set | None = None) -> tuple:
     """Gets the mean H across subjects for the given cohort(s).
 
     Args:
         hurst_dir (Path): Directory containing per-subject *_hurst_results.csv files.
         cohorts (list): List of cohort names to include.
-        sessions (list): List of session strings (e.g. ["1", "2"]) to include. None includes all.
-        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        sessions (list | None): List of session strings (e.g. ["1", "2"]) to include. None includes all.
+        keep_ids (set | None): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
         tuple: The 1D numpy array of mean Hurst exponent per ROI and the
@@ -250,24 +252,24 @@ def load_and_average_hurst(hurst_dir: Path, cohorts: list, sessions: list = None
     # Check file existence
     if not files:
         raise FileNotFoundError(f"No hurst result CSVs found for cohorts {cohorts} in {hurst_dir}")
-    
+
     # Load and make sure file lengths are consistent
     all_H = [pd.read_csv(f, header=None).values.flatten() for f in files]
     lengths = {len(h) for h in all_H}
     if len(lengths) > 1:
         raise ValueError(f"Hurst result files have inconsistent ROI counts: {lengths}. Check for mixed atlas versions.")
-    
+
     print(f"  Averaging Hurst exponents across {len(all_H)} subjects ({', '.join(cohorts)}).")
     return np.nanmean(all_H, axis=0), len(all_H)
 
 
-def load_harmonized_hurst(dataset_path: Path, cohorts: list, keep_ids: set = None) -> tuple:
+def load_harmonized_hurst(dataset_path: Path, cohorts: list, keep_ids: set | None = None) -> tuple:
     """Gets the mean harmonized (combat) H across subjects for the given cohort(s).
 
     Args:
         dataset_path (Path): Compiled dataset holding the harmonized hurst_dk columns.
         cohorts (list): List of cohort names to include.
-        keep_ids (set): Restrict to these subject IDs. None keeps all.
+        keep_ids (set | None): Restrict to these subject IDs. None keeps all.
 
     Returns:
         tuple: The 1D numpy array of mean Hurst exponent per ROI and the
@@ -292,26 +294,26 @@ def plot_hurst_surface(
     hurst_dir: Path,
     output_dir: Path,
     cohorts: list,
-    sessions: list = None,
-    vmin: float = None,
-    vmax: float = None,
+    sessions: list | None = None,
+    vmin: float | None = None,
+    vmax: float | None = None,
     cmap: str = CMAP,
     cortical_atlas: str = "aparc",
     style: str = STYLE,
-    include_subcortical: bool = None,
-    keep_ids: set = None,
+    include_subcortical: bool | None = None,
+    keep_ids: set | None = None,
 ) -> plt.Figure:
     """Plot mean Hurst exponent per ROI on the brain surface.
 
     Args:
         hurst_dir (Path): Directory containing per-subject *_hurst_results.csv files.
         output_dir (Path): Directory where the output PNG is saved.
-        sessions (list): List of session strings (e.g. ["1"]) to include. None includes all.
+        sessions (list | None): List of session strings (e.g. ["1"]) to include. None includes all.
         vmin/vmax:      Colormap range. Defaults to the min/max of the rendered ROIs.
         cmap (str): Matplotlib colormap name.
         cortical_atlas (str): yabplot atlas identifier.
         style (str): yabplot rendering style.
-        keep_ids (set): Restrict to these subject IDs (final_cohort_ids). None keeps all.
+        keep_ids (set | None): Restrict to these subject IDs (final_cohort_ids). None keeps all.
 
     Returns:
         plt.Figure: Matplotlib figure.
@@ -362,16 +364,16 @@ def plot_hurst_surface(
     if unexpected_missing:
         raise ValueError(f"Cortical region name mismatch — {len(unexpected_missing)} unexpected regions not found: {unexpected_missing[:5]}{'...' if len(unexpected_missing) > 5 else ''}")
 
-    shared_cort_kw = dict(
-        data=cortical_data,
-        atlas=cortical_atlas,
-        vminmax=[vmin, vmax],
-        cmap=colormap,
-        bmesh="midthickness",
-        figsize=(6, 6),
-        style=style,
-        display_type="object",
-    )
+    shared_cort_kw = {
+        "data":         cortical_data,
+        "atlas":        cortical_atlas,
+        "vminmax":      [vmin, vmax],
+        "cmap":         colormap,
+        "bmesh":        "midthickness",
+        "figsize":      (6, 6),
+        "style":        style,
+        "display_type": "object",
+    }
 
     views    = ["left_lateral", "left_medial", "right_medial", "right_lateral"]
     all_arrs = []
@@ -393,17 +395,17 @@ def plot_hurst_surface(
             missing = [r for r in yab_subcortical_regions if r not in roi_hurst]
             raise ValueError(f"Subcortical region name mismatch — {len(missing)} regions not found: {missing[:5]}{'...' if len(missing) > 5 else ''}")
 
-        shared_sub_kw = dict(
-            data=subcortical_data,
-            atlas="aseg",
-            vminmax=[vmin, vmax],
-            cmap=colormap,
-            figsize=(6, 6),
-            style=style,
-            bmesh_color="lightgray",
-            bmesh_alpha=0.15,
-            display_type="object",
-        )
+        shared_sub_kw = {
+            "data":         subcortical_data,
+            "atlas":        "aseg",
+            "vminmax":      [vmin, vmax],
+            "cmap":         colormap,
+            "figsize":      (6, 6),
+            "style":        style,
+            "bmesh_color":  "lightgray",
+            "bmesh_alpha":  0.15,
+            "display_type": "object",
+        }
 
         for view in ["left_lateral", "superior", "right_lateral"]:
             png = temp_path / f"hurst_subcortical_{view}.png"

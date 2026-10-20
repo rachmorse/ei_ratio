@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Drops the SUVR values that QC or anti amyloid treatment exclude, then refits SUVR change.
 
 Run pet_qc_flags.py first to build the exclusion table. The compiled dataset is
@@ -127,7 +126,7 @@ def refit_change(df: pd.DataFrame) -> pd.DataFrame:
             present = np.isfinite(suvr)
             lost    = False
 
-            # A partial pass keeps DK ROIs so ROIs within a subject can be averaged over a 
+            # A partial pass keeps DK ROIs so ROIs within a subject can be averaged over a
             # different number of scans. Each set of ROIs is fitted on the correct scans
             for kept in np.unique(present, axis=1).T:
                 idx  = [i for i, roi in enumerate(present.T) if np.array_equal(roi, kept)]

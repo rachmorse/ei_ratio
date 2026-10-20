@@ -55,7 +55,8 @@ def process_subject(csv_file: Path, atlas: str, ses_dir: str, out_file: Path) ->
 
     # Check if output file already exists and has expected number of rows
     if out_file.exists():
-        actual_rows = sum(1 for _ in open(out_file))
+        with open(out_file) as f:
+            actual_rows = sum(1 for _ in f)
         if actual_rows >= EXPECTED_ROWS[atlas]:
             print(f'  Skipping {subj} (already done)')
             return
@@ -77,7 +78,7 @@ def process_subject(csv_file: Path, atlas: str, ses_dir: str, out_file: Path) ->
         # fval = likelihood score for the fitted d (lower = better fit)
         # Rep. = number of iterations for the optimizer to converge on d
     result = subprocess.run(
-        ['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd]
+        ['matlab', '-nodisplay', '-nosplash', '-batch', matlab_cmd], check=False
     )
 
     if result.returncode != 0:
@@ -87,9 +88,9 @@ def process_subject(csv_file: Path, atlas: str, ses_dir: str, out_file: Path) ->
 def main():
     for atlas in ATLASES:
         for ses in SESSIONS:
-            timeseries_dir  = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/timeseries/".format(atlas=atlas))
-            timeseries_file = 'ses-0{ses}/*_ses-0{ses}_{atlas}_timeseries.csv'.format(ses=ses, atlas=atlas)
-            output_dir      = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/hurst_exponent/".format(atlas=atlas))
+            timeseries_dir  = Path(ROOT + f"hurst_exponent/data/{atlas}/native_space/timeseries/")
+            timeseries_file = f'ses-0{ses}/*_ses-0{ses}_{atlas}_timeseries.csv'
+            output_dir      = Path(ROOT + f"hurst_exponent/data/{atlas}/native_space/hurst_exponent/")
 
             print(f"\n=== Atlas: {atlas}, Session: {ses} ===")
             print(f"ROOT:       {ROOT}")

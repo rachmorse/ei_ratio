@@ -176,7 +176,7 @@ def write_dataset_description(facts: dict, subject: str) -> None:
         if DOC_FILE.exists():
             try:
                 doc = json.loads(DOC_FILE.read_text())
-            except Exception:
+            except (OSError, ValueError):
                 doc = None
         # Config changed since the existing doc: archive it and start fresh
         if doc is not None and doc.get("ConfigSignature") != signature:
@@ -259,7 +259,7 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
         env.pop("DISPLAY", None)
         print(f"=== {subject} ({row['cohort']}) running CONN denoise ===")
         with open(log_path, "w") as log:
-            result = subprocess.run(args, stdout=log, stderr=subprocess.STDOUT, env=env)
+            result = subprocess.run(args, check=False, stdout=log, stderr=subprocess.STDOUT, env=env)
         if result.returncode != 0 or not pathfile.exists():
             raise RuntimeError(f"{subject}: MATLAB failed, see {log_path}")
 

@@ -2,7 +2,8 @@ import random
 import re
 import sys
 from pathlib import Path
-from typing import Literal, Union
+from typing import Literal
+
 import numpy as np
 import pandas as pd
 
@@ -11,7 +12,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pet_suvr"))
 from compile_dataset import MULTISTUDY_CSV, OUTPUT, build_demo_lookup
 from compute_suvr_change import _compute_annual_change
-
 
 # Configure
 COHORTS: list[Literal["adni", "bacs"]] = ["adni", "bacs"]
@@ -91,10 +91,10 @@ def visit_series(demo_row: pd.Series, visit_cols: list) -> list:
 
 
 def mmse_at_fmri(demo_row: pd.Series, fmri_date, visit_cols: list) -> dict:
-    """Finds the baseline MMSE, keeps every subsequent MMSEvisit, and fits a slope.
+    """Finds the baseline MMSE, keeps every subsequent MMSE visit, and fits a slope.
 
-    Baseline is the MMSE closest to the fMRI date, within MMSE_MAX_DAYS. 
-    Visits more than MMSE_MAX_DAYS before baseline are dropped. The slope 
+    Baseline is the MMSE closest to the fMRI date, within MMSE_MAX_DAYS.
+    Visits more than MMSE_MAX_DAYS before baseline are dropped. The slope
     is the OLS fit of MMSE on time in years from baseline, using the same
     fit as the SUVR change.
 
@@ -126,7 +126,7 @@ def mmse_at_fmri(demo_row: pd.Series, fmri_date, visit_cols: list) -> dict:
     times  = np.array([0.0]      + [(date - bl_date).days / 365.25 for date, _ in followups])
     scores = np.array([bl_score] + [score for _, score in followups])
 
-    # Filter slope to only be calculated on subs with >2 visits with one later than baseline 
+    # Filter slope to only be calculated on subs with >=2 visits with one later than baseline
     can_fit = len(scores) >= MIN_VISITS and np.ptp(times) > 0
 
     result = {
@@ -267,11 +267,11 @@ def add_mmse(dataset_path: Path) -> pd.DataFrame:
     return df
 
 
-def main(dataset_path: Union[str, Path]) -> None:
+def main(dataset_path: str | Path) -> None:
     """Adds baseline MMSE, follow-up visits, and MMSE slope to the compiled dataset.
 
     Args:
-        dataset_path (Union[str, Path]): Path to the compiled dataset CSV.
+        dataset_path (str | Path): Path to the compiled dataset CSV.
     """
     dataset_path = Path(dataset_path)
     if not dataset_path.exists():
