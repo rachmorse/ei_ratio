@@ -32,10 +32,10 @@ BACS_AMYLOID    = SQUID / "bacs/csv_tracer_formatted/PIB-SUVR/LONI_BACS_PIB-SUVR
 BACS_AMYLOID_QC = SQUID / "bacs/csv_tracer_formatted/PIB-DVR/LONI_BACS_PIB-DVR_2026-04-07.csv"
 
 
-AMYLOID_MAX_DAYS = 365              # Maximum days between fMRI and amyloid scan to report status (else NaN)
-AMYLOID_QC_PASS  = [2, 1]           # Pass or partial pass for QC
-AMYLOID_VALUES   = {                # PET core column: dataset column
-    "AMYLOID_STATUS": "amyloid_status",
+AMYLOID_MAX_DAYS  = 365             # Maximum days between fMRI and amyloid scan to report status (else NaN)
+AMYLOID_QC_PASS   = [2, 1]          # Pass or partial pass for QC
+AMYLOID_CL_CUTOFF = 18              # Centiloids above this are amyloid positive (Blazhenets et al., 2026, JAMA)
+AMYLOID_VALUES    = {               # PET core column: dataset column
     "CENTILOIDS":     "amyloid_centiloids",
 }
 N_ROIS = {                          # Number of expected ROIs per atlas
@@ -107,11 +107,24 @@ def load_adni_fmri_meta(path: Path) -> pd.DataFrame:
     return df.drop_duplicates("SID").set_index("SID")
 
 
+def amyloid_positive(centiloids: pd.Series) -> pd.Series:
+    """Classifies amyloid status from centiloids using AMYLOID_CL_CUTOFF.
+
+    Args:
+        centiloids (pd.Series): Centiloid value of each scan.
+
+    Returns:
+        pd.Series: 1.0 above the cutoff, 0.0 at or below it, and NaN where the
+            centiloid value is missing.
+    """
+    return (centiloids > AMYLOID_CL_CUTOFF).astype(float).where(centiloids.notna())
+
+
 def load_amyloid(apply_qc: bool = True) -> pd.DataFrame:
     """Loads the amyloid scans in both cohorts that passed QC.
 
     BACS values come from the PIB SUVR export and its QC flag from the PIB DVR
-    export.
+    export. Amyloid status is derived from centiloids with amyloid_positive.
 
     Args:
         apply_qc (bool): Drop the scans that failed QC. False keeps every scan
@@ -135,6 +148,7 @@ def load_amyloid(apply_qc: bool = True) -> pd.DataFrame:
         amy = amy[amy["qc_flag"].isin(AMYLOID_QC_PASS) | amy["qc_flag"].isna()]
 
     amy = amy.rename(columns=AMYLOID_VALUES)
+    amy["amyloid_status"] = amyloid_positive(amy["amyloid_centiloids"])
     amy["amyloid_date"] = pd.to_datetime(amy["SCANDATE"])
     return amy
 
@@ -153,7 +167,7 @@ def amyloid_at_fmri(scans: pd.DataFrame, subject: str, fmri_date) -> pd.Series:
         pd.Series: Amyloid status, centiloids, and amyloid_days_from_fmri, all
             NaN if no passing scan falls within AMYLOID_MAX_DAYS.
     """
-    fields = [*AMYLOID_VALUES.values(), "amyloid_days_from_fmri"]
+    fields = ["amyloid_status", *AMYLOID_VALUES.values(), "amyloid_days_from_fmri"]
     if not fmri_date:
         return pd.Series(np.nan, index=fields)
 
