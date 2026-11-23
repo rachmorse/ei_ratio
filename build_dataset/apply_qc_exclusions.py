@@ -1,4 +1,4 @@
-"""Drops the SUVR values that QC or anti amyloid treatment exclude, then refits SUVR change.
+"""Applies the tau PET QC exclusions then refits SUVR change and its follow-up covariates.
 
 Run pet_qc_flags.py first to build the exclusion table. The compiled dataset is
 rewritten in place, so this is the last step of the compile pipeline and must be
@@ -32,6 +32,12 @@ PARTIAL_KEEP_DK = [5, 6, 8, 14, 15, 39, 40, 42, 48, 49]
 # Change needs at least two surviving scans
 MIN_SESSIONS = 2
 
+# Covariate column stems (e.g. suvr_change_dk_14 -> pet_followup_yrs_dk_14)
+# This is needed because a sub can partially pass QC meaning only certain region in the meta temp area pass
+CHANGE_STEM   = "suvr_change"
+FOLLOWUP_STEM = "pet_followup_yrs"
+VISITS_STEM   = "pet_n_visits"
+
 
 def match(df: pd.DataFrame, prefix: str) -> list[str]:
     """Finds the dataset columns belonging to one SUVR family.
@@ -44,6 +50,19 @@ def match(df: pd.DataFrame, prefix: str) -> list[str]:
         list[str]: Matching column names, in dataset order.
     """
     return [c for c in df.columns if c.startswith(prefix)]
+
+
+def slope_covariate(change_col: str, stem: str) -> str:
+    """Names the follow-up or visits column of one change column.
+
+    Args:
+        change_col (str): A SUVR change column.
+        stem (str): FOLLOWUP_STEM or VISITS_STEM.
+
+    Returns:
+        str: The covariate column name.
+    """
+    return stem + change_col.removeprefix(CHANGE_STEM)
 
 
 def key(df: pd.DataFrame) -> pd.Series:
@@ -70,6 +89,27 @@ def years(sub: pd.DataFrame) -> np.ndarray:
     # The time column is rounded which shifts the refitted slopes
     dates = pd.to_datetime(sub["pet_date"])
     return ((dates - dates.min()).dt.days / 365.25).to_numpy()
+
+
+def drop_unreviewed(df: pd.DataFrame, flags: pd.DataFrame) -> pd.DataFrame:
+    """Removes scans with no QC record, freezing the data at the QC export date.
+
+    Args:
+        df (pd.DataFrame): Compiled dataset, one row per scan.
+        flags (pd.DataFrame): Exclusion table from pet_qc_flags.py.
+
+    Returns:
+        pd.DataFrame: The dataset without the unrated scans.
+
+    Raises:
+        ValueError: If an unrated scan is a baseline scan.
+    """
+    unrated = key(df).isin(set(key(flags[flags["qc_flag"].isna()])))
+    baseline = unrated & (df["timepoint"] == 1)
+    if baseline.any():
+        raise ValueError(f"Baseline scans have no QC record: {df.loc[baseline, 'id'].tolist()}")
+    print(f"  removed {unrated.sum()} scans with no QC record")
+    return df[~unrated].reset_index(drop=True)
 
 
 def apply_drops(df: pd.DataFrame, flags: pd.DataFrame) -> pd.DataFrame:
@@ -105,15 +145,19 @@ def apply_drops(df: pd.DataFrame, flags: pd.DataFrame) -> pd.DataFrame:
 
 
 def refit_change(df: pd.DataFrame) -> pd.DataFrame:
-    """Refits annual SUVR change per subject from the scans that survived.
+    """Refits annual SUVR change, follow-up, and visits per subject from the surviving scans.
 
     Args:
         df (pd.DataFrame): Compiled dataset with the excluded SUVR already blanked.
 
     Returns:
-        pd.DataFrame: The dataset with every SUVR change column refitted.
+        pd.DataFrame: The dataset with the change, follow-up and visits columns refitted.
     """
-    df = df.copy()
+    change_all = [c for _, prefix, _ in FAMILIES.values() for c in match(df, prefix)]
+    covariates = {slope_covariate(c, stem): np.nan
+                  for c in change_all for stem in (FOLLOWUP_STEM, VISITS_STEM)}
+    df = pd.concat([df.drop(columns=[c for c in covariates if c in df.columns]),
+                    pd.DataFrame(covariates, index=df.index)], axis=1)
 
     for name, (suvr_prefix, change_prefix, _) in FAMILIES.items():
         suvr_cols   = match(df, suvr_prefix)
@@ -129,14 +173,18 @@ def refit_change(df: pd.DataFrame) -> pd.DataFrame:
             # A partial pass keeps DK ROIs so ROIs within a subject can be averaged over a
             # different number of scans. Each set of ROIs is fitted on the correct scans
             for kept in np.unique(present, axis=1).T:
-                idx  = [i for i, roi in enumerate(present.T) if np.array_equal(roi, kept)]
-                cols = [change_cols[i] for i in idx]
+                idx      = [i for i, roi in enumerate(present.T) if np.array_equal(roi, kept)]
+                cols     = [change_cols[i] for i in idx]
+                followup = [slope_covariate(c, FOLLOWUP_STEM) for c in cols]
+                visits   = [slope_covariate(c, VISITS_STEM) for c in cols]
                 if kept.sum() < MIN_SESSIONS:
-                    df.loc[sub.index, cols] = np.nan
+                    df.loc[sub.index, cols + followup + visits] = np.nan
                     lost = True
                     continue
                 df.loc[sub.index, cols] = _compute_annual_change(
                     times[kept], suvr[np.ix_(kept, idx)])
+                df.loc[sub.index, followup] = times[kept].max() - times[kept].min()
+                df.loc[sub.index, visits]   = kept.sum()
             dropped += lost
 
         print(f"  {name}: refitted, {dropped} subjects have too few scans for a slope")
@@ -174,8 +222,10 @@ def main() -> None:
     flags = pd.read_csv(FLAG_FILE, low_memory=False)
 
     print(f"Loaded {len(df)} scans and {len(flags)} flagged scans")
+    print("\nRemoving scans with no QC record")
+    clean = drop_unreviewed(df, flags)
     print("\nDropping excluded SUVR")
-    clean = apply_drops(df, flags)
+    clean = apply_drops(clean, flags)
     print("\nRefitting change")
     clean = refit_change(clean)
     report(df, clean)
