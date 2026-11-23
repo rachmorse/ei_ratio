@@ -389,26 +389,28 @@ include_graphics(asset("figures/tau_change_scatter_meta.png"))
 ```{r meta-jn, include=FALSE}
 # Johnson-Neyman needs the fitted model so refit each interaction in raw units here
 d <- read.csv(DATA, stringsAsFactors = FALSE)
-d$pet_followup_yrs <- ave(d$time, d$id, FUN = max)
-d$pet_n_visits <- ave(d$time, d$id, FUN = length)
 d <- d[d$timepoint == 1, ]
 # Bilateral middle temporal gyrus outcome
 d$suvr_change_mtg <- rowMeans(d[, c("suvr_change_dk_14", "suvr_change_dk_48")], na.rm = TRUE)
 
 jn_fit <- lm(suvr_change_meta_temporal ~ hurst_meta_temporal_hemi * suvr_meta_temporal +
-               amyloid_centiloids + age_at_fmri + edu + mean_fd + pet_followup_yrs +
-               pet_n_visits + diagnosis + sex + cohort, data = d)
+               amyloid_centiloids + age_at_fmri + edu + mean_fd +
+               pet_followup_yrs_meta_temporal + pet_n_visits_meta_temporal +
+               diagnosis + sex + cohort, data = d)
 jn_mtg_fit <- lm(suvr_change_mtg ~ hurst_meta_temporal_no_middle_temporal_hemi *
                    suvr_meta_temporal_no_middle_temporal +
-                   amyloid_centiloids + age_at_fmri + edu + mean_fd + pet_followup_yrs +
-                   pet_n_visits + diagnosis + sex + cohort, data = d)
+                   amyloid_centiloids + age_at_fmri + edu + mean_fd +
+                   pet_followup_yrs_dk_14 + pet_n_visits_dk_14 +
+                   diagnosis + sex + cohort, data = d)
 jn_amy_fit <- lm(suvr_change_meta_temporal ~ hurst_meta_temporal_hemi * amyloid_centiloids +
-                   suvr_meta_temporal + age_at_fmri + edu + mean_fd + pet_followup_yrs +
-                   pet_n_visits + diagnosis + sex + cohort, data = d)
+                   suvr_meta_temporal + age_at_fmri + edu + mean_fd +
+                   pet_followup_yrs_meta_temporal + pet_n_visits_meta_temporal +
+                   diagnosis + sex + cohort, data = d)
 jn_amy_mtg_fit <- lm(suvr_change_mtg ~ hurst_meta_temporal_no_middle_temporal_hemi *
                        amyloid_centiloids +
                        suvr_meta_temporal_no_middle_temporal + age_at_fmri + edu + mean_fd +
-                       pet_followup_yrs + pet_n_visits + diagnosis + sex + cohort, data = d)
+                       pet_followup_yrs_dk_14 + pet_n_visits_dk_14 +
+                       diagnosis + sex + cohort, data = d)
 
 jn_cut     <- johnson_neyman(jn_fit, pred = "suvr_meta_temporal",
                              modx = "hurst_meta_temporal_hemi", plot = FALSE)$bounds[[1]]
