@@ -125,7 +125,7 @@ def main() -> None:
         pd.to_datetime(scans["pet_date"]) > scans["tx_start"])
 
     # A partial pass only affects the whole brain atlases, a fail or treatment affects all ROIs.
-    # Scans still unreviewed or missing from the export are excluded the same way as a fail
+    # Scans missing from the export have no QC record and apply_qc_exclusions.py removes them
     scans["drop_all"]   = scans["treated"] | ~scans["qc_flag"].isin([2, 1])
     scans["drop_atlas"] = scans["drop_all"] | (scans["qc_flag"] == 1)
 

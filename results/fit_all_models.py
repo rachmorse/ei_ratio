@@ -337,12 +337,31 @@ def read_dataset() -> pd.DataFrame:
 def _read_base() -> pd.DataFrame:
     """Reads DATA_PATH once and builds the baseline frame, cached across calls."""
     df = read_dataset()
-    span    = df.groupby("id")["time"].max()
-    n_scans = df.groupby("id").size()
     base = df[df["timepoint"] == 1].copy()
-    # NaN for single-scan subjects, which drops them from every slope model
-    base[PET_FOLLOWUP] = base["id"].map(span).where(lambda s: s > 0)
-    base[PET_N_VISITS] = base["id"].map(n_scans).where(base[PET_FOLLOWUP].notna())
+    return slope_covariates(base, ["suvr_change_meta_temporal"])
+
+
+def slope_covariates(base: pd.DataFrame, change_cols: list) -> pd.DataFrame:
+    """Sets the follow-up and visits covariates to those of the scans behind a change outcome.
+    Takes into consideration partial QC pass, where the number of scans for one ROI may be 
+    different than the number of scans for another ROI.
+
+    Args:
+        base (pd.DataFrame): Baseline-row data frame.
+        change_cols (list): The change column(s) the outcome is built from.
+
+    Returns:
+        pd.DataFrame: A copy of base with PET_FOLLOWUP and PET_N_VISITS replaced.
+
+    Raises:
+        ValueError: If the change columns were fit on different scans.
+    """
+    base = base.copy()
+    for stem in (PET_FOLLOWUP, PET_N_VISITS):
+        values = base[[stem + c.removeprefix("suvr_change") for c in change_cols]].to_numpy()
+        if not np.allclose(values, values[:, [0]], equal_nan=True):
+            raise ValueError(f"{change_cols} were fit on different scans")
+        base[stem] = values[:, 0]
     return base
 
 
@@ -398,6 +417,8 @@ def fit_roi(base: pd.DataFrame, roi: dict, atlas: str, outcome: str, terms: str,
         "baseline_tau": f"suvr_{atlas}_{roi['outcome_index']}",
         "H":            f"hurst_{atlas}_{roi['predictor_index']}",
     }
+    if outcome == "suvr_change":
+        base = slope_covariates(base, [col["suvr_change"]])
     term_vars = re.findall(r"[A-Za-z_][A-Za-z0-9_]*", terms)
     src = {"y": col[outcome], **{v: col[v] for v in term_vars}}
     extra = OUTCOME_COVARS.get(outcome, [])
@@ -666,7 +687,7 @@ def mtg_base(base: pd.DataFrame = None) -> pd.DataFrame:
 
     The predictors become tau and Hurst exponent in the meta temporal ROI built without the
     middle temporal gyrus, and the outcome becomes bilateral middle temporal tau change, the
-    unweighted mean of the two hemispheres.
+    unweighted mean of the two hemispheres with the follow-up covariates of its scans.
 
     Args:
         base (pd.DataFrame): Baseline-row data frame, defaults to the whole baseline sample.
@@ -674,7 +695,7 @@ def mtg_base(base: pd.DataFrame = None) -> pd.DataFrame:
     Returns:
         pd.DataFrame: The baseline rows with the outcome and predictor columns replaced.
     """
-    base = (load_base() if base is None else base).copy()
+    base = slope_covariates(load_base() if base is None else base, MTG_CHANGE_COLS)
     base[META_HURST]                  = base[MTG_HURST]
     base["suvr_meta_temporal"]        = base[MTG_SUVR]
     base["suvr_change_meta_temporal"] = base[MTG_CHANGE_COLS].mean(axis=1)
