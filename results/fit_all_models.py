@@ -343,7 +343,7 @@ def _read_base() -> pd.DataFrame:
 
 def slope_covariates(base: pd.DataFrame, change_cols: list) -> pd.DataFrame:
     """Sets the follow-up and visits covariates to those of the scans behind a change outcome.
-    Takes into consideration partial QC pass, where the number of scans for one ROI may be 
+    Takes into consideration partial QC pass, where the number of scans for one ROI may be
     different than the number of scans for another ROI.
 
     Args:
