@@ -3,6 +3,7 @@ import os
 os.environ["VTK_DEFAULT_RENDER_WINDOW_BACKEND"] = "egl"
 import sys
 import numpy as np
+import pandas as pd
 import matplotlib.pyplot as plt
 import matplotlib.cm as cm
 import matplotlib.ticker as mticker
@@ -17,13 +18,12 @@ import shutil
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "fmri_hurst"))
 from plot_hurst_brain import (
     ATLAS_YABPLOT,
+    COMPILED_DATASET,
     DK_ATLAS_FILE,
     dk_roi_names,
     _trim_whitespace,
     _crop_colorbar,
-    _matches_cohort,
     final_cohort_ids,
-    filter_files_to_cohort,
 )
 
 # Configure
@@ -39,97 +39,53 @@ CMAP     = "OrRd"               # Colormap for the cortical surface and colorbar
 SHARED_SCALE = False            # True: use one colorbar spanning every cohort
 
 ROOT = "/home/jagust/rmorse/Desktop/"
-SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/")
 OUTPUT_DIR    = Path(ROOT + "hurst_exponent/figures/")
 
 
-def load_and_average_change(suvr_dir: Path, atlas: str, cohorts: list[str],
-                            keep_ids: set[str] | None = None) -> tuple[np.ndarray, int]:
-    """Loads and averages annual SUVR change per ROI from per-subject change CSVs.
+def load_roi_means(cohorts: list[str], change: bool = False,
+                   sessions: list[str] | None = None,
+                   keep_ids: set[str] | None = None) -> tuple[np.ndarray, int]:
+    """Averages SUVR or annual SUVR change per DK ROI from the compiled dataset.
 
-    Change CSVs are single-row files produced by compute_suvr_change.py,
-    saved as {subject}_{atlas}_suvr_change.csv in the suvr_dir root.
+    Reads the compiled dataset rather than the per-subject CSVs so the tau PET QC
+    applies: partial pass ROIs are NaN and change is refitted on the surviving scans.
 
     Args:
-        suvr_dir (Path): Root suvr directory containing the change CSVs.
-        atlas (str): Atlas name (e.g., 'desikan_killiany').
         cohorts (list[str]): List of cohort names to include.
+        change (bool): If True, average annual SUVR change. If False, average SUVR.
+        sessions (list[str] | None): List of session strings (e.g. ["1"]).
+            None includes all. Mean SUVR mode only.
         keep_ids (set[str] | None): Restrict to these subject IDs (final_cohort_ids).
             None keeps all.
 
     Returns:
-        tuple[np.ndarray, int]: The 1D numpy array of mean annual SUVR change per
-            ROI and the number of subjects averaged.
+        tuple[np.ndarray, int]: The 1D numpy array of the mean per ROI and the
+            number of subjects (change) or subject-sessions (SUVR) with any ROI left.
     """
-    files = [
-        f for f in sorted(Path(suvr_dir).glob(f"*_{atlas}_suvr_change.csv"))
-        if any(_matches_cohort(f, c) for c in cohorts)
-    ]
-    files = filter_files_to_cohort(files, keep_ids)
+    df = pd.read_csv(COMPILED_DATASET, low_memory=False)
+    df = df[df["cohort"].isin(cohorts)]
+    if keep_ids is not None:
+        df = df[df["id"].astype(str).isin(keep_ids)]
 
-    if not files:
-        raise FileNotFoundError(
-            f"No change CSVs found for cohorts {cohorts} in {suvr_dir}. "
-            f"Run compute_suvr_change.py first."
-        )
+    # Change is repeated on every scan row, so keep one row per subject
+    if change:
+        df = df[df["timepoint"] == 1]
+    elif sessions is not None:
+        df = df[df["timepoint"].astype(str).isin(sessions)]
 
-    all_change = [np.loadtxt(f, delimiter=",").flatten() for f in files]
-    lengths = {len(c) for c in all_change}
-    if len(lengths) > 1:
-        raise ValueError(f"Change files have inconsistent ROI counts: {lengths}")
+    prefix = "suvr_change_dk_" if change else "suvr_dk_"
+    values = df[[c for c in df.columns if c.startswith(prefix)]].to_numpy(dtype=float)
+    values = values[np.isfinite(values).any(axis=1)]
+    label  = "annual change" if change else "SUVR"
 
-    # Native atlases can drop a parcel, so change CSVs may contain NaN. Average
-    # per ROI with nanmean so a missing parcel in one subject doesn't void the ROI
-    mean_change = np.nanmean(all_change, axis=0)
-    print(f"  Averaging annual change across {len(all_change)} subjects ({', '.join(cohorts)}).")
-    print(f"  Mean change: {np.nanmean(mean_change):.4f}/yr, range: {np.nanmin(mean_change):.4f}–{np.nanmax(mean_change):.4f}/yr")
-    return mean_change, len(all_change)
+    if not len(values):
+        raise ValueError(f"No {label} found for cohorts {cohorts} in {COMPILED_DATASET}")
 
-
-def load_and_average_suvr(suvr_dir: Path, atlas: str, cohorts: list[str],
-                          sessions: list[str] | None = None,
-                          keep_ids: set[str] | None = None) -> tuple[np.ndarray, int]:
-    """Loads and averages SUVR per ROI from per-subject CSVs.
-
-    Each CSV is a single-row file (1 × n_rois) produced by extract_suvr.py.
-
-    Args:
-        suvr_dir (Path): Root suvr directory (contains ses-0N subdirectories).
-        atlas (str): Atlas name (e.g., 'desikan_killiany').
-        cohorts (list[str]): List of cohort names to include.
-        sessions (list[str] | None): List of session strings (e.g. ["1", "2"]).
-            None includes all.
-        keep_ids (set[str] | None): Restrict to these subject IDs (final_cohort_ids).
-            None keeps all.
-
-    Returns:
-        tuple[np.ndarray, int]: The 1D numpy array of mean SUVR per ROI and the
-            number of subject-sessions averaged.
-    """
-    all_files = []
-    for ses_dir in sorted(Path(suvr_dir).glob("ses-0*")):
-        ses = ses_dir.name.replace("ses-0", "")
-        if sessions is not None and ses not in sessions:
-            continue
-        all_files.extend(sorted(ses_dir.glob(f"*_{atlas}_suvr.csv")))
-
-    files = [f for f in all_files if any(_matches_cohort(f, c) for c in cohorts)]
-    files = filter_files_to_cohort(files, keep_ids)
-
-    if not files:
-        raise FileNotFoundError(
-            f"No SUVR CSVs found for cohorts {cohorts} in {suvr_dir}"
-        )
-
-    all_suvr = [np.loadtxt(f, delimiter=",").flatten() for f in files]
-    lengths = {len(s) for s in all_suvr}
-    if len(lengths) > 1:
-        raise ValueError(f"SUVR files have inconsistent ROI counts: {lengths}")
-
-    mean_suvr = np.nanmean(all_suvr, axis=0)
-    print(f"  Averaging SUVR across {len(all_suvr)} subject-sessions ({', '.join(cohorts)}).")
-    print(f"  Mean SUVR: {np.nanmean(mean_suvr):.3f}, range: {np.nanmin(mean_suvr):.3f}–{np.nanmax(mean_suvr):.3f}")
-    return mean_suvr, len(all_suvr)
+    # Partial passes leave NaN outside the meta temporal ROIs, so average per ROI
+    mean_vals = np.nanmean(values, axis=0)
+    print(f"  Averaging {label} across {len(values)} rows ({', '.join(cohorts)}).")
+    print(f"  Mean {label}: {np.nanmean(mean_vals):.4f}, range: {np.nanmin(mean_vals):.4f}–{np.nanmax(mean_vals):.4f}")
+    return mean_vals, len(values)
 
 
 def plot_suvr_surface(
@@ -152,8 +108,7 @@ def plot_suvr_surface(
         atlas (str): Atlas identifier ('desikan_killiany').
         sessions (list[str] | None): List of session strings (e.g. ["1"]).
             None includes all.
-        change (bool): If True, plot annual SUVR change (from compute_suvr_change.py
-                    output) instead of mean SUVR.
+        change (bool): If True, plot annual SUVR change instead of mean SUVR.
         vmin (float | None): Colormap min. None uses the data min.
         vmax (float | None): Colormap max. None uses the data max.
         cmap (str): Matplotlib colormap name.
@@ -166,19 +121,12 @@ def plot_suvr_surface(
     """
     cortical_atlas = ATLAS_YABPLOT[atlas]
 
-    suvr_dir        = Path(str(SUVR_BASE_DIR).format(atlas=atlas))
-    change_dir      = suvr_dir / "change"
-
     if atlas == "desikan_killiany":
         roi_names = dk_roi_names(DK_ATLAS_FILE)
     else:
         roi_names = list(yab.get_atlas_regions(atlas=cortical_atlas, category="cortical"))
 
-    # Load either annual change or mean SUVR (both from per-subject CSVs)
-    if change:
-        mean_suvr, n_sub = load_and_average_change(change_dir, atlas, cohorts, keep_ids=keep_ids)
-    else:
-        mean_suvr, n_sub = load_and_average_suvr(suvr_dir, atlas, cohorts, sessions, keep_ids=keep_ids)
+    mean_suvr, n_sub = load_roi_means(cohorts, change, sessions, keep_ids=keep_ids)
 
     colormap = plt.colormaps[cmap]
 
@@ -288,7 +236,7 @@ def plot_suvr_surface(
     return fig
 
 
-def shared_range(atlas: str, cohorts: list[str], change: bool = False,
+def shared_range(cohorts: list[str], change: bool = False,
                  sessions: list[str] | None = None,
                  keep_ids: set[str] | None = None) -> tuple[float, float]:
     """Combined (vmin, vmax) across cohorts, for a colorbar shared between cohort figures.
@@ -298,7 +246,6 @@ def shared_range(atlas: str, cohorts: list[str], change: bool = False,
     same data as the figure being plotted, so change and mean SUVR are not mixed.
 
     Args:
-        atlas (str): Atlas name (e.g., 'desikan_killiany').
         cohorts (list[str]): List of cohort names to span (e.g., ['adni', 'bacs']).
         change (bool): If True, span annual SUVR change. If False, span mean SUVR.
         sessions (list[str] | None): List of session strings (e.g. ["1"]).
@@ -309,13 +256,9 @@ def shared_range(atlas: str, cohorts: list[str], change: bool = False,
     Returns:
         tuple[float, float]: (vmin, vmax) tuple.
     """
-    suvr_dir = Path(str(SUVR_BASE_DIR).format(atlas=atlas))
     vmins, vmaxs = [], []
     for cohort in cohorts:
-        if change:
-            m, _ = load_and_average_change(suvr_dir / "change", atlas, [cohort], keep_ids=keep_ids)
-        else:
-            m, _ = load_and_average_suvr(suvr_dir, atlas, [cohort], sessions, keep_ids=keep_ids)
+        m, _ = load_roi_means([cohort], change, sessions, keep_ids=keep_ids)
         vmins.append(float(np.nanmin(m)))
         vmaxs.append(float(np.nanmax(m)))
     return min(vmins), max(vmaxs)
@@ -331,7 +274,7 @@ if __name__ == "__main__":
         # SHARED_SCALE takes the min/max across cohorts
         atlas_vmin, atlas_vmax = vmin, vmax
         if SHARED_SCALE and (vmin is None or vmax is None):
-            span_vmin, span_vmax = shared_range(atlas, COHORTS, change=CHANGE,
+            span_vmin, span_vmax = shared_range(COHORTS, change=CHANGE,
                                                 sessions=SESSIONS, keep_ids=keep_ids)
             atlas_vmin = span_vmin if vmin is None else vmin
             atlas_vmax = span_vmax if vmax is None else vmax
