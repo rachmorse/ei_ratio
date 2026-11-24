@@ -617,7 +617,8 @@ p = `r stat_p(s, "APOE e4 non-carrier", "sample")`).
 
 ```{r meta-sens, results='asis'}
 sens_table(s, caption_title("Supplementary Table", 1,
-                            "Sensitivity analyses of the Hurst exponent × baseline tau interaction"))
+                            paste("Sensitivity analyses of the Hurst exponent × baseline tau",
+                                  "interaction on meta temporal tau change")))
 ```
 
 ::: {.note}
@@ -671,7 +672,8 @@ p = `r stat_p(cma, "BACS vs ADNI", "sample")`).
 
 ```{r amy-sens, results='asis'}
 sens_table(sa, caption_title("Supplementary Table", 3,
-                             "Sensitivity analyses of the Hurst exponent × baseline amyloid interaction"))
+                             paste("Sensitivity analyses of the Hurst exponent × baseline amyloid",
+                                   "interaction on meta temporal tau change")))
 ```
 
 ::: {.note}
