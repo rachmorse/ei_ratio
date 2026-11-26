@@ -54,7 +54,7 @@
 ### build_dataset
 - **Scripts:**
     - `compile_dataset.py`: Creates a clean dataset with demographics, SUVR, and H data.
-    - `meta_temporal_roi.py`: Builds a bilateral meta temporal ROI and extracts its Hurst exponent and tau SUVR.
+    - `composite_rois.py`: Builds the bilateral meta temporal and PFC ROIs and extracts their tau SUVR and the meta temporal Hurst exponent.
     - `add_mmse.py`: Gathers MMSE scores, calculates the annual MMSE slope, and adds both to the compiled dataset.
     - `pet_qc_flags.py`: Flags the tau PET scans that failed QC or followed anti amyloid treatment, and reports which subjects have no usable amyloid scan.
     - `apply_qc_exclusions.py`: Drops the flagged SUVR values and refits the annual SUVR change.
