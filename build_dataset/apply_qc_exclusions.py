@@ -1,8 +1,8 @@
 """Applies the tau PET QC exclusions then refits SUVR change and its follow-up covariates.
 
 Run pet_qc_flags.py first to build the exclusion table. The compiled dataset is
-rewritten in place, so this is the last step of the compile pipeline and must be
-rerun whenever compile_dataset.py regenerates the CSV.
+rewritten in place. This is the last step that writes it and must be rerun whenever
+compile_dataset.py regenerates the CSV.
 """
 
 import sys
@@ -11,19 +11,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pet_suvr"))
-from compute_suvr_change import _compute_annual_change
-
 # Configure
 REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_PATH = REPO_ROOT / "data/compiled_dataset.csv"   # read and written in place
+DATA_PATH = REPO_ROOT / "data/compiled_dataset.csv"  # read and written in place
 FLAG_FILE = REPO_ROOT / "tables/pet_qc_flags.csv"
+
+sys.path.insert(0, str(REPO_ROOT / "pet_suvr"))
+from compute_suvr_change import _compute_annual_change
 
 # Each SUVR family maps to its change columns and the flag that governs it
 FAMILIES = {
-    "desikan":       ("suvr_dk_",             "suvr_change_dk_",             "drop_atlas"),
-    "meta temporal": ("suvr_meta_temporal",   "suvr_change_meta_temporal",   "drop_all"),
+    "desikan": ("suvr_dk_", "suvr_change_dk_", "drop_atlas"),
+    "meta temporal": ("suvr_meta_temporal", "suvr_change_meta_temporal", "drop_all"),
+    "pfc": ("suvr_pfc", "suvr_change_pfc", "drop_atlas"),
 }
 
 # A partial pass approves the meta temporal regions so do not drop data for those ROIs but drop the rest of the atlas
@@ -32,22 +32,22 @@ PARTIAL_KEEP_DK = [5, 6, 8, 14, 15, 39, 40, 42, 48, 49]
 # Change needs at least two surviving scans
 MIN_SESSIONS = 2
 
-# Covariate column stems (e.g. suvr_change_dk_14 -> pet_followup_yrs_dk_14)
-# This is needed because a sub can partially pass QC meaning only certain region in the meta temp area pass
-CHANGE_STEM   = "suvr_change"
+# Covariate column stems (e.g., suvr_change_dk_14 -> pet_followup_yrs_dk_14)
+# This is needed because a sub can partially pass QC meaning only certain regions in the meta temp area pass
+CHANGE_STEM = "suvr_change"
 FOLLOWUP_STEM = "pet_followup_yrs"
-VISITS_STEM   = "pet_n_visits"
+VISITS_STEM = "pet_n_visits"
 
 
 def match(df: pd.DataFrame, prefix: str) -> list[str]:
     """Finds the dataset columns belonging to one SUVR family.
 
     Args:
-        df (pd.DataFrame): Compiled dataset.
-        prefix (str): Column name or the prefix shared by the family.
+        df: Compiled dataset.
+        prefix: Column name or the prefix shared by the family.
 
     Returns:
-        list[str]: Matching column names, in dataset order.
+        Matching column names in dataset order.
     """
     return [c for c in df.columns if c.startswith(prefix)]
 
@@ -56,11 +56,11 @@ def slope_covariate(change_col: str, stem: str) -> str:
     """Names the follow-up or visits column of one change column.
 
     Args:
-        change_col (str): A SUVR change column.
-        stem (str): FOLLOWUP_STEM or VISITS_STEM.
+        change_col: A SUVR change column.
+        stem: FOLLOWUP_STEM or VISITS_STEM.
 
     Returns:
-        str: The covariate column name.
+        The covariate column name.
     """
     return stem + change_col.removeprefix(CHANGE_STEM)
 
@@ -69,10 +69,10 @@ def key(df: pd.DataFrame) -> pd.Series:
     """Builds the subject and scan key used to line the two tables up.
 
     Args:
-        df (pd.DataFrame): Table holding an id and a pet_date column.
+        df: Table holding an id and a pet_date column.
 
     Returns:
-        pd.Series: One key per row, with IDs normalised to underscores.
+        One key per row. IDs are normalised to underscores.
     """
     return df["id"].str.replace("-", "_", regex=False) + "|" + df["pet_date"].astype(str)
 
@@ -81,10 +81,10 @@ def years(sub: pd.DataFrame) -> np.ndarray:
     """Measures each scan in years from the subject's first PET scan.
 
     Args:
-        sub (pd.DataFrame): Every scan belonging to one subject.
+        sub: Every scan belonging to one subject.
 
     Returns:
-        np.ndarray: Years from baseline, one per scan.
+        Years from baseline for each scan.
     """
     # The time column is rounded which shifts the refitted slopes
     dates = pd.to_datetime(sub["pet_date"])
@@ -92,14 +92,14 @@ def years(sub: pd.DataFrame) -> np.ndarray:
 
 
 def drop_unreviewed(df: pd.DataFrame, flags: pd.DataFrame) -> pd.DataFrame:
-    """Removes scans with no QC record, freezing the data at the QC export date.
+    """Removes scans with no QC record. This freezes the data at the QC export date.
 
     Args:
-        df (pd.DataFrame): Compiled dataset, one row per scan.
-        flags (pd.DataFrame): Exclusion table from pet_qc_flags.py.
+        df: Compiled dataset with one row per scan.
+        flags: Exclusion table from pet_qc_flags.py.
 
     Returns:
-        pd.DataFrame: The dataset without the unrated scans.
+        The dataset without the unrated scans.
 
     Raises:
         ValueError: If an unrated scan is a baseline scan.
@@ -116,11 +116,11 @@ def apply_drops(df: pd.DataFrame, flags: pd.DataFrame) -> pd.DataFrame:
     """NAs the per scan SUVR that QC or treatment excluded.
 
     Args:
-        df (pd.DataFrame): Compiled dataset, one row per scan.
-        flags (pd.DataFrame): Exclusion table from pet_qc_flags.py.
+        df: Compiled dataset with one row per scan.
+        flags: Exclusion table from pet_qc_flags.py.
 
     Returns:
-        pd.DataFrame: The dataset with the excluded SUVR set to NaN.
+        The dataset with the excluded SUVR set to NaN.
     """
     df = df.copy()
     scan = key(df)
@@ -130,13 +130,15 @@ def apply_drops(df: pd.DataFrame, flags: pd.DataFrame) -> pd.DataFrame:
         rows = scan.isin(set(key(flags[flags[rule]])))
         cols = match(df, suvr_prefix)
 
-        # A partial pass keeps the DK ROIs, everything else in the atlas is dropped
+        # A partial pass keeps the DK ROIs. Everything else in the atlas is dropped
         if suvr_prefix == "suvr_dk_":
             partial = rows & ~failed
             keep = {f"{suvr_prefix}{i}" for i in PARTIAL_KEEP_DK}
             df.loc[partial, [c for c in cols if c not in keep]] = np.nan
-            print(f"  {name}: dropped {partial.sum()} partial pass scans across "
-                  f"{len(cols) - len(keep)} ROIs, kept {len(keep)}")
+            print(
+                f"  {name}: dropped {partial.sum()} partial pass scans across "
+                f"{len(cols) - len(keep)} ROIs, kept {len(keep)}"
+            )
             rows &= failed
 
         df.loc[rows, cols] = np.nan
@@ -148,43 +150,42 @@ def refit_change(df: pd.DataFrame) -> pd.DataFrame:
     """Refits annual SUVR change, follow-up, and visits per subject from the surviving scans.
 
     Args:
-        df (pd.DataFrame): Compiled dataset with the excluded SUVR already blanked.
+        df: Compiled dataset with the excluded SUVR already blanked.
 
     Returns:
-        pd.DataFrame: The dataset with the change, follow-up and visits columns refitted.
+        The dataset with the change, follow-up, and visits columns refitted.
     """
     change_all = [c for _, prefix, _ in FAMILIES.values() for c in match(df, prefix)]
-    covariates = {slope_covariate(c, stem): np.nan
-                  for c in change_all for stem in (FOLLOWUP_STEM, VISITS_STEM)}
-    df = pd.concat([df.drop(columns=[c for c in covariates if c in df.columns]),
-                    pd.DataFrame(covariates, index=df.index)], axis=1)
+    covariates = {slope_covariate(c, stem): np.nan for c in change_all for stem in (FOLLOWUP_STEM, VISITS_STEM)}
+    df = pd.concat(
+        [df.drop(columns=[c for c in covariates if c in df.columns]), pd.DataFrame(covariates, index=df.index)], axis=1
+    )
 
     for name, (suvr_prefix, change_prefix, _) in FAMILIES.items():
-        suvr_cols   = match(df, suvr_prefix)
+        suvr_cols = match(df, suvr_prefix)
         change_cols = match(df, change_prefix)
         dropped = 0
 
         for _, sub in df.groupby("id", sort=False):
-            times   = years(sub)
-            suvr    = sub[suvr_cols].to_numpy(dtype=float)
+            times = years(sub)
+            suvr = sub[suvr_cols].to_numpy(dtype=float)
             present = np.isfinite(suvr)
-            lost    = False
+            lost = False
 
             # A partial pass keeps DK ROIs so ROIs within a subject can be averaged over a
             # different number of scans. Each set of ROIs is fitted on the correct scans
             for kept in np.unique(present, axis=1).T:
-                idx      = [i for i, roi in enumerate(present.T) if np.array_equal(roi, kept)]
-                cols     = [change_cols[i] for i in idx]
+                idx = [i for i, roi in enumerate(present.T) if np.array_equal(roi, kept)]
+                cols = [change_cols[i] for i in idx]
                 followup = [slope_covariate(c, FOLLOWUP_STEM) for c in cols]
-                visits   = [slope_covariate(c, VISITS_STEM) for c in cols]
+                visits = [slope_covariate(c, VISITS_STEM) for c in cols]
                 if kept.sum() < MIN_SESSIONS:
                     df.loc[sub.index, cols + followup + visits] = np.nan
                     lost = True
                     continue
-                df.loc[sub.index, cols] = _compute_annual_change(
-                    times[kept], suvr[np.ix_(kept, idx)])
+                df.loc[sub.index, cols] = _compute_annual_change(times[kept], suvr[np.ix_(kept, idx)])
                 df.loc[sub.index, followup] = times[kept].max() - times[kept].min()
-                df.loc[sub.index, visits]   = kept.sum()
+                df.loc[sub.index, visits] = kept.sum()
             dropped += lost
 
         print(f"  {name}: refitted, {dropped} subjects have too few scans for a slope")
@@ -195,16 +196,16 @@ def report(before: pd.DataFrame, after: pd.DataFrame) -> None:
     """Prints the subjects whose SUVR change moved.
 
     Args:
-        before (pd.DataFrame): Compiled dataset as it was on disk.
-        after (pd.DataFrame): Compiled dataset after the drops and the refit.
+        before: Compiled dataset as it was on disk.
+        after: Compiled dataset after the drops and the refit.
     """
     for name, (_, change_prefix, _) in FAMILIES.items():
         cols = match(before, change_prefix)
-        old  = before.groupby("id", sort=False)[cols].first()
-        new  = after.groupby("id", sort=False)[cols].first()
+        old = before.groupby("id", sort=False)[cols].first()
+        new = after.groupby("id", sort=False)[cols].first()
 
-        lost  = old.notna().any(axis=1) & new.isna().all(axis=1)
-        same  = pd.Series(np.isclose(old, new, equal_nan=True).all(axis=1), index=old.index)
+        lost = old.notna().any(axis=1) & new.isna().all(axis=1)
+        same = pd.Series(np.isclose(old, new, equal_nan=True).all(axis=1), index=old.index)
         moved = ~same & ~lost
 
         print(f"\n{name}: {lost.sum()} subjects lost change, {moved.sum()} refitted to a new value")

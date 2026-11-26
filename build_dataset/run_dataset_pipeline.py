@@ -1,9 +1,9 @@
-"""Runs the compiled dataset and every script that adds columns onto it, in order.
+"""Runs the scripts that build the compiled dataset one after another.
 
-Each step rewrites data/compiled_dataset.csv, so rerunning compile_dataset.py
+Most steps rewrite data/compiled_dataset.csv, so rerunning compile_dataset.py
 alone drops everything the later steps added.
 
-Pass step names to run part of the chain, e.g.
+Pass step names to run part of the chain. For example:
     python run_dataset_pipeline.py add_mmse pet_qc_flags apply_qc_exclusions
 """
 
@@ -17,44 +17,43 @@ STEP_DIR = Path(__file__).resolve().parent
 
 # Each step depends on the columns the earlier ones wrote so the order matters
 STEPS = [
-    STEP_DIR / "compile_dataset.py",      # builds the dataset
-    STEP_DIR / "meta_temporal_roi.py",    # adds meta temporal H and SUVR
-    STEP_DIR / "add_mmse.py",             # adds MMSE and its slope
-    STEP_DIR / "pet_qc_flags.py",         # flags the scans to exclude
+    STEP_DIR / "compile_dataset.py",  # builds the dataset
+    STEP_DIR / "composite_rois.py",  # adds H and SUVR for composite ROIs
+    STEP_DIR / "add_mmse.py",  # adds MMSE and its slope
+    STEP_DIR / "pet_qc_flags.py",  # flags the scans to exclude
     STEP_DIR / "apply_qc_exclusions.py",  # drops them and refits change
-    STEP_DIR / "harmonize_combat.py",     # runs ComBat on fMRI data
+    STEP_DIR / "harmonize_combat.py",  # runs ComBat on fMRI data
 ]
 
 
 def run_step(script: Path) -> float:
-    """Runs one step, exiting the pipeline if it fails.
+    """Runs one step and exits the pipeline if it fails.
 
     Args:
-        script (Path): Script to run.
+        script: Script to run.
 
     Returns:
-        float: Elapsed minutes.
+        Elapsed minutes.
     """
     print(f"\n========== {script.stem} ==========", flush=True)
-    start  = time.time()
+    start = time.time()
     result = subprocess.run([sys.executable, str(script)], check=False, cwd=script.parent)
     if result.returncode != 0:
         sys.exit(f"\nERROR: {script.stem} failed (exit {result.returncode}). Stopping.")
     return (time.time() - start) / 60
 
 
-def main(names: list) -> None:
+def main(names: list[str]) -> None:
     """Runs the named steps or the whole pipeline if none are named.
 
     Args:
-        names (list): Step names without the .py suffix.
+        names: Step names without the .py suffix.
     """
     steps = [s for s in STEPS if s.stem in names] if names else STEPS
 
     unknown = set(names) - {s.stem for s in STEPS}
     if unknown:
-        sys.exit(f"Unknown step(s): {', '.join(unknown)}. "
-                 f"Available: {', '.join(s.stem for s in STEPS)}")
+        sys.exit(f"Unknown step(s): {', '.join(unknown)}. Available: {', '.join(s.stem for s in STEPS)}")
 
     print("-------------------------")
     print(f"Compiled dataset pipeline: {', '.join(s.stem for s in steps)}")
