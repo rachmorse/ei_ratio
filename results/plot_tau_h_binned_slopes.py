@@ -4,7 +4,7 @@ One panel per interaction reported in the moderation table: baseline tau x H and
 amyloid x H on tau change in the meta temporal ROI and in the PFC. H and baseline tau are
 meta temporal for both outcomes.
 
-Each adjusted model suvr_change ~ predictor * H + covariates is fit once and drawn at
+Each interaction model from fit_all_models.py is fit once in raw units and drawn at
 three levels of H: the mean and +/- 1 SD.
 
 Everything is in raw SUVR units, not residuals, and covariates are adjusted for by holding
@@ -18,19 +18,17 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
-import statsmodels.formula.api as smf
 from matplotlib.colors import Normalize
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fit_all_models import CATEGORICAL, CONTINUOUS, META_RENAME, OUTCOME_COVARS, load_base, pfc_base
+from fit_all_models import META_TABLE, MODEL_BY_LABEL, PFC_TABLE, Model, fit_model, formula_columns, model_frame
 from plot_utils import FIG_DPI, format_p
 
 FIG_DIR = REPO_ROOT / "figures"
 FIG_FILE = FIG_DIR / "tau_h_binned_slopes.png"
-TABLE_CSV = REPO_ROOT / "tables/meta_temporal_models.csv"
-PFC_CSV = REPO_ROOT / "tables/pfc_models.csv"
+RESULT_TABLES = [META_TABLE, PFC_TABLE]  # the tables that hold the PANEL_SPECS models
 
 CMAP = plt.colormaps["coolwarm"]  # H colormap
 LINE_W = 3.5  # line width
@@ -49,95 +47,45 @@ H_LEVELS = [("$-$1 SD", -1.0), ("Mean", 0.0), ("$+$1 SD", 1.0)]
 # One panel per interaction
 PANEL_SPECS = [
     {
-        "predictor": "baseline_tau",
         "term": "Meta temporal H $\\times$ meta temporal baseline tau",
         "xlabel": "Meta temporal baseline tau (SUVR)",
         "ylabel": "Meta temporal annual tau change (SUVR/yr)",
-        "table": TABLE_CSV,
-        "pfc": False,
         "model": "Tau change ~ baseline tau × H",
     },
     {
-        "predictor": "amyloid_centiloids",
         "term": "Meta temporal H $\\times$ baseline amyloid",
         "xlabel": "Baseline amyloid (Centiloids)",
         "ylabel": "Meta temporal annual tau change (SUVR/yr)",
-        "table": TABLE_CSV,
-        "pfc": False,
         "model": "Tau change ~ baseline amyloid × H",
     },
     {
-        "predictor": "baseline_tau",
         "term": "Meta temporal H $\\times$ meta temporal baseline tau",
         "xlabel": "Meta temporal baseline tau (SUVR)",
         "ylabel": "Prefrontal annual tau change (SUVR/yr)",
-        "table": PFC_CSV,
-        "pfc": True,
         "model": "PFC tau change ~ baseline tau × H",
     },
     {
-        "predictor": "amyloid_centiloids",
         "term": "Meta temporal H $\\times$ baseline amyloid",
         "xlabel": "Baseline amyloid (Centiloids)",
         "ylabel": "Prefrontal annual tau change (SUVR/yr)",
-        "table": PFC_CSV,
-        "pfc": True,
         "model": "PFC tau change ~ baseline amyloid × H",
     },
 ]
 
 
-def covariates(spec: dict) -> list[str]:
-    """Lists the continuous covariates for one panel, matching fit_all_models.
-
-    Amyloid drops out when it is the predictor of interest, and baseline tau is added.
+def predictor(model: Model) -> str:
+    """Names the pathology column whose slope H moderates.
 
     Args:
-        spec: A panel from PANEL_SPECS.
+        model: An H x predictor interaction model.
 
     Returns:
-        Continuous covariate column names.
+        The predictor column (e.g., "tau_meta").
     """
-    return (
-        [c for c in CONTINUOUS if c != spec["predictor"]]
-        + (["baseline_tau"] if spec["predictor"] == "amyloid_centiloids" else [])
-        + OUTCOME_COVARS["suvr_change"]
-    )
+    return model.report.removeprefix("H:")
 
 
-def load_raw_frame(spec: dict) -> pd.DataFrame:
-    """Loads one panel's complete-case frame in raw units.
-
-    Args:
-        spec: A panel from PANEL_SPECS.
-
-    Returns:
-        A baseline frame with suvr_change, predictor, H, and the interaction covariates.
-        It has one row per subject and no missing values.
-    """
-    base = pfc_base() if spec["pfc"] else load_base()
-    base = base.rename(columns=META_RENAME).rename(columns={spec["predictor"]: "predictor"})
-    keep = ["suvr_change", "predictor", "H"] + covariates(spec) + CATEGORICAL
-    return base[keep].dropna().reset_index(drop=True)
-
-
-def fit_interaction(df: pd.DataFrame, spec: dict) -> RegressionResultsWrapper:
-    """Fits the adjusted H x predictor interaction on annual tau change.
-
-    Args:
-        df: The complete-case frame for this panel.
-        spec: A panel from PANEL_SPECS.
-
-    Returns:
-        The fitted statsmodels OLS result (raw units).
-    """
-    covars = covariates(spec) + [f"C({c})" for c in CATEGORICAL]
-    formula = "suvr_change ~ predictor * H + " + " + ".join(covars)
-    print(f"Fitting interaction model: {formula}")
-    return smf.ols(formula, data=df).fit()
-
-
-def reference_row(df: pd.DataFrame, spec: dict) -> dict:
+def reference_row(df: pd.DataFrame, model: Model) -> dict:
     """Builds the covariate reference at which the predicted lines are drawn.
 
     Continuous covariates are held at their mean and categorical covariates at their
@@ -145,21 +93,21 @@ def reference_row(df: pd.DataFrame, spec: dict) -> dict:
 
     Args:
         df: The complete-case frame for this panel.
-        spec: A panel from PANEL_SPECS.
+        model: The panel's interaction model.
 
     Returns:
         Covariate name to the held-fixed reference value.
     """
-    ref = {c: df[c].mean() for c in covariates(spec)}
-    ref.update({c: df[c].mode().iloc[0] for c in CATEGORICAL})
-    return ref
+    held = [col for col in formula_columns(model.formula)[1:] if col not in ("H", predictor(model))]
+    return {col: df[col].mean() if pd.api.types.is_numeric_dtype(df[col]) else df[col].mode().iloc[0] for col in held}
 
 
-def _predict(fit: RegressionResultsWrapper, x: np.ndarray, h: float, ref: dict) -> np.ndarray:
+def _predict(fit: RegressionResultsWrapper, model: Model, x: np.ndarray, h: float, ref: dict) -> np.ndarray:
     """Predicts tau change over a predictor grid at fixed H and covariates.
 
     Args:
         fit: The fitted interaction model.
+        model: The panel's interaction model.
         x: Predictor values to predict at.
         h: The level of H to predict at.
         ref: The covariate reference from reference_row.
@@ -167,33 +115,35 @@ def _predict(fit: RegressionResultsWrapper, x: np.ndarray, h: float, ref: dict) 
     Returns:
         The predicted tau change at each predictor value.
     """
-    return fit.predict(pd.DataFrame({"predictor": x, "H": h, **ref})).to_numpy()
+    return fit.predict(pd.DataFrame({predictor(model): x, "H": h, **ref})).to_numpy()
 
 
-def simple_slope(fit: RegressionResultsWrapper, h: float) -> tuple[float, float, float, float]:
+def simple_slope(fit: RegressionResultsWrapper, model: Model, h: float) -> tuple[float, float, float, float]:
     """Tests the predictor's slope at one level of H as a contrast on the interaction fit.
 
     Args:
         fit: The fitted interaction model.
+        model: The panel's interaction model.
         h: The level of H to evaluate the slope at.
 
     Returns:
         (slope, CI lower, CI upper, p-value) in raw units.
     """
     contrast = pd.Series(0.0, index=fit.params.index)
-    contrast["predictor"] = 1.0
-    contrast["predictor:H"] = h
+    contrast[predictor(model)] = 1.0
+    contrast[model.report] = h
     test = fit.t_test(contrast.to_numpy())
     ci_lo, ci_hi = np.squeeze(test.conf_int())
     return (float(np.squeeze(test.effect)), float(ci_lo), float(ci_hi), float(np.squeeze(test.pvalue)))
 
 
-def sd_lines(df: pd.DataFrame, fit: RegressionResultsWrapper, ref: dict) -> list[dict]:
-    """Builds one predicted predictor -> suvr_change line per H level in H_LEVELS.
+def sd_lines(df: pd.DataFrame, fit: RegressionResultsWrapper, model: Model, ref: dict) -> list[dict]:
+    """Builds one predicted predictor -> tau change line per H level in H_LEVELS.
 
     Args:
         df: The complete-case frame for this panel.
         fit: The fitted interaction model.
+        model: The panel's interaction model.
         ref: The covariate reference from reference_row.
 
     Returns:
@@ -202,20 +152,20 @@ def sd_lines(df: pd.DataFrame, fit: RegressionResultsWrapper, ref: dict) -> list
         its slope with CI and p-value.
     """
     h_mean, h_sd = df["H"].mean(), df["H"].std(ddof=0)
-    x = np.linspace(df["predictor"].min(), df["predictor"].max(), N_PRED)
-    x_mid = df["predictor"].mean()
+    x = np.linspace(df[predictor(model)].min(), df[predictor(model)].max(), N_PRED)
+    x_mid = df[predictor(model)].mean()
     lines = []
     for label, n_sd in H_LEVELS:
         h = h_mean + n_sd * h_sd
-        slope, lo, hi, p = simple_slope(fit, h)
+        slope, lo, hi, p = simple_slope(fit, model, h)
         lines.append(
             {
                 "label": label,
                 "h": h,
                 "x": x,
-                "y": _predict(fit, x, h, ref),
+                "y": _predict(fit, model, x, h, ref),
                 "x_mid": x_mid,
-                "y_mid": float(_predict(fit, np.array([x_mid]), h, ref)[0]),
+                "y_mid": float(_predict(fit, model, np.array([x_mid]), h, ref)[0]),
                 "slope": slope,
                 "lo": lo,
                 "hi": hi,
@@ -225,28 +175,31 @@ def sd_lines(df: pd.DataFrame, fit: RegressionResultsWrapper, ref: dict) -> list
     return lines
 
 
-def build_panel(spec: dict) -> dict:
+def build_panel(spec: dict, table: pd.DataFrame) -> dict:
     """Fits one panel's interaction and builds everything needed to draw it.
 
     Args:
         spec: A panel from PANEL_SPECS.
+        table: The RESULT_TABLES rows indexed by model label.
 
     Returns:
-        The spec, its complete-case frame, and its predicted lines.
+        The spec, its model, its complete-case frame, and its predicted lines.
     """
-    df = load_raw_frame(spec)
-    fit = fit_interaction(df, spec)
-    lines = sd_lines(df, fit, reference_row(df, spec))
+    model = MODEL_BY_LABEL[spec["model"]]
+    df = model_frame(model, standardize=False)
+    print(f"Fitting interaction model: {model.formula}")
+    fit = fit_model(model, df)
+    lines = sd_lines(df, fit, model, reference_row(df, model))
 
     # Sanity check: z-scoring does not change the interaction p, so it must match the table
-    row = pd.read_csv(spec["table"]).set_index("model").loc[spec["model"]]
+    row = table.loc[spec["model"]]
     print(
         f"\n{spec['model']}: n plotted={len(df)} (table {int(row['n'])})  "
-        f"interaction p from fit={fit.pvalues['predictor:H']:.4g} (table p_raw {row['p_raw']:.4g})"
+        f"interaction p from fit={fit.pvalues[model.report]:.4g} (table p_raw {row['p_raw']:.4g})"
     )
     for ln in lines:
         print(f"  H = {ln['h']:.3f}: slope = {ln['slope']:+.4f} [{ln['lo']:+.4f}, {ln['hi']:+.4f}], p = {ln['p']:.3g}")
-    return {"spec": spec, "df": df, "lines": lines}
+    return {"spec": spec, "model": model, "df": df, "lines": lines}
 
 
 def std_scale(pan: dict) -> float:
@@ -258,7 +211,8 @@ def std_scale(pan: dict) -> float:
     Returns:
         SD(predictor) / SD(outcome).
     """
-    return float(pan["df"]["predictor"].std(ddof=0)) / float(pan["df"]["suvr_change"].std(ddof=0))
+    outcome = formula_columns(pan["model"].formula)[0]
+    return float(pan["df"][predictor(pan["model"])].std(ddof=0)) / float(pan["df"][outcome].std(ddof=0))
 
 
 def shared_ylim(panels: list[dict]) -> tuple[float, float]:
@@ -394,7 +348,8 @@ def make_figure(panels: list[dict], out_path: Path) -> Path:
 
 def main() -> None:
     """Fits each interaction, builds the mean and +/- 1 SD lines, and saves the figure."""
-    panels = [build_panel(spec) for spec in PANEL_SPECS]
+    table = pd.concat([pd.read_csv(path) for path in RESULT_TABLES]).set_index("model")
+    panels = [build_panel(spec, table) for spec in PANEL_SPECS]
     make_figure(panels, FIG_FILE)
 
 

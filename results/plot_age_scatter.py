@@ -1,6 +1,6 @@
 """Scatterplots of the meta temporal Hurst exponent, meta temporal tau, and PFC tau against age.
 
-The models are the AGE_SPECS fits from fit_all_models.py. Points are in raw units,
+The models are AGE_MODELS from fit_all_models.py. Points are in raw units,
 and the fitted line controls for covariates. The two tau panels share one y-axis.
 """
 
@@ -15,17 +15,16 @@ from statsmodels.regression.mixed_linear_model import MixedLMResultsWrapper
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fit_all_models import AGE_SPECS, age_frames, fit_age
+from fit_all_models import AGE_MODELS, AGE_TABLE, Model, age_frame, fit_model, formula_columns
 from plot_utils import POINT_COLOR, REG_COLOR, draw_points, finish_panel, format_p, new_panel, save_panel_figure
 
 FIG_DIR = REPO_ROOT / "figures"
 FIG_FILE = FIG_DIR / "age_scatter.png"
-TABLE_CSV = REPO_ROOT / "tables/age_models.csv"
 
 AXIS_LABELS = {
-    "hurst_meta_temporal_hemi": "Meta temporal Hurst exponent",
-    "suvr_meta_temporal": "Meta temporal tau (SUVR)",
-    "suvr_pfc": "Prefrontal tau (SUVR)",
+    "H": "Meta temporal Hurst exponent",
+    "tau_meta": "Meta temporal tau (SUVR)",
+    "tau_pfc": "Prefrontal tau (SUVR)",
     "age": "Age",
 }
 
@@ -33,28 +32,39 @@ AXIS_LABELS = {
 GRID_N = 200
 
 # The tau panels share one y-axis to show the scale of tau in each region
-SHARED_Y = ["suvr_meta_temporal", "suvr_pfc"]
-Y_PAD = 0.03  # share of the shared y-range left as padding
+SHARED_Y = ["tau_meta", "tau_pfc"]
+Y_PAD = 0.03  # share of the y-range left as padding below the data
+TOP_PAD = 0.2  # share of the y-range left above the data to keep the top points clear of the stats box
 
 
-def age_term(fit: RegressionResultsWrapper | MixedLMResultsWrapper, age_col: str, longitudinal: bool) -> tuple:
-    """Returns the age coefficient and its p-value.
+def y_limits(values: pd.Series) -> tuple[float, float]:
+    """Sets the y-limits of a panel with room for the stats box above the data.
 
     Args:
-        fit: A fitted statsmodels result from fit_age.
-        age_col: The age column.
-        longitudinal: True for an LME, whose fixed effects are held separately.
+        values: The y values shown on the panel.
 
     Returns:
-        The coefficient and p-value.
+        The (lower, upper) y-limits.
     """
-    params = fit.fe_params if longitudinal else fit.params
-    return float(params[age_col]), float(fit.pvalues[age_col])
+    span = values.max() - values.min()
+    return values.min() - Y_PAD * span, values.max() + TOP_PAD * span
 
 
-def age_curve(
-    fit: RegressionResultsWrapper | MixedLMResultsWrapper, df: pd.DataFrame, age_col: str, longitudinal: bool
-) -> pd.DataFrame:
+def age_term(model: Model, fit: RegressionResultsWrapper | MixedLMResultsWrapper) -> float:
+    """Returns the age coefficient.
+
+    Args:
+        model: One of AGE_MODELS.
+        fit: Its fitted result from fit_model.
+
+    Returns:
+        The coefficient.
+    """
+    params = fit.fe_params if model.lme else fit.params
+    return float(params[model.report])
+
+
+def age_curve(model: Model, fit: RegressionResultsWrapper | MixedLMResultsWrapper, df: pd.DataFrame) -> pd.DataFrame:
     """Builds the fitted line and its 95% band across the observed age range.
 
     Each point on the line and band is the average prediction over every participant at that
@@ -65,15 +75,15 @@ def age_curve(
     The Hurst model carries an extra β_fd·mean(mean_fd) term.
 
     Args:
-        fit: A fitted statsmodels result from fit_age.
+        model: One of AGE_MODELS.
+        fit: Its fitted result from fit_model.
         df: The frame the model was fit on.
-        age_col: The age column.
-        longitudinal: True for an LME.
 
     Returns:
         Columns age, fit, lo, and hi.
     """
-    params = np.asarray(fit.fe_params if longitudinal else fit.params)
+    age_col = model.report
+    params = np.asarray(fit.fe_params if model.lme else fit.params)
     cov = np.asarray(fit.cov_params())[: len(params), : len(params)]
     design_info = fit.model.data.design_info
 
@@ -116,7 +126,7 @@ def age_panel(
         beta: Standardized age coefficient from the age model table.
         p: FDR-corrected p-value from the same table row.
         subject: Per-point subject ids, which join each subject's visits.
-        ylim: Optional (lower, upper) y-limits shared across panels.
+        ylim: Optional (lower, upper) y-limits from y_limits.
 
     Returns:
         An HxWx4 RGBA float image array of the rendered panel.
@@ -149,20 +159,21 @@ def age_panel(
 def main() -> None:
     """Builds the Hurst and tau against age panels and saves the figure."""
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    age = pd.read_csv(TABLE_CSV).set_index("model")
-    frames = age_frames()
+    age = pd.read_csv(AGE_TABLE).set_index("model")
+    frames = {model.label: age_frame(model, standardize=False) for model in AGE_MODELS}
+    outcomes = {model.label: formula_columns(model.formula)[0] for model in AGE_MODELS}
 
-    tau = pd.concat([frames[label][outcome] for outcome, _, _, label in AGE_SPECS if outcome in SHARED_Y])
-    pad = Y_PAD * (tau.max() - tau.min())
-    shared_ylim = (tau.min() - pad, tau.max() + pad)
+    tau = pd.concat([frames[label][outcome] for label, outcome in outcomes.items() if outcome in SHARED_Y])
+    shared_ylim = y_limits(tau)
 
     panels = []
-    for outcome, age_col, longitudinal, label in AGE_SPECS:
+    for model in AGE_MODELS:
+        label, outcome, age_col = model.label, outcomes[model.label], model.report
         df = frames[label]
 
         # Raw units set the axes and the fitted line, the table sets the annotated stats
-        raw = fit_age(df, outcome, age_col, longitudinal, standardized=False)
-        raw_beta, _ = age_term(raw, age_col, longitudinal)
+        raw = fit_model(model, df)
+        raw_beta = age_term(model, raw)
         beta, p = float(age.loc[label, "beta"]), float(age.loc[label, "p_fdr"])
         n = int(age.loc[label, "n"])
 
@@ -175,15 +186,15 @@ def main() -> None:
                 df[age_col].to_numpy(),
                 df[outcome].to_numpy(),
                 df["diagnosis"].to_numpy(),
-                age_curve(raw, df, age_col, longitudinal),
+                age_curve(model, raw, df),
                 AXIS_LABELS["age"],
                 AXIS_LABELS[outcome],
                 n,
                 raw_beta,
                 beta,
                 p,
-                subject=df["id"].to_numpy() if longitudinal else None,
-                ylim=shared_ylim if outcome in SHARED_Y else None,
+                subject=df["id"].to_numpy() if model.lme else None,
+                ylim=shared_ylim if outcome in SHARED_Y else y_limits(df[outcome]),
             )
         )
 
