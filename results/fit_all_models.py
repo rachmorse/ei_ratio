@@ -44,7 +44,7 @@ PFC_AMY_COHORT_TABLE = TABLE_DIR / "pfc_amyloid_cohort_moderation.csv"
 
 TABLE_COLS = ["model", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n"]
 SENS_COLS = ["sample", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
-JN_COLS = ["model", "jn_lower", "jn_upper", "n", "n_above_lower"]
+JN_COLS = ["model", "jn_cut", "n", "n_above_cut"]
 
 # Short names the formulas use for the dataset columns
 SHORT_NAMES = {
@@ -87,8 +87,8 @@ CN_COVARS = "age_at_fmri + edu + C(sex)"
 
 # ---------------------------------------------------------------------------
 # Model definitions
-# Every model the script fits is stated here. The comments give the table each
-# one becomes in results/results.Rmd
+# Every model the script fits is stated here. The comments give where each
+# one appears in results/results.Rmd
 # ---------------------------------------------------------------------------
 
 
@@ -113,14 +113,14 @@ class Model(NamedTuple):
 
 
 # fmt: off
-# Age models (Table 2)
+# Age models (Figure 2 text)
 AGE_MODELS = [
     Model("Hurst exponent ~ age", f"H ~ age_at_fmri + edu + mean_fd + {CATS}", "age_at_fmri", "Age"),
     Model("Tau ~ age",            f"tau_meta ~ age_at_pet + edu + {CATS}",     "age_at_pet",  "Age", lme=True),
     Model("PFC tau ~ age",        f"tau_pfc ~ age_at_pet + edu + {CATS}",      "age_at_pet",  "Age", lme=True),
 ]
 
-# Meta temporal ROI models (Tables 3 and 4)
+# Meta temporal ROI models (Figure 3 text and Table 2)
 META_MODELS = [
     Model("Baseline amyloid ~ H",              f"amyloid ~ H + mean_fd + {COVARS}",                                          "H",          "Hurst exponent and pathology"),
     Model("Baseline tau ~ H",                  f"tau_meta ~ H + amyloid + mean_fd + {COVARS}",                               "H",          "Hurst exponent and pathology"),
@@ -131,7 +131,7 @@ META_MODELS = [
     Model("Tau change ~ baseline amyloid × H", f"tau_change_meta ~ H * amyloid + tau_meta + mean_fd + {META_FU} + {COVARS}", "H:amyloid",  "Hurst exponent moderation"),
 ]
 
-# PFC models (Tables 3 and 4)
+# PFC models (Figure 3 text and Table 2)
 # The outcome is PFC tau change. H and baseline tau stay meta temporal
 PFC_MODELS = [
     Model("PFC tau change ~ baseline tau",         f"tau_change_pfc ~ tau_meta + amyloid + {PFC_FU} + {COVARS}",               "tau_meta",   "Pathology and tau change"),
@@ -141,7 +141,7 @@ PFC_MODELS = [
     Model("PFC tau change ~ baseline amyloid × H", f"tau_change_pfc ~ H * amyloid + tau_meta + mean_fd + {PFC_FU} + {COVARS}", "H:amyloid",  "Hurst exponent moderation"),
 ]
 
-# MMSE change models (Table 5)
+# MMSE change models (Table 3)
 # Each predictor on its own first then all three together
 MMSE_MODELS = [
     Model("MMSE change ~ baseline tau (alone)",     f"mmse_slope ~ tau_meta + {MMSE_COVARS} + {COVARS}",                                           "tau_meta",          "Pathology and cognition"),
@@ -156,7 +156,7 @@ MMSE_MODELS = [
     Model("MMSE change ~ baseline amyloid × H",     f"mmse_slope ~ H * amyloid + mean_fd + {MMSE_COVARS} + {COVARS}",                              "H:amyloid",         "Cognition moderation"),
 ]
 
-# Cohort moderation models (Supplementary Tables 1 to 4 text)
+# Cohort moderation models (Supplementary Tables 1 to 3 text)
 # Whether each interaction differs between cohorts in CN participants. ADNI is the reference cohort
 COHORT_MODELS = [
     Model("Tau change ~ baseline tau × H × cohort",         f"tau_change_meta ~ H * tau_meta * C(cohort) + amyloid + mean_fd + {META_FU} + {CN_COVARS}", "H:tau_meta:C(cohort)[T.bacs]", subset=CN),
@@ -189,11 +189,11 @@ for _model in AGE_MODELS + META_MODELS + PFC_MODELS + MMSE_MODELS:
 # ---------------------------------------------------------------------------
 # Refits of the models above, each named by its label
 # ---------------------------------------------------------------------------
-# The baseline tau models are refit without each model's participants above COOKS_CUT
+# The baseline tau models are refit without each model's participants above COOKS_CUT (Supplementary Table 4)
 COOKS_MODELS = ["Tau change ~ baseline tau", "PFC tau change ~ baseline tau"]
 COOKS_FAMILY = {"Cook's distance exclusion": COOKS_MODELS}
 
-# The interactions refit in every subsample (Supplementary Tables 1 to 4)
+# The interactions refit in every subsample (Supplementary Tables 1 to 3)
 SENSITIVITY_TABLES = {
     META_SENS_TABLE: "Tau change ~ baseline tau × H",
     PFC_SENS_TABLE: "PFC tau change ~ baseline tau × H",
@@ -201,7 +201,7 @@ SENSITIVITY_TABLES = {
     PFC_AMY_SENS_TABLE: "PFC tau change ~ baseline amyloid × H",
 }
 
-# The interactions given Johnson-Neyman bounds (Table 4 text)
+# The interactions given Johnson-Neyman bounds (Table 2 text)
 JN_MODELS = [
     "Tau change ~ baseline tau × H",
     "PFC tau change ~ baseline tau × H",
@@ -499,17 +499,18 @@ def run_sensitivity(model: Model) -> pd.DataFrame:
 
 
 def johnson_neyman(model: Model) -> dict:
-    """Finds the values of H where the predictor's slope crosses p = JN_ALPHA.
+    """Finds the Johnson-Neyman cut in H for one interaction.
 
-    The model is refit in raw units. At H = h the predictor's slope is b_x + b_xh * h. The bounds
-    are the two h where that slope's t equals the critical t. They are the roots of a quadratic in h.
+    The model is refit in raw units. At H = h the predictor's slope is b_x + b_xh * h. The two
+    bounds are the h where that slope's t equals the critical t. They are the roots of a quadratic
+    in h. The cut is the lower bound. This is the first bound interactions::johnson_neyman gives in R.
 
     Args:
         model: An H x predictor interaction model.
 
     Returns:
-        The model label, both bounds in raw H units, n, the number of subjects above the lower
-        bound, and the formula. The bounds are NaN when significance never changes with H.
+        The model label, the cut in raw H units, n, the number of subjects above the cut, and the
+        formula. The cut is NaN when significance never changes with H.
     """
     df = model_frame(model, standardize=False)
     fit = fit_model(model, df)
@@ -523,13 +524,12 @@ def johnson_neyman(model: Model) -> dict:
             b[x] ** 2 - t2 * v.loc[x, x],
         ]
     )
-    lower, upper = sorted(roots.real) if np.isreal(roots).all() else (np.nan, np.nan)
+    cut = roots.real.min() if np.isreal(roots).all() else np.nan
     return {
         "model": model.label,
-        "jn_lower": lower,
-        "jn_upper": upper,
+        "jn_cut": cut,
         "n": len(df),
-        "n_above_lower": int((df["H"] > lower).sum()),
+        "n_above_cut": int((df["H"] > cut).sum()),
         "formula": model.formula,
     }
 
@@ -595,7 +595,7 @@ def main() -> None:
     for out, models in MODEL_TABLES.items():
         save_table(res[res["model"].isin([model.label for model in models])], out, TABLE_COLS)
 
-    print_section("Johnson-Neyman bounds in raw H units")
+    print_section("Johnson-Neyman cuts in raw H units")
     save_table(pd.DataFrame([johnson_neyman(MODEL_BY_LABEL[label]) for label in JN_MODELS]), JN_TABLE, JN_COLS)
 
     print_section("Sensitivity analyses")
