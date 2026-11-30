@@ -156,7 +156,7 @@ MMSE_MODELS = [
     Model("MMSE change ~ baseline amyloid × H",     f"mmse_slope ~ H * amyloid + mean_fd + {MMSE_COVARS} + {COVARS}",                              "H:amyloid",         "Cognition moderation"),
 ]
 
-# Cohort moderation models (Supplementary Tables 1 to 3 text)
+# Cohort moderation models (Supplementary Tables 2 to 4 text)
 # Whether each interaction differs between cohorts in CN participants. ADNI is the reference cohort
 COHORT_MODELS = [
     Model("Tau change ~ baseline tau × H × cohort",         f"tau_change_meta ~ H * tau_meta * C(cohort) + amyloid + mean_fd + {META_FU} + {CN_COVARS}", "H:tau_meta:C(cohort)[T.bacs]", subset=CN),
@@ -189,11 +189,11 @@ for _model in AGE_MODELS + META_MODELS + PFC_MODELS + MMSE_MODELS:
 # ---------------------------------------------------------------------------
 # Refits of the models above, each named by its label
 # ---------------------------------------------------------------------------
-# The baseline tau models are refit without each model's participants above COOKS_CUT (Supplementary Table 4)
+# The baseline tau models are refit without each model's participants above COOKS_CUT (Supplementary Table 1)
 COOKS_MODELS = ["Tau change ~ baseline tau", "PFC tau change ~ baseline tau"]
 COOKS_FAMILY = {"Cook's distance exclusion": COOKS_MODELS}
 
-# The interactions refit in every subsample (Supplementary Tables 1 to 3)
+# The interactions refit in every subsample (Supplementary Tables 2 to 4)
 SENSITIVITY_TABLES = {
     META_SENS_TABLE: "Tau change ~ baseline tau × H",
     PFC_SENS_TABLE: "PFC tau change ~ baseline tau × H",
