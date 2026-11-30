@@ -70,7 +70,7 @@
     - `plot_age_scatter.py`: Creates scatterplots of meta temporal ROI Hurst exponent, meta temporal tau, and PFC tau against age.
     - `plot_mmse_change_scatter.py`: Creates a scatterplot of annual MMSE change against the meta temporal ROI Hurst exponent.
     - `plot_tau_h_binned_slopes.py`: Creates simple slopes plots of baseline tau and amyloid on meta temporal and PFC tau change at the mean and +/- 1 SD of H.
-    - `plot_surface_grid.py`: Combines the per-cohort H, baseline tau and tau change surface renders into one figure.
+    - `plot_surface_grid.py`: Combines the H, baseline tau, and tau change surface renders into one figure.
 - **`results.Rmd`**: R Markdown write-up that assembles the result tables and figures. 
 
 ## Dependencies
