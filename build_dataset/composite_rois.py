@@ -108,11 +108,7 @@ RIGHT_MASK_VALUE = 2  # right hemisphere label when HEMI_SPLIT is on. Left keeps
 SUVR_ROIS = {META_NAME: META_LABELS, "pfc": PFC_LABELS}
 
 # Extraction only builds SUVR_ROIS but the merge restores every ROI listed here to the compiled dataset
-MERGE_NAMES = list(
-    dict.fromkeys(
-        ["meta_temporal", "meta_temporal_no_inferior_temporal", "meta_temporal_no_middle_temporal", *SUVR_ROIS]
-    )
-)
+MERGE_NAMES = list(dict.fromkeys(["meta_temporal", *SUVR_ROIS]))
 
 # DK atlas in BOLD space. The preproc pipeline reslices it onto the denoised 4D BOLD
 DK_BOLD_ATLAS = ATLAS_TEMPLATES["desikan_killiany"]
