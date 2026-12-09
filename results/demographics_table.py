@@ -203,7 +203,7 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
             fmt_p(cat_p(base, base["diagnosis"] == "CN")),
         ),
         build_row("MCI", lambda g: n_pct(g["diagnosis"] == "MCI"), base),
-        build_row("Dementia", lambda g: n_pct(g["diagnosis"] == "AD"), base),
+        build_row("Alzheimer's disease", lambda g: n_pct(g["diagnosis"] == "AD"), base),
         build_heading("Cognition"),
         build_row(
             "Baseline MMSE",
