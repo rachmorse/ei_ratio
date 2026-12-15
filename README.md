@@ -1,5 +1,9 @@
 # Hurst Exponent Analysis
 
+## Setup
+- `config.py`: Holds the paths and settings shared by more than one script.
+- `log_utils.py`: Sets up logging and writes each run's log to `logs/<code folder>/`.
+
 ## Table of Contents
 
 - [Folders](#folders)
