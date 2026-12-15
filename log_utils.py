@@ -82,3 +82,61 @@ def setup_logging(log_file: Path | None = None, debug: bool = False) -> None:
     # Only the script being run shows debug messages. Libraries such as matplotlib stay at INFO.
     if debug:
         logging.getLogger("__main__").setLevel(logging.DEBUG)
+
+
+def summary_entry(
+    script: str, cohort: str, session: str | None, n_successful: int, failed: list[str]
+) -> dict[str, Any]:
+    """Build the success/failure counts for one cohort and session of a script.
+
+    Args:
+        script: Path to the script reporting the results (usually __file__).
+        cohort: Cohort processed.
+        session: Session processed (None if the script uses all sessions together).
+        n_successful: Number of subjects processed successfully.
+        failed: IDs of subjects that failed.
+
+    Returns:
+        The counts for one line of the summary.
+    """
+    return {
+        "script": Path(script).name,
+        "cohort": cohort,
+        "session": session,
+        "n_successful": n_successful,
+        "failed": list(failed),
+    }
+
+
+def summary_text(entries: list[dict[str, Any]], atlas: str | None) -> str:
+    """Build the summary text from the success/failure counts.
+
+    Args:
+        entries: Counts from summary_entry, in the order to list them.
+        atlas: Atlas the run used (None if the script does not use one).
+
+    Returns:
+        The summary text.
+    """
+    lines = ["", "=" * 60, f"PIPELINE SUMMARY ({atlas})" if atlas else "PIPELINE SUMMARY", "=" * 60]
+    if not entries:
+        lines.append("No results recorded (no subjects needed processing).")
+        return "\n".join(lines)
+
+    current_script = None
+    total_successful = 0
+    total_failed = 0
+    for e in entries:
+        if e["script"] != current_script:
+            current_script = e["script"]
+            lines.append(f"\n{current_script}")
+        group = f"{e['cohort']} {e['session']}" if e["session"] else e["cohort"]
+        lines.append(f"  {group}: {e['n_successful']} successful, {len(e['failed'])} failed")
+        if e["failed"]:
+            lines.append(f"    Failed: {', '.join(e['failed'])}")
+        total_successful += e["n_successful"]
+        total_failed += len(e["failed"])
+
+    lines.append(f"\nTotal across all scripts: {total_successful} successful, {total_failed} failed")
+    lines.append("=" * 60)
+    return "\n".join(lines)
