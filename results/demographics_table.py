@@ -251,7 +251,7 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
             "baseline amyloid",
         ),
         build_row(
-            "Baseline amyloid burden, centiloids",
+            "Baseline amyloid burden, Centiloids",
             lambda g: mean_sd(g["amyloid"]),
             base,
             fmt_p(cont_p(base, "amyloid")),
