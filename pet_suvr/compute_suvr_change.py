@@ -1,57 +1,72 @@
+"""Computes annual SUVR change per ROI for every subject with two or more SUVR sessions in each cohort."""
+
+import logging
 import random
 import sys
 from pathlib import Path
-from typing import Union
+from typing import Any
+
 import numpy as np
 import pandas as pd
 
-sys.path.insert(0, str(Path(__file__).parent.parent / "preproc_fmri"))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import (
+    ATLAS,
+    COHORTS,
+    COMPILED_DATASET,
+    MATCH_THRESHOLD,
+    SESSION_LABEL,
+    SUVR_CHANGE_DIR,
+    SUVR_CHANGE_FILE,
+    SUVR_DIR,
+)
+from log_utils import run_log_path, setup_logging, summary_entry, summary_text
+
+# Import functions from extract_suvr.py and find_subjects_to_process.py
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "preproc_fmri"))
+from extract_suvr import suvr_path
 from find_subjects_to_process import get_subjects_with_pet_sessions
 
-
 # Configure
-COHORTS         = ["adni", "bacs"]
-ATLAS           = "desikan_killiany"
-MATCH_THRESHOLD = 180                   # days: must match extract_suvr.py
-N_DETAIL_CHECKS = 2                     # subjects per cohort to print detailed verification for basically just to see everything is working ok
+TEST_SUBJECT: str | None = None  # Set to a subject ID to run on one test sub only or None
+DEBUG = False  # Show debug messages
 
-ROOT = "/home/jagust/rmorse/Desktop/"
-SUVR_BASE_DIR = Path(ROOT + "hurst_exponent/data/{atlas}/native_space/suvr/change/")
-DATASET = Path(ROOT + "hurst_exponent/data/compiled_dataset.csv")  # source of diagnosis labels
+# Subjects per cohort to print detailed verification for basically just to see everything is working ok
+N_DETAIL_CHECKS = 2
 
-# Column index of a tau-spared (motor) and a tau-prone (temporal) ROI, in the
+# Column index of a tau-spared (motor) and a tau-prone (temporal) ROI in the
 # per-ROI order produced by extract_suvr.py. Used only for the detailed check
+# fmt: off
 CHECK_ROIS = {
     "desikan_killiany": {
         "motor (precentral)":         22,
         "temporal (inferiortemporal)": 7,
     },
 }
+# fmt: on
+
+# Change of one subject: (subject, times, suvr_matrix, change, pet_dates, pet_paths)
+Record = tuple[str, np.ndarray, np.ndarray, np.ndarray, list, list]
+
+logger = logging.getLogger(__name__)
 
 
-_DIAGNOSIS = None
+def _load_diagnosis() -> dict[str, str]:
+    """Returns {id: diagnosis} from the compiled dataset, or an empty dict if it does not exist yet."""
+    if not COMPILED_DATASET.exists():
+        logger.warning(f"Diagnosis labels not found: {COMPILED_DATASET}. Skipping the AD check.")
+        return {}
+    df = pd.read_csv(COMPILED_DATASET, usecols=["id", "diagnosis"])
+    return dict(zip(df["id"].astype(str), df["diagnosis"]))
 
 
-def _load_diagnosis() -> dict:
-    """Returns {id: diagnosis} from the compiled dataset, cached after first load."""
-    global _DIAGNOSIS
-    if _DIAGNOSIS is None:
-        if DATASET.exists():
-            df = pd.read_csv(DATASET, usecols=["id", "diagnosis"])
-            _DIAGNOSIS = dict(zip(df["id"].astype(str), df["diagnosis"]))
-        else:
-            print(f"  Diagnosis labels not found: {DATASET}")
-            _DIAGNOSIS = {}
-    return _DIAGNOSIS
-
-
-def _print_ad_check(cohort: str, atlas: str, ad_records: list) -> None:
+def _print_ad_check(cohort: str, atlas: str, ad_records: list[Record]) -> None:
     """Prints the detailed per-subject check for every AD subject.
 
     Args:
-        cohort (str): Cohort name.
-        atlas (str): Atlas name, passed through to the per-subject check.
-        ad_records (list): List of (subject, times, suvr_matrix, change, pet_dates, pet_paths).
+        cohort: Cohort name.
+        atlas: Atlas name, passed through to the per-subject check.
+        ad_records: List of (subject, times, suvr_matrix, change, pet_dates, pet_paths).
     """
     if not ad_records:
         return
@@ -65,29 +80,35 @@ def _compute_annual_change(times: np.ndarray, suvr_matrix: np.ndarray) -> np.nda
     """Fits a linear regression of SUVR ~ time per ROI and returns the slope.
 
     Args:
-        times (np.ndarray): 1D array of shape (n_sessions,) with time in years from
-                     the baseline (session 1) PET scan.
-        suvr_matrix (np.ndarray): 2D array of shape (n_sessions, n_rois).
+        times: 1D array of shape (n_sessions,) with time in years from the baseline (session 1) PET scan.
+        suvr_matrix: 2D array of shape (n_sessions, n_rois).
 
     Returns:
-        np.ndarray: 1D array of shape (n_rois,) with annual SUVR change per ROI.
+        1D array of shape (n_rois,) with annual SUVR change per ROI.
     """
     coeffs = np.polyfit(times, suvr_matrix, deg=1)
     return coeffs[0]  # slopes (n_rois,)
 
 
-def _print_change_check(subject: str, times: np.ndarray, suvr_matrix: np.ndarray, change: np.ndarray,
-                        atlas: str, pet_dates: list, pet_paths: list) -> None:
-    """Prints a sanity check of the change computation for a random subject.
+def _print_change_check(
+    subject: str,
+    times: np.ndarray,
+    suvr_matrix: np.ndarray,
+    change: np.ndarray,
+    atlas: str,
+    pet_dates: list,
+    pet_paths: list,
+) -> None:
+    """Prints a sanity check of the change computation for one subject.
 
     Args:
-        subject (str): Subject ID.
-        times (np.ndarray): 1D array (n_sessions,) of years from baseline.
-        suvr_matrix (np.ndarray): 2D array (n_sessions, n_rois) of per-session SUVR.
-        change (np.ndarray): 1D array (n_rois,) of computed annual change (OLS slope).
-        atlas (str): Atlas name, used to look up the reference ROI columns.
-        pet_dates (list): Per-session PET scan dates, aligned to the rows of suvr_matrix.
-        pet_paths (list): Per-session PET file paths, aligned to the rows of suvr_matrix.
+        subject: Subject ID.
+        times: 1D array (n_sessions,) of years from baseline.
+        suvr_matrix: 2D array (n_sessions, n_rois) of per-session SUVR.
+        change: 1D array (n_rois,) of computed annual change (OLS slope).
+        atlas: Atlas name, used to look up the reference ROI columns.
+        pet_dates: Per-session PET scan dates, aligned to the rows of suvr_matrix.
+        pet_paths: Per-session PET file paths, aligned to the rows of suvr_matrix.
     """
     print(f"  --- CHECK {subject} ---")
     print(f"    times (yr from baseline): {np.round(times, 2).tolist()}")
@@ -96,23 +117,65 @@ def _print_change_check(subject: str, times: np.ndarray, suvr_matrix: np.ndarray
     for label, roi in CHECK_ROIS.get(atlas, {}).items():
         print(f"    {label} [col {roi}]: {np.round(suvr_matrix[:, roi], 3).tolist()} -> {change[roi]:+.4f}/yr")
     print(f"    ROIs negative: {100 * np.mean(change < 0):.0f}%  |  range [{change.min():+.4f}, {change.max():+.4f}]")
-    print(f"    PET files:")
+    print("    PET files:")
     for d, p in zip(pet_dates, pet_paths):
         print(f"      {d.strftime('%Y-%m-%d')}: {p}")
 
 
-def compute_change_from_sessions(cohort: str, atlas: str, suvr_dir: Path) -> None:
-    """Computes annual SUVR change per ROI from per-subject session CSVs.
-
-    Requires ≥2 sessions with SUVR CSVs on per subject.
-    Saves {subject}_{atlas}_suvr_change.csv to suvr_dir root.
+def compute_subject_change(subject: str, sessions: list[tuple], atlas: str) -> Record | None:
+    """Computes the annual SUVR change per ROI of one subject from its session SUVR CSVs.
 
     Args:
-        cohort (str): Cohort name (e.g., 'adni', 'bacs').
-        atlas (str): Atlas name (e.g., 'desikan_killiany').
-        suvr_dir (Path): Root suvr directory containing ses-0* subdirectories.
+        subject: Subject ID.
+        sessions: (ses_num, pet_date, pet_path) of each PET session. Session 1 comes first.
+        atlas: Atlas name ('desikan_killiany').
+
+    Returns:
+        (subject, times, suvr_matrix, change, pet_dates, pet_paths), or None if fewer than 2 sessions have SUVR CSVs.
+    """
+    suvr_rows = []
+    times_yr = []
+    pet_dates = []
+    pet_paths = []
+    baseline_date = sessions[0][1]
+
+    for ses_num, pet_date, pet_path in sessions:
+        csv_path = suvr_path(SUVR_DIR, subject, ses_num, atlas)
+        if not csv_path.exists():
+            logger.warning(f"{subject} {SESSION_LABEL.format(ses=ses_num)}: SUVR CSV not found: {csv_path}")
+            continue
+        suvr_rows.append(np.loadtxt(csv_path, delimiter=",").flatten())
+        times_yr.append((pet_date - baseline_date).days / 365.25)
+        pet_dates.append(pet_date)
+        pet_paths.append(pet_path)
+
+    if len(suvr_rows) < 2:
+        return None
+
+    times_arr = np.array(times_yr)
+    suvr_arr = np.array(suvr_rows)
+    annual_change = _compute_annual_change(times_arr, suvr_arr)
+    return (subject, times_arr, suvr_arr, annual_change, pet_dates, pet_paths)
+
+
+def process_cohort(cohort: str, atlas: str, diagnosis: dict[str, str]) -> tuple[int, list[str]]:
+    """Computes and saves the annual SUVR change per ROI of every subject in a cohort.
+
+    Requires at least 2 sessions with SUVR CSVs per subject. Saves one CSV per subject to SUVR_CHANGE_DIR and
+    replaces any change file from an earlier run.
+
+    Args:
+        cohort: Cohort name ('adni' or 'bacs').
+        atlas: Atlas name ('desikan_killiany').
+        diagnosis: {id: diagnosis} used to pick the subjects for the AD check.
+
+    Returns:
+        Number of change files saved and the IDs of the subjects that failed.
     """
     all_sessions = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
+
+    if TEST_SUBJECT is not None:
+        all_sessions = [(s, sess) for s, sess in all_sessions if s == TEST_SUBJECT]
 
     eligible = [subj for subj, sess in all_sessions if len(sess) >= 2]
     print(f"  {len(eligible)}/{len(all_sessions)} subjects have ≥2 sessions.")
@@ -120,81 +183,61 @@ def compute_change_from_sessions(cohort: str, atlas: str, suvr_dir: Path) -> Non
     # Pick random subjects to verify each run
     check_subjects = set(random.sample(eligible, min(N_DETAIL_CHECKS, len(eligible))))
 
-    # Raw per-session CSVs live one level up (suvr/ses-0*/) - change files go in suvr_dir (suvr/change/)
-    raw_suvr_dir = suvr_dir.parent
-
     # AD sanity check: print the detailed check for each AD subject
-    diagnosis = _load_diagnosis()
     ad_records = []
 
     saved = 0
+    failed = []
     for subject, sessions in all_sessions:
-        out_path = suvr_dir / f"{subject}_{atlas}_suvr_change.csv"
-        do_check = subject in check_subjects
+        out_path = SUVR_CHANGE_DIR / SUVR_CHANGE_FILE.format(subject=subject, atlas=atlas)
 
-        suvr_rows = []
-        times_yr  = []
-        pet_dates = []
-        pet_paths = []
-        baseline_date = sessions[0][1]
-
-        for ses_num, pet_date, pet_path in sessions:
-            csv_path = raw_suvr_dir / f"ses-0{ses_num}" / f"{subject}_ses-0{ses_num}_{atlas}_suvr.csv"
-            if not csv_path.exists():
-                continue
-            suvr_rows.append(np.loadtxt(csv_path, delimiter=",").flatten())
-            times_yr.append((pet_date - baseline_date).days / 365.25)
-            pet_dates.append(pet_date)
-            pet_paths.append(pet_path)
-
-        if len(suvr_rows) < 2:
-            if not out_path.exists():
-                print(f"  Skipping {subject}: fewer than 2 sessions with SUVR data on disk.")
+        try:
+            record = compute_subject_change(subject, sessions, atlas)
+            if record is not None:
+                np.savetxt(out_path, record[3].reshape(1, -1), delimiter=",")
+        except (OSError, ValueError):
+            logger.exception(f"{subject}: SUVR change failed")
+            failed.append(subject)
             continue
 
-        times_arr = np.array(times_yr)
-        suvr_arr = np.array(suvr_rows)
-        annual_change = _compute_annual_change(times_arr, suvr_arr)
+        if record is None:
+            print(f"  Skipping {subject}: fewer than 2 sessions with SUVR data on disk.")
+            if out_path.exists():
+                logger.warning(f"{subject}: fewer than 2 sessions with SUVR data. Kept the old change file: {out_path}")
+            continue
+
+        _subject, times_arr, suvr_arr, annual_change, pet_dates, pet_paths = record
+        print(f"  {subject}: {len(times_arr)} sessions, span {times_arr[-1]:.1f} yr → saved.")
+        saved += 1
 
         if diagnosis.get(subject) == "AD":
-            ad_records.append((subject, times_arr, suvr_arr, annual_change, pet_dates, pet_paths))
+            ad_records.append(record)
 
-        if do_check:
+        if subject in check_subjects:
             _print_change_check(subject, times_arr, suvr_arr, annual_change, atlas, pet_dates, pet_paths)
-
-        if out_path.exists():
-            continue
-
-        np.savetxt(out_path, annual_change.reshape(1, -1), delimiter=",")
-        print(f"  {subject}: {len(suvr_rows)} sessions, span {times_yr[-1]:.1f} yr → saved.")
-        saved += 1
 
     _print_ad_check(cohort, atlas, ad_records)
     print(f"  Done! {saved} change files written.")
+    return saved, failed
 
 
-def main(cohort: str, atlas: str, suvr_dir: Union[str, Path]) -> None:
-    """Computes annual FTP SUVR change for all eligible subjects in a cohort.
+def main() -> None:
+    """Computes SUVR change for every cohort and prints the summary of successful and failed subjects."""
+    setup_logging(run_log_path(__file__, "compute_suvr_change", ATLAS, TEST_SUBJECT), DEBUG)
+    SUVR_CHANGE_DIR.mkdir(parents=True, exist_ok=True)
+    diagnosis = _load_diagnosis()
 
-    Args:
-        cohort (str): Cohort name.
-        atlas (str): Atlas name ('desikan_killiany').
-        suvr_dir (Union[str, Path]): Root output directory.
-    """
-    suvr_dir = Path(suvr_dir)
-    suvr_dir.mkdir(parents=True, exist_ok=True)
-
-    compute_change_from_sessions(cohort, atlas, suvr_dir)
-
-
-if __name__ == "__main__":
+    entries: list[dict[str, Any]] = []
     for cohort in COHORTS:
         print("-------------------------")
         print(f"Computing change: {cohort} | {ATLAS}")
         print("-------------------------")
 
-        main(
-            cohort=cohort,
-            atlas=ATLAS,
-            suvr_dir=Path(str(SUVR_BASE_DIR).format(atlas=ATLAS)),
-        )
+        saved, failed = process_cohort(cohort, ATLAS, diagnosis)
+        entries.append(summary_entry(__file__, cohort, None, saved, failed))
+
+    print(summary_text(entries, ATLAS))
+
+
+if __name__ == "__main__":
+    main()
