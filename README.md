@@ -2,7 +2,9 @@
 
 ## Setup
 - `config.py`: Holds the paths and settings shared by more than one script.
-- `log_utils.py`: Sets up logging and writes each run's log to `logs/<code folder>/`.
+- `dk_atlas.py`: Holds the Desikan-Killiany labels and region names in CSV column order.
+- `log_utils.py`: Sets up logging, writes each run's log to `logs/<code folder>/`, and builds the summary of failed subjects.
+- `surface_utils.py`: Holds the final analysis cohort and the figure layout shared by the brain surface figures.
 
 ## Table of Contents
 
@@ -53,7 +55,7 @@
 - **Scripts:**
     - `extract_suvr.py`: Extracts SUVR from preprocessed native PET images.
     - `compute_suvr_change.py`: Calculates annual change in SUVR by region.
-    - `plot_suvr_brain.py`: Averages SUVR and creates a brain surface plot.
+    - `plot_suvr_brain.py`: Averages SUVR and annual SUVR change per region across the pooled cohorts and plots each on the brain surface.
 
 ### build_dataset
 - **Scripts:**
