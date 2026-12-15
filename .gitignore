@@ -9,6 +9,7 @@ atlases/
 nohup*
 conn_setup/old_version/
 tmp/
+scratch/
 preproc_fmri/bacs/
 preproc_fmri/adni/
 preproc_fmri/nmi_coreg/
