@@ -10,12 +10,12 @@ from typing import Any
 import nibabel as nib
 import numpy as np
 from nibabel.filebasedimages import ImageFileError
-from nilearn.maskers import NiftiLabelsMasker
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import ATLAS, COHORTS, MATCH_THRESHOLD, SESSION_LABEL, SUVR_DIR, SUVR_FILE
-from dk_atlas import DK_CORTICAL_LABELS
-from log_utils import run_log_path, setup_logging, summary_entry, summary_text
+from shared.dk_atlas import DK_CORTICAL_LABELS
+from shared.log_utils import run_log_path, setup_logging, summary_entry, summary_text
+from shared.roi_extraction import keep_labels, load_matched_images, roi_values
 
 # Import function from find_subjects_to_process.py
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "preproc_fmri"))
@@ -107,35 +107,10 @@ def extract_suvr(
         FileNotFoundError: If the PET or atlas file is not found.
         ValueError: If the spatial dimensions or affines do not match, or the atlas has labels not in label_order.
     """
-    if not Path(pet_file).exists():
-        raise FileNotFoundError(f"PET file {pet_file} not found.")
-
-    if not Path(atlas_file).exists():
-        raise FileNotFoundError(f"Atlas file {atlas_file} not found.")
-
-    # Load the atlas and PET SUVR file
-    atlas_img = nib.load(atlas_file)
-    pet_img = nib.load(pet_file)
-
-    # Check whether the atlas and PET files have the same shape
-    if atlas_img.shape[:3] != pet_img.shape[:3]:
-        raise ValueError(
-            f"Atlas and PET images must have the same spatial dimensions. "
-            f"Atlas shape: {atlas_img.shape}, PET shape: {pet_img.shape}"
-        )
-
-    # Check whether the atlas and PET files share the same affine
-    if not np.allclose(atlas_img.affine, pet_img.affine, atol=1e-3):
-        raise ValueError(
-            f"Atlas and PET images must have the same affine. "
-            f"Atlas affine:\n{atlas_img.affine}\nPET affine:\n{pet_img.affine}"
-        )
+    atlas_img, pet_img = load_matched_images(atlas_file, pet_file)
 
     # Optionally restrict atlas to a specific set of ROIs
-    if labels_to_keep is not None:
-        atlas_data = atlas_img.get_fdata().astype(np.int32)
-        atlas_data[~np.isin(atlas_data, list(labels_to_keep))] = 0
-        atlas_img = nib.Nifti1Image(atlas_data, atlas_img.affine, atlas_img.header)
+    atlas_img = keep_labels(atlas_img, labels_to_keep)
 
     # Replace non-finite voxels (NaN/Inf from reference region normalization)
     # with zero before masking. Print to check that non-finite voxels are
@@ -143,7 +118,7 @@ def extract_suvr(
     pet_data = pet_img.get_fdata()
     n_nonfinite = int(np.sum(~np.isfinite(pet_data)))
     if n_nonfinite > 0:
-        atlas_data = nib.load(atlas_file).get_fdata() if labels_to_keep is None else atlas_img.get_fdata()
+        atlas_data = atlas_img.get_fdata()
         n_nonfinite_in_parcel = int(np.sum((~np.isfinite(pet_data)) & (atlas_data > 0)))
         print(f"Non-finite voxels: {n_nonfinite} total, {n_nonfinite_in_parcel} inside atlas parcels")
         if n_nonfinite_in_parcel > 0:
@@ -154,23 +129,8 @@ def extract_suvr(
         pet_data = np.where(np.isfinite(pet_data), pet_data, 0.0)
         pet_img = nib.Nifti1Image(pet_data, pet_img.affine, pet_img.header)
 
-    # Use NiftiLabelsMasker to extract mean SUVR per ROI
-    masker = NiftiLabelsMasker(labels_img=atlas_img, standardize=False)
-
     print("Extracting SUVR...")
-    suvr = np.atleast_2d(masker.fit_transform(pet_img))
-
-    # Reindex onto the full label order. Parcels with no voxels stay NaN
-    if label_order is not None:
-        present = [int(lbl) for lbl in masker.labels_ if int(lbl) != 0]
-        unexpected = sorted(set(present) - set(label_order))
-        if unexpected:
-            raise ValueError(f"Atlas labels not in the label order: {unexpected}")
-        full = np.full((suvr.shape[0], len(label_order)), np.nan)
-        col_of = {lbl: i for i, lbl in enumerate(label_order)}
-        for src, lbl in enumerate(present):
-            full[:, col_of[lbl]] = suvr[:, src]
-        suvr = full
+    suvr = roi_values(atlas_img, pet_img, label_order)
 
     print("SUVR extraction complete.")
     return suvr.squeeze()

@@ -9,8 +9,8 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import ATLAS, COHORTS, COMPILED_DATASET, FIG_DIR
-from dk_atlas import dk_roi_names
-from surface_utils import final_cohort_ids, plot_surface
+from shared.dk_atlas import dk_roi_names
+from shared.surface_utils import final_cohort_ids, plot_surface
 
 # Configure
 SESSIONS = [1]  # Session 1 = PET closest to fMRI. 2, 3 = follow-ups

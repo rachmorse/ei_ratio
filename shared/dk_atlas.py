@@ -3,6 +3,9 @@
 # DK cortical labels in CSV column order. 1004 and 2004 (corpus callosum) are dropped to leave 68 ROIs
 DK_CORTICAL_LABELS = sorted({*range(1001, 1036), *range(2001, 2036)} - {1004, 2004})
 
+# Subcortical (aseg) labels in CSV column order
+DK_SUBCORTICAL_LABELS = [10, 11, 12, 13, 17, 18, 26, 49, 50, 51, 52, 53, 54, 58]
+
 # DK cortical label offset to region name (LH = 1000 + offset, RH = 2000 + offset)
 # fmt: off
 DK_LABEL_NAMES = {

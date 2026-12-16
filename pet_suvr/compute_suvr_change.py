@@ -20,7 +20,7 @@ from config import (
     SUVR_CHANGE_FILE,
     SUVR_DIR,
 )
-from log_utils import run_log_path, setup_logging, summary_entry, summary_text
+from shared.log_utils import run_log_path, setup_logging, summary_entry, summary_text
 
 # Import functions from extract_suvr.py and find_subjects_to_process.py
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "preproc_fmri"))
