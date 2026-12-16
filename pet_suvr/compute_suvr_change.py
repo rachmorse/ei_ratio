@@ -123,7 +123,7 @@ def _print_change_check(
 
 
 def compute_subject_change(subject: str, sessions: list[tuple], atlas: str) -> Record | None:
-    """Computes the annual SUVR change per ROI of one subject from its session SUVR CSVs.
+    """Computes the annual SUVR change per ROI of one subject from their session SUVR CSVs.
 
     Args:
         subject: Subject ID.
