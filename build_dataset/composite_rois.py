@@ -58,7 +58,7 @@ sys.path.insert(0, str(REPO_ROOT / "preproc_fmri"))
 
 from compute_suvr_change import _compute_annual_change
 from extract_suvr import NATIVE_SUVR_NAME, extract_suvr, resolve_atlas_path
-from extract_timeseries import ATLAS_TEMPLATES, COREG, PREPROC, extract_timeseries, resolve_bold_path
+from extract_timeseries import denoised_subjects, extract_timeseries, resolve_bold_atlas_path, resolve_bold_path
 from find_subjects_to_process import get_subjects_with_pet_sessions
 from hurst_exponent import NONFRACTAL_PATH, WMTSA_PATH
 
@@ -109,9 +109,6 @@ SUVR_ROIS = {META_NAME: META_LABELS, "pfc": PFC_LABELS}
 
 # Extraction only builds SUVR_ROIS but the merge restores every ROI listed here to the compiled dataset
 MERGE_NAMES = list(dict.fromkeys(["meta_temporal", *SUVR_ROIS]))
-
-# DK atlas in BOLD space. The preproc pipeline reslices it onto the denoised 4D BOLD
-DK_BOLD_ATLAS = ATLAS_TEMPLATES["desikan_killiany"]
 
 
 def roi_file(template: str, name: str, subject: str = "", ses: int | str = "") -> Path:
@@ -182,11 +179,7 @@ def hurst_subjects() -> list[tuple[str, str]]:
     """
     pairs = []
     for cohort in COHORTS:
-        cohort_dir = Path(PREPROC) / cohort
-        prefix = f"ds84D_{COREG[cohort]}"
-        subjects = sorted(f.parents[1].name for f in cohort_dir.glob(f"*/rest_1/{prefix}*.nii.gz"))
-        print(f"{cohort}: {len(subjects)} denoised subject(s) found")
-        pairs += [(subject, cohort) for subject in subjects]
+        pairs += [(subject, cohort) for subject in denoised_subjects(cohort)]
     if TEST_SUBJECT:
         pairs = [p for p in pairs if p[0] == TEST_SUBJECT]
     return pairs
@@ -237,7 +230,7 @@ def process_meta_timeseries(subject: str, cohort: str) -> str | None:
         A warning or error line if anything was off, else None.
     """
     bold_path = resolve_bold_path(subject, cohort)
-    atlas_path = Path(DK_BOLD_ATLAS.format(cohort=cohort, subject=subject))
+    atlas_path = resolve_bold_atlas_path("desikan_killiany", cohort, subject)
 
     out_path = roi_file(TIMESERIES_PATH, HURST_NAME, subject, SESSION_HURST)
     out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -260,10 +253,14 @@ def process_meta_timeseries(subject: str, cohort: str) -> str | None:
             return msg
 
         timeseries = extract_timeseries(str(mask_path), str(bold_path), labels_to_keep=None, label_order=None)
+    except (OSError, ValueError, ImageFileError) as e:
+        msg = f"[error] {subject} ({cohort}): {e!s}"
+        print(msg)
+        return msg
     finally:
         mask_path.unlink(missing_ok=True)
 
-    if timeseries is None or timeseries.size == 0:
+    if timeseries.size == 0:
         msg = f"[error] {subject} ({cohort}): no valid meta timeseries extracted"
         print(msg)
         return msg
