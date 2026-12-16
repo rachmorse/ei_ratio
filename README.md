@@ -1,17 +1,10 @@
 # Hurst Exponent Analysis
 
-## Setup
-- `config.py`: Holds the paths and settings shared by more than one script.
-
-## Shared modules
-- `shared/dk_atlas.py`: Holds the Desikan-Killiany labels and region names in CSV column order.
-- `shared/log_utils.py`: Sets up logging, writes each run's log to `logs/<code folder>/`, and builds the summary of failed subjects.
-- `shared/roi_extraction.py`: Loads an atlas and image and extracts one value per atlas ROI.
-- `shared/surface_utils.py`: Holds the final analysis cohort and the figure layout shared by the brain surface figures.
-
 ## Table of Contents
 
+- [Setup](#setup)
 - [Folders](#folders)
+  - [shared](#shared)
   - [preproc_fmri](#preproc_fmri)
   - [conn_setup](#conn_setup)
   - [fmri_hurst](#fmri_hurst)
@@ -20,7 +13,17 @@
   - [results](#results)
 - [Dependencies](#dependencies)
 
+## Setup
+- `config.py`: Holds the paths and settings shared by more than one script.
+
 ## Folders
+
+### shared
+- **Modules:**
+    - `dk_atlas.py`: Holds the Desikan-Killiany labels and region names in CSV column order.
+    - `log_utils.py`: Sets up logging, writes each run's log to `logs/<code folder>/`, and builds the summary of failed subjects.
+    - `roi_extraction.py`: Loads an atlas and image and extracts one value per atlas ROI.
+    - `surface_utils.py`: Holds the final analysis cohort and the figure layout shared by the brain surface figures.
 
 ### preproc_fmri
 - **Scripts:**
