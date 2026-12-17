@@ -14,13 +14,13 @@
 - [Dependencies](#dependencies)
 
 ## Setup
-- `config.py`: Holds the paths and settings shared by more than one script.
+- `config.py`: Holds the study settings, the input files, and the paths shared by more than one script.
 
 ## Folders
 
 ### shared
 - **Modules:**
-    - `dk_atlas.py`: Holds the Desikan-Killiany labels and region names in CSV column order.
+    - `dk_atlas.py`: Holds the Desikan-Killiany, including the meta temporal and PFC, labels and region names.
     - `log_utils.py`: Sets up logging, writes each run's log to `logs/<code folder>/`, and builds the summary of failed subjects.
     - `roi_extraction.py`: Loads an atlas and image and extracts one value per atlas ROI.
     - `surface_utils.py`: Holds the final analysis cohort and the figure layout shared by the brain surface figures.
