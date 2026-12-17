@@ -1,4 +1,4 @@
-"""Desikan-Killiany (DK) atlas labels and region names shared by the extraction and plotting scripts."""
+"""Desikan-Killiany (DK) atlas labels, region names, and composite ROIs shared by the pipeline and plotting scripts."""
 
 # DK cortical labels in CSV column order. 1004 and 2004 (corpus callosum) are dropped to leave 68 ROIs
 DK_CORTICAL_LABELS = sorted({*range(1001, 1036), *range(2001, 2036)} - {1004, 2004})
@@ -21,6 +21,35 @@ DK_LABEL_NAMES = {
     28: "superiorfrontal",         29: "superiorparietal",       30: "superiortemporal",
     31: "supramarginal",           32: "frontalpole",            33: "temporalpole",
     34: "transversetemporal",      35: "insula",
+}
+# fmt: on
+
+# Meta temporal ROI: (left, right) DK / aparc+aseg labels merged into one region
+# fmt: off
+META_REGIONS = {
+    "entorhinal":        (1006, 2006),
+    "amygdala":          (18,   54),
+    "parahippocampal":   (1016, 2016),
+    "inferior_temporal": (1009, 2009),
+    "middle_temporal":   (1015, 2015),
+    "fusiform":          (1007, 2007),
+}
+# fmt: on
+
+# PFC ROI from Wang et al. (2025) doi:10.1037/pag0000895
+# fmt: off
+PFC_REGIONS = {
+    "caudal_anterior_cingulate":  (1002, 2002),
+    "rostral_anterior_cingulate": (1026, 2026),
+    "caudal_middle_frontal":      (1003, 2003),
+    "rostral_middle_frontal":     (1027, 2027),
+    "lateral_orbitofrontal":      (1012, 2012),
+    "medial_orbitofrontal":       (1014, 2014),
+    "pars_opercularis":           (1018, 2018),
+    "pars_orbitalis":             (1019, 2019),
+    "pars_triangularis":          (1020, 2020),
+    "superior_frontal":           (1028, 2028),
+    "frontal_pole":               (1032, 2032),
 }
 # fmt: on
 
