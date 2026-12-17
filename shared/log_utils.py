@@ -92,7 +92,7 @@ def summary_entry(
     Args:
         script: Path to the script reporting the results (usually __file__).
         cohort: Cohort processed.
-        session: Session processed (None if the script uses all sessions together).
+        session: Session or stage processed (None if the script uses all sessions together).
         n_successful: Number of subjects processed successfully.
         failed: IDs of subjects that failed.
 
