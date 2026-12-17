@@ -10,16 +10,15 @@ import matplotlib.pyplot as plt
 import numpy as np
 from matplotlib.image import imread
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO_ROOT / "fmri_hurst"))
-from plot_hurst_brain import _trim_whitespace
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import FIG_DIR
+from shared.surface_utils import trim_whitespace
 
-FIG_DIR = REPO_ROOT / "figures"
 OUT_FILE = FIG_DIR / "surface_grid.png"
 
 # One row per measure: the row label then the render pooled across cohorts
 PANELS = [
-    ("A. Hurst exponent", "hurst_surface_aparc_bacs_adni.png"),
+    ("A. Hurst exponent", "hurst_surface_desikan_killiany_bacs_adni.png"),
     ("B. Baseline tau (SUVR)", "suvr_surface_desikan_killiany_bacs_adni.png"),
     ("C. Annual tau change (SUVR/year)", "change_surface_desikan_killiany_bacs_adni.png"),
 ]
@@ -39,7 +38,7 @@ def load_panel(name: str) -> np.ndarray:
     Returns:
         The RGBA image with the padding around the brains removed.
     """
-    return _trim_whitespace(imread(str(FIG_DIR / name)))
+    return trim_whitespace(imread(str(FIG_DIR / name)))
 
 
 def main() -> None:
