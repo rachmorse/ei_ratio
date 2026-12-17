@@ -12,7 +12,7 @@ import numpy as np
 from nibabel.filebasedimages import ImageFileError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config import ATLAS, COHORTS, MATCH_THRESHOLD, SESSION_LABEL, SUVR_DIR, SUVR_FILE
+from config import ATLAS, COHORTS, PET_MAX_DAYS, SESSION_LABEL, SUVR_DIR, SUVR_FILE
 from shared.dk_atlas import DK_CORTICAL_LABELS
 from shared.log_utils import run_log_path, setup_logging, summary_entry, summary_text
 from shared.roi_extraction import keep_labels, load_matched_images, roi_values
@@ -212,7 +212,7 @@ def get_sessions_to_process(output_dir: Path, cohort: str, atlas: str) -> list[t
     Returns:
         Args tuples ready to pass to process_subject_session.
     """
-    all_sessions = get_subjects_with_pet_sessions(cohort, MATCH_THRESHOLD)
+    all_sessions = get_subjects_with_pet_sessions(cohort, PET_MAX_DAYS)
 
     if TEST_SUBJECT is not None:
         all_sessions = [(s, sess) for s, sess in all_sessions if s == TEST_SUBJECT]
@@ -247,7 +247,7 @@ def get_sessions_to_process(output_dir: Path, cohort: str, atlas: str) -> list[t
 def process_cohort(cohort: str, atlas: str, output_dir: Path, multi: bool = False) -> list[Result]:
     """Extracts SUVR ROI values for all matched PET sessions in a cohort.
 
-    Session numbering: 1 = PET scan closest to fMRI (within MATCH_THRESHOLD days),
+    Session numbering: 1 = PET scan closest to fMRI (within PET_MAX_DAYS),
     2, 3, ... = subsequent same-tracer follow-up scans in chronological order.
 
     Args:
