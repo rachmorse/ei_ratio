@@ -1,25 +1,29 @@
+"""Adds the baseline MMSE, the follow-up MMSE visits, and the annual MMSE slope to the compiled dataset."""
+
+import logging
 import random
 import re
 import sys
 from pathlib import Path
-from typing import Literal
+from typing import Any
 
 import numpy as np
 import pandas as pd
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import COHORTS, COMPILED_DATASET, MIN_TIMEPOINTS, MMSE_MAX_DAYS, MULTISTUDY_CSV, REPO_ROOT
+from shared.log_utils import run_log_path, setup_logging
+
 # Import functions from compile_dataset.py and compute_suvr_change.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "pet_suvr"))
-from compile_dataset import MULTISTUDY_CSV, OUTPUT, build_demo_lookup
-from compute_suvr_change import _compute_annual_change
+sys.path.insert(0, str(REPO_ROOT / "pet_suvr"))
+from compile_dataset import build_demo_lookup
+from compute_suvr_change import compute_annual_change
 
 # Configure
-COHORTS: list[Literal["adni", "bacs"]] = ["adni", "bacs"]
-MMSE_MAX_DAYS   = 365                   # days: max allowed gap between fMRI and the MMSE used as baseline
-MIN_VISITS      = 2                     # Minimum MMSE visits (baseline + follow-ups) needed to fit a slope
-N_DETAIL_CHECKS = 2                     # subjects per cohort to print detailed verification for
+DEBUG = False  # Show debug messages
 
-DATASET = OUTPUT                        # compiled dataset, read and rewritten in place
+N_DETAIL_CHECKS = 2  # subjects per cohort to print detailed verification for
 
 # Per-subject MMSE fields. Follow-up visit columns are appended after these
 MMSE_FIELDS = [
@@ -31,17 +35,19 @@ MMSE_FIELDS = [
     "mmse_slope",
 ]
 
+logger = logging.getLogger(__name__)
 
-def find_mmse_columns(path: Path) -> list:
+
+def find_mmse_columns(path: Path) -> list[tuple[str, str]]:
     """Finds the numbered MMSE visit columns in the MULTISTUDY CSV.
 
     Only slots with both a score and a date column are kept.
 
     Args:
-        path (Path): Path to the MULTISTUDY FORMAT-1 CSV.
+        path: Path to the MULTISTUDY FORMAT-1 CSV.
 
     Returns:
-        list: [(date_col, score_col)] sorted by visit number.
+        (date_col, score_col) pairs sorted by visit number.
     """
     header = pd.read_csv(path, nrows=0).columns
     visits = []
@@ -52,15 +58,15 @@ def find_mmse_columns(path: Path) -> list:
     return [(date_col, score_col) for _, date_col, score_col in sorted(visits)]
 
 
-def load_mmse(path: Path, visit_cols: list) -> pd.DataFrame:
+def load_mmse(path: Path, visit_cols: list[tuple[str, str]]) -> pd.DataFrame:
     """Loads the MULTISTUDY CSV, retaining only the ID and longitudinal MMSE columns.
 
     Args:
-        path (Path): Path to the MULTISTUDY FORMAT-1 CSV.
-        visit_cols (list): Output of find_mmse_columns.
+        path: Path to the MULTISTUDY FORMAT-1 CSV.
+        visit_cols: Output of find_mmse_columns.
 
     Returns:
-        pd.DataFrame: Subset of the CSV with parsed visit date columns.
+        Subset of the CSV with parsed visit date columns.
     """
     cols = ["TAU_LBLID_1", "TAU_PTID_1"] + [c for pair in visit_cols for c in pair]
     df = pd.read_csv(path, low_memory=False, usecols=cols)
@@ -69,20 +75,19 @@ def load_mmse(path: Path, visit_cols: list) -> pd.DataFrame:
     return df
 
 
-def visit_series(demo_row: pd.Series, visit_cols: list) -> list:
+def visit_series(demo_row: pd.Series, visit_cols: list[tuple[str, str]]) -> list[tuple[pd.Timestamp, float]]:
     """Collects a subject's dated MMSE visits from the numbered MULTISTUDY slots.
 
     Args:
-        demo_row (pd.Series): Row from the MULTISTUDY CSV for this subject.
-        visit_cols (list): Output of find_mmse_columns.
+        demo_row: Row from the MULTISTUDY CSV for this subject.
+        visit_cols: Output of find_mmse_columns.
 
     Returns:
-        list: [(pd.Timestamp, float)] of (visit date, MMSE score), sorted by date.
-            Empty if the subject has no dated MMSE.
+        (visit date, MMSE score) pairs sorted by date. Empty if the subject has no dated MMSE.
     """
     visits = []
     for date_col, score_col in visit_cols:
-        date  = demo_row.get(date_col)
+        date = demo_row.get(date_col)
         score = pd.to_numeric(demo_row.get(score_col), errors="coerce")
         if pd.isna(date) or pd.isna(score):
             continue
@@ -90,7 +95,7 @@ def visit_series(demo_row: pd.Series, visit_cols: list) -> list:
     return sorted(visits, key=lambda visit: visit[0])
 
 
-def mmse_at_fmri(demo_row: pd.Series, fmri_date, visit_cols: list) -> dict:
+def mmse_at_fmri(demo_row: pd.Series, fmri_date: str | float, visit_cols: list[tuple[str, str]]) -> dict[str, Any]:
     """Finds the baseline MMSE, keeps every subsequent MMSE visit, and fits a slope.
 
     Baseline is the MMSE closest to the fMRI date, within MMSE_MAX_DAYS.
@@ -99,15 +104,15 @@ def mmse_at_fmri(demo_row: pd.Series, fmri_date, visit_cols: list) -> dict:
     fit as the SUVR change.
 
     Args:
-        demo_row (pd.Series): Row from the MULTISTUDY CSV for this subject.
-        fmri_date: fMRI scan date (datetime or date).
-        visit_cols (list): Output of find_mmse_columns.
+        demo_row: Row from the MULTISTUDY CSV for this subject.
+        fmri_date: fMRI scan date from the compiled dataset (NaN if missing).
+        visit_cols: Output of find_mmse_columns.
 
     Returns:
-        dict: MMSE_FIELDS plus mmse_fu_{i} / mmse_fu_time_{i} for each follow-up
-            visit — all NaN if no MMSE falls within MMSE_MAX_DAYS of the fMRI.
+        MMSE_FIELDS plus mmse_fu_{i} and mmse_fu_time_{i} for each follow-up visit. All are NaN
+        if no MMSE falls within MMSE_MAX_DAYS of the fMRI.
     """
-    empty  = dict.fromkeys(MMSE_FIELDS, np.nan)
+    empty = dict.fromkeys(MMSE_FIELDS, np.nan)
     visits = visit_series(demo_row, visit_cols)
     if not visits or pd.isna(fmri_date):
         return empty
@@ -122,35 +127,34 @@ def mmse_at_fmri(demo_row: pd.Series, fmri_date, visit_cols: list) -> dict:
         return empty
 
     bl_date, bl_score = visits[bl_idx]
-    followups = visits[bl_idx + 1:]
-    times  = np.array([0.0]      + [(date - bl_date).days / 365.25 for date, _ in followups])
+    followups = visits[bl_idx + 1 :]
+    times = np.array([0.0] + [(date - bl_date).days / 365.25 for date, _ in followups])
     scores = np.array([bl_score] + [score for _, score in followups])
 
     # Filter slope to only be calculated on subs with >=2 visits with one later than baseline
-    can_fit = len(scores) >= MIN_VISITS and np.ptp(times) > 0
+    can_fit = len(scores) >= MIN_TIMEPOINTS and np.ptp(times) > 0
 
     result = {
-        "mmse_bl":                bl_score,
-        "mmse_bl_date":           bl_date.date(),
+        "mmse_bl": bl_score,
+        "mmse_bl_date": bl_date.date(),
         "mmse_bl_days_from_fmri": bl_days,
-        "mmse_n_visits":          len(scores),
-        "mmse_followup_yrs":      round(times[-1], 4),
-        "mmse_slope":             (round(float(_compute_annual_change(times, scores.reshape(-1, 1))[0]), 4)
-                                   if can_fit else np.nan),
+        "mmse_n_visits": len(scores),
+        "mmse_followup_yrs": round(times[-1], 4),
+        "mmse_slope": (round(float(compute_annual_change(times, scores.reshape(-1, 1))[0]), 4) if can_fit else np.nan),
     }
     for i, (date, score) in enumerate(followups, 1):
-        result[f"mmse_fu_{i}"]      = score
+        result[f"mmse_fu_{i}"] = score
         result[f"mmse_fu_time_{i}"] = round((date - bl_date).days / 365.25, 4)
     return result
 
 
-def _print_mmse_check(subject: str, fmri_date, result: dict) -> None:
+def _print_mmse_check(subject: str, fmri_date: str | float, result: dict[str, Any]) -> None:
     """Prints a sanity check of the MMSE slope computation for a random subject.
 
     Args:
-        subject (str): Subject ID.
+        subject: Subject ID.
         fmri_date: fMRI scan date, shown to check how the baseline visit was anchored.
-        result (dict): Output of mmse_at_fmri for this subject.
+        result: Output of mmse_at_fmri for this subject.
     """
     print(f"  --- CHECK {subject} ---")
     print(f"    fMRI date:                {fmri_date}")
@@ -158,78 +162,83 @@ def _print_mmse_check(subject: str, fmri_date, result: dict) -> None:
         print(f"    no MMSE within {MMSE_MAX_DAYS} days of the fMRI.")
         return
 
-    n_fu   = int(result["mmse_n_visits"]) - 1
-    times  = [0.0]               + [result[f"mmse_fu_time_{i}"] for i in range(1, n_fu + 1)]
-    scores = [result["mmse_bl"]] + [result[f"mmse_fu_{i}"]      for i in range(1, n_fu + 1)]
-    print(f"    baseline MMSE:            {result['mmse_bl']:.0f} on {result['mmse_bl_date']} "
-          f"({result['mmse_bl_days_from_fmri']:.0f} days from fMRI)")
+    n_fu = int(result["mmse_n_visits"]) - 1
+    times = [0.0] + [result[f"mmse_fu_time_{i}"] for i in range(1, n_fu + 1)]
+    scores = [result["mmse_bl"]] + [result[f"mmse_fu_{i}"] for i in range(1, n_fu + 1)]
+    print(
+        f"    baseline MMSE:            {result['mmse_bl']:.0f} on {result['mmse_bl_date']} "
+        f"({result['mmse_bl_days_from_fmri']:.0f} days from fMRI)"
+    )
     print(f"    times (yr from baseline): {np.round(times, 2).tolist()}")
     print(f"    MMSE scores:              {scores}")
     if pd.isna(result["mmse_slope"]):
-        print(f"    {result['mmse_n_visits']:.0f} visits: fewer than {MIN_VISITS} timepoints, no slope fit.")
+        print(f"    {result['mmse_n_visits']:.0f} visits: fewer than {MIN_TIMEPOINTS} timepoints, no slope fit.")
         return
-    print(f"    {result['mmse_n_visits']:.0f} visits over {result['mmse_followup_yrs']:.1f} yr "
-          f"-> {result['mmse_slope']:+.4f}/yr")
+    print(
+        f"    {result['mmse_n_visits']:.0f} visits over {result['mmse_followup_yrs']:.1f} yr "
+        f"-> {result['mmse_slope']:+.4f}/yr"
+    )
 
 
-def _print_cohort_summary(cohort: str, records: list) -> None:
+def _print_cohort_summary(cohort: str, records: list[dict[str, Any]]) -> None:
     """Prints baseline coverage and slope summary for one cohort.
 
     Args:
-        cohort (str): Cohort name.
-        records (list): Output of mmse_at_fmri for every subject in the cohort.
+        cohort: Cohort name.
+        records: Output of mmse_at_fmri for every subject in the cohort.
     """
-    with_bl    = [r for r in records if pd.notna(r["mmse_bl"])]
+    with_bl = [r for r in records if pd.notna(r["mmse_bl"])]
     with_slope = [r for r in records if pd.notna(r["mmse_slope"])]
-    print(f"  {len(with_bl)}/{len(records)} subjects have a baseline MMSE "
-          f"within {MMSE_MAX_DAYS} days of the fMRI.")
+    print(f"  {len(with_bl)}/{len(records)} subjects have a baseline MMSE within {MMSE_MAX_DAYS} days of the fMRI.")
     if not with_slope:
-        print(f"  No {cohort} subjects have ≥{MIN_VISITS} visits, so no slopes were fit.")
+        print(f"  No {cohort} subjects have ≥{MIN_TIMEPOINTS} visits, so no slopes were fit.")
         return
-    visits = np.array([r["mmse_n_visits"]     for r in with_slope])
-    span   = np.array([r["mmse_followup_yrs"] for r in with_slope])
-    slopes = np.array([r["mmse_slope"]        for r in with_slope])
-    print(f"  {len(with_slope)} subjects have ≥{MIN_VISITS} visits: "
-          f"median {np.median(visits):.0f} visits over {np.median(span):.1f} yr.")
-    print(f"  Slope: {slopes.mean():+.3f} ± {slopes.std():.3f}/yr  |  "
-          f"range [{slopes.min():+.3f}, {slopes.max():+.3f}]  |  {100 * np.mean(slopes < 0):.0f}% declining.")
+    visits = np.array([r["mmse_n_visits"] for r in with_slope])
+    span = np.array([r["mmse_followup_yrs"] for r in with_slope])
+    slopes = np.array([r["mmse_slope"] for r in with_slope])
+    print(
+        f"  {len(with_slope)} subjects have ≥{MIN_TIMEPOINTS} visits: "
+        f"median {np.median(visits):.0f} visits over {np.median(span):.1f} yr."
+    )
+    print(
+        f"  Slope: {slopes.mean():+.3f} ± {slopes.std():.3f}/yr  |  "
+        f"range [{slopes.min():+.3f}, {slopes.max():+.3f}]  |  {100 * np.mean(slopes < 0):.0f}% declining."
+    )
 
 
 def add_mmse(dataset_path: Path) -> pd.DataFrame:
     """Merges baseline MMSE, follow-up visits, and annual MMSE slope into the compiled dataset.
 
     Args:
-        dataset_path (Path): Path to the compiled dataset CSV, rewritten with the MMSE columns.
+        dataset_path: Path to the compiled dataset CSV, rewritten with the MMSE columns.
 
     Returns:
-        pd.DataFrame: Compiled dataset with MMSE columns added, also saved to dataset_path.
+        Compiled dataset with MMSE columns added, also saved to dataset_path.
     """
     print("Loading reference tables...")
-    df         = pd.read_csv(dataset_path)
-    df         = df.drop(columns=[c for c in df.columns if c.startswith("mmse_")])
+    df = pd.read_csv(dataset_path)
+    df = df.drop(columns=[c for c in df.columns if c.startswith("mmse_")])
     visit_cols = find_mmse_columns(MULTISTUDY_CSV)
-    demo       = load_mmse(MULTISTUDY_CSV, visit_cols)
-    lookup     = build_demo_lookup(demo)
+    demo = load_mmse(MULTISTUDY_CSV, visit_cols)
+    lookup = build_demo_lookup(demo)
     print(f"Found {len(visit_cols)} MMSE visit slots in the MULTISTUDY CSV.")
 
     subjects = df[["id", "cohort", "fmri_date"]].drop_duplicates("id")
 
     records = []
     unmatched_demo = []  # subjects with no MULTISTUDY MMSE row
-    no_baseline    = []  # subjects with no MMSE inside the baseline window
+    no_baseline = []  # subjects with no MMSE inside the baseline window
 
     for cohort in COHORTS:
         print(f"\nProcessing {cohort}...")
         cohort_subjects = subjects[subjects["cohort"] == cohort]
-        cohort_records  = []
+        cohort_records = []
 
         # Pick random subjects to verify each run
-        check_subjects = set(random.sample(
-            list(cohort_subjects["id"]), min(N_DETAIL_CHECKS, len(cohort_subjects))
-        ))
+        check_subjects = set(random.sample(list(cohort_subjects["id"]), min(N_DETAIL_CHECKS, len(cohort_subjects))))
 
         for _, subject_row in cohort_subjects.iterrows():
-            subject  = subject_row["id"]
+            subject = subject_row["id"]
             demo_row = lookup.get(subject)
             if demo_row is None:
                 unmatched_demo.append(subject)
@@ -254,36 +263,34 @@ def add_mmse(dataset_path: Path) -> pd.DataFrame:
         cols += [f"mmse_fu_{i}", f"mmse_fu_time_{i}"]
 
     mmse = pd.DataFrame(records).reindex(columns=cols)
-    df   = df.merge(mmse, on="id", how="left")
+    df = df.merge(mmse, on="id", how="left")
 
     print(f"\nTotal rows: {len(df)}  |  Columns: {len(df.columns)}  |  MMSE columns added: {len(cols) - 1}")
     if unmatched_demo:
-        print(f"WARNING: {len(unmatched_demo)} subjects had no MULTISTUDY MMSE row: {unmatched_demo}")
+        logger.warning(f"{len(unmatched_demo)} subjects had no MULTISTUDY MMSE row: {unmatched_demo}")
     if no_baseline:
-        print(f"WARNING: {len(no_baseline)} subjects had no MMSE within {MMSE_MAX_DAYS} days "
-              f"of the fMRI: {no_baseline}")
+        logger.warning(
+            f"{len(no_baseline)} subjects had no MMSE within {MMSE_MAX_DAYS} days of the fMRI: {no_baseline}"
+        )
     df.to_csv(dataset_path, index=False)
     print(f"Saved to {dataset_path}")
     return df
 
 
-def main(dataset_path: str | Path) -> None:
-    """Adds baseline MMSE, follow-up visits, and MMSE slope to the compiled dataset.
+def main() -> None:
+    """Adds baseline MMSE, follow-up visits, and MMSE slope to the compiled dataset."""
+    setup_logging(run_log_path(__file__, "add_mmse", None), DEBUG)
 
-    Args:
-        dataset_path (str | Path): Path to the compiled dataset CSV.
-    """
-    dataset_path = Path(dataset_path)
-    if not dataset_path.exists():
-        print(f"Compiled dataset not found: {dataset_path}. Run compile_dataset.py first.")
-        return
-
-    add_mmse(dataset_path)
-
-
-if __name__ == "__main__":
     print("-------------------------")
     print(f"Adding MMSE: {', '.join(COHORTS)}")
     print("-------------------------")
 
-    main(DATASET)
+    if not COMPILED_DATASET.exists():
+        logger.error(f"Compiled dataset not found: {COMPILED_DATASET}. Run compile_dataset.py first.")
+        return
+
+    add_mmse(COMPILED_DATASET)
+
+
+if __name__ == "__main__":
+    main()
