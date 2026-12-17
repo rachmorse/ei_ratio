@@ -11,13 +11,19 @@ from pathlib import Path
 import numpy as np
 import pandas as pd
 
-# Configure
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_PATH = REPO_ROOT / "data/compiled_dataset.csv"  # read and written in place
-FLAG_FILE = REPO_ROOT / "tables/pet_qc_flags.csv"
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import COMPILED_DATASET, MIN_TIMEPOINTS, PET_QC_FLAGS, REPO_ROOT
+from shared.dk_atlas import DK_CORTICAL_LABELS, META_REGIONS
+from shared.log_utils import run_log_path, setup_logging
 
+# Import functions from compute_suvr_change.py and pet_qc_flags.py
 sys.path.insert(0, str(REPO_ROOT / "pet_suvr"))
-from compute_suvr_change import _compute_annual_change
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from compute_suvr_change import compute_annual_change
+from pet_qc_flags import underscore_ids
+
+# Configure
+DEBUG = False  # Show debug messages
 
 # Each SUVR family maps to its change columns and the flag that governs it
 FAMILIES = {
@@ -26,11 +32,10 @@ FAMILIES = {
     "pfc": ("suvr_pfc", "suvr_change_pfc", "drop_atlas"),
 }
 
-# A partial pass approves the meta temporal regions so do not drop data for those ROIs but drop the rest of the atlas
-PARTIAL_KEEP_DK = [5, 6, 8, 14, 15, 39, 40, 42, 48, 49]
-
-# Change needs at least two surviving scans
-MIN_SESSIONS = 2
+# A partial pass approves the meta temporal regions. Their DK columns are kept and the rest of the atlas is dropped
+# Column numbers start at 1 like the suvr_dk_ columns
+META_LABELS = {label for labels in META_REGIONS.values() for label in labels}
+PARTIAL_KEEP_DK = [i for i, label in enumerate(DK_CORTICAL_LABELS, 1) if label in META_LABELS]
 
 # Covariate column stems (e.g., suvr_change_dk_14 -> pet_followup_yrs_dk_14)
 # This is needed because a sub can partially pass QC meaning only certain regions in the meta temp area pass
@@ -74,7 +79,7 @@ def key(df: pd.DataFrame) -> pd.Series:
     Returns:
         One key per row. IDs are normalised to underscores.
     """
-    return df["id"].str.replace("-", "_", regex=False) + "|" + df["pet_date"].astype(str)
+    return underscore_ids(df["id"]) + "|" + df["pet_date"].astype(str)
 
 
 def years(sub: pd.DataFrame) -> np.ndarray:
@@ -179,11 +184,11 @@ def refit_change(df: pd.DataFrame) -> pd.DataFrame:
                 cols = [change_cols[i] for i in idx]
                 followup = [slope_covariate(c, FOLLOWUP_STEM) for c in cols]
                 visits = [slope_covariate(c, VISITS_STEM) for c in cols]
-                if kept.sum() < MIN_SESSIONS:
+                if kept.sum() < MIN_TIMEPOINTS:
                     df.loc[sub.index, cols + followup + visits] = np.nan
                     lost = True
                     continue
-                df.loc[sub.index, cols] = _compute_annual_change(times[kept], suvr[np.ix_(kept, idx)])
+                df.loc[sub.index, cols] = compute_annual_change(times[kept], suvr[np.ix_(kept, idx)])
                 df.loc[sub.index, followup] = times[kept].max() - times[kept].min()
                 df.loc[sub.index, visits] = kept.sum()
             dropped += lost
@@ -210,7 +215,7 @@ def report(before: pd.DataFrame, after: pd.DataFrame) -> None:
 
         print(f"\n{name}: {lost.sum()} subjects lost change, {moved.sum()} refitted to a new value")
         for subject in old.index[lost]:
-            print(f"  {subject}: lost, under {MIN_SESSIONS} scans left")
+            print(f"  {subject}: lost, under {MIN_TIMEPOINTS} scans left")
         for subject in old.index[moved]:
             o = np.nanmean(old.loc[subject])
             n = np.nanmean(new.loc[subject])
@@ -219,8 +224,10 @@ def report(before: pd.DataFrame, after: pd.DataFrame) -> None:
 
 def main() -> None:
     """Applies the exclusions to the compiled dataset and saves the clean copy."""
-    df = pd.read_csv(DATA_PATH, low_memory=False)
-    flags = pd.read_csv(FLAG_FILE, low_memory=False)
+    setup_logging(run_log_path(__file__, "apply_qc_exclusions", None), DEBUG)
+
+    df = pd.read_csv(COMPILED_DATASET, low_memory=False)
+    flags = pd.read_csv(PET_QC_FLAGS, low_memory=False)
 
     print(f"Loaded {len(df)} scans and {len(flags)} flagged scans")
     print("\nRemoving scans with no QC record")
@@ -231,8 +238,8 @@ def main() -> None:
     clean = refit_change(clean)
     report(df, clean)
 
-    clean.to_csv(DATA_PATH, index=False)
-    print(f"\nSaved: {DATA_PATH}  ({len(clean)} rows)")
+    clean.to_csv(COMPILED_DATASET, index=False)
+    print(f"\nSaved: {COMPILED_DATASET}  ({len(clean)} rows)")
 
 
 if __name__ == "__main__":
