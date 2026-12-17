@@ -11,13 +11,16 @@ import numpy as np
 import pandas as pd
 from neuroCombat import neuroCombat
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import COMBAT_DATASET, COMPILED_DATASET
+from shared.log_utils import run_log_path, setup_logging
+
+# Import functions from apply_qc_exclusions.py
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from apply_qc_exclusions import match
 
 # Configure
-REPO_ROOT = Path(__file__).resolve().parent.parent
-DATA_PATH = REPO_ROOT / "data/compiled_dataset.csv"  # read only
-OUT_PATH = REPO_ROOT / "data/compiled_dataset_combat.csv"  # written
+DEBUG = False  # Show debug messages
 
 BATCH = "cohort"
 
@@ -36,7 +39,7 @@ BLANK_UNHARMONIZED = True
 # Meta ROIs each harmonized on its own
 META_ROIS = ["meta_temporal", "meta_temporal_hemi"]
 
-# Harmonizes prefixes on their own so a QC dropped atlas (e.g., dropped DK regions) does not blank the meta ROI
+# Harmonizes each prefix on its own to keep a QC dropped atlas (e.g., dropped DK regions) from blanking the meta ROI
 PREFIXES = ("hurst_dk_", *(f"hurst_{roi}" for roi in META_ROIS))
 
 # Feature summarised before and after
@@ -53,7 +56,7 @@ def feature_cols(df: pd.DataFrame, prefix: str) -> list[str]:
     Returns:
         Matching column names in dataset order.
     """
-    # An exact column name takes only that column so a variant ROI is not brought in
+    # An exact column name takes only that column. This keeps a variant ROI out
     return [prefix] if prefix in df.columns else match(df, prefix)
 
 
@@ -108,7 +111,7 @@ def harmonize_block(df: pd.DataFrame, cols: list[str]) -> pd.DataFrame:
         batch_col=BATCH,
         categorical_cols=PROTECT_CATEGORICAL,
         continuous_cols=PROTECT_CONTINUOUS,
-        # EB pools the correction across regions so a one region block skips it
+        # EB pools the correction across regions. A one region block skips it
         eb=EB and len(cols) > 1,
         parametric=PARAMETRIC,
         mean_only=MEAN_ONLY,
@@ -143,7 +146,9 @@ def report(before: pd.DataFrame, after: pd.DataFrame) -> None:
 
 def main() -> None:
     """Harmonizes every Hurst block and saves the copy."""
-    raw = pd.read_csv(DATA_PATH, low_memory=False)
+    setup_logging(run_log_path(__file__, "harmonize_combat", None), DEBUG)
+
+    raw = pd.read_csv(COMPILED_DATASET, low_memory=False)
     print(f"Loaded {len(raw)} scans from {raw['id'].nunique()} subjects")
 
     df = raw
@@ -152,8 +157,8 @@ def main() -> None:
 
     report(raw, df)
 
-    df.to_csv(OUT_PATH, index=False)
-    print(f"\nSaved: {OUT_PATH}  ({len(df)} rows)")
+    df.to_csv(COMBAT_DATASET, index=False)
+    print(f"\nSaved: {COMBAT_DATASET}  ({len(df)} rows)")
 
 
 if __name__ == "__main__":
