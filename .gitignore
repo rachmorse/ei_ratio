@@ -19,3 +19,4 @@ preproc_fmri/utilities/
 older_scripts/
 archive/
 *.md
+!README.md
