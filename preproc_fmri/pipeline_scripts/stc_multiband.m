@@ -39,7 +39,23 @@ for ii = 1:length(A)
     f = A{ii};
     run_cmd(['fslreorient2std ', f, ' ', f]);
     run_cmd(['gunzip -f ', f, '.gz']);
-    SetOriginToCenter_spm12(f);
+    set_origin_to_center(f);
 end
+
+end
+
+
+function set_origin_to_center(file)
+% Move the origin of an image to its center voxel. Only the header changes.
+%
+% Args:
+%   file  char, image to recenter
+
+V = spm_vol(file);
+center = V(1).dim / 2 + 0.5;
+mat = V(1).mat;
+mat(1:3, 4) = -mat(1:3, 1:3) * center';
+[V.mat] = deal(mat);
+spm_create_vol(V);
 
 end

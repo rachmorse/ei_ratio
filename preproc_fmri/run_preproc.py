@@ -65,7 +65,6 @@ from config import (
     EXCLUDED_COREG_DIR,
     EXCLUDED_FD_DIR,
     FSLDIR,
-    LUT_PATH,
     MATLAB,
     MEAN_FUNC,
     MOTION_PARAMS,
@@ -96,7 +95,6 @@ DEBUG = False  # Show debug messages
 MATLAB_MULTITHREAD = False
 
 PIPELINE = REPO_ROOT / "preproc_fmri" / "pipeline_scripts"  # the preproc steps
-UTILS = REPO_ROOT / "preproc_fmri" / "utilities"  # dirr and SetOriginToCenter_spm12
 TPM_PATH = SPM_PATH / "tpm" / "TPM.nii"  # SPM tissue priors
 
 RAW_PREFIX = "f"  # harmonized raw EPI prefix for both cohorts (frames: f<subject>_NNNN)
@@ -119,7 +117,7 @@ logger = logging.getLogger(__name__)
 def matlab_call(call: str) -> None:
     """Run one MATLAB pipeline step through ``matlab -batch``.
 
-    Adds SPM, pipeline_scripts, and utilities to the path before the call.
+    Adds SPM and pipeline_scripts to the path before the call.
 
     Args:
         call: MATLAB function call (e.g., "realign('/x',300,'af')").
@@ -127,7 +125,7 @@ def matlab_call(call: str) -> None:
     Raises:
         RuntimeError: If MATLAB exits non-zero.
     """
-    cmd = f"addpath('{SPM_PATH}'); addpath('{PIPELINE}'); addpath('{UTILS}'); " + call
+    cmd = f"addpath('{SPM_PATH}'); addpath('{PIPELINE}'); " + call
     args = [MATLAB, "-nodisplay", "-nosplash"]
     if not MATLAB_MULTITHREAD:
         args.append("-singleCompThread")
@@ -344,7 +342,7 @@ def process_subject(row: pd.Series) -> Result:
             preproc_path(BBR_MINCOST, cohort, subject).write_text(f"{mincost:.6f}\n")
         matlab_call(f"make_4d('{rest_dir}','{subject}','{coreg_prefix}',{acq['n_vols']},'{RAW_PREFIX}')")
         matlab_call(f"segment_t1('{t1_file}','{TPM_PATH}')")
-        matlab_call(f"reslice_aparcaseg('{struct_dir}','{subject}','{mean_func}','{aparc_file}','{LUT_PATH}')")
+        matlab_call(f"reslice_aparcaseg('{struct_dir}','{mean_func}','{aparc_file}')")
 
         # Only count as success if the final outputs exist and cleanup ran
         if not _cleanup(row, realign_in):

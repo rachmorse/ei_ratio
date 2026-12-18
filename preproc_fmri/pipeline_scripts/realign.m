@@ -18,7 +18,7 @@ end
 
 Nifties = list_epis(rest_dir, in_prefix, n_epis);
 
-% Column cell of filenames (robust to dirr orientation)
+% Column cell of filenames
 matlabbatch{1}.spm.spatial.realign.estwrite.data = {Nifties(:)};
 
 % ESTIMATE (SPM defaults, register to first)
