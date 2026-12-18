@@ -117,3 +117,6 @@ SUVR_CHANGE_FILE = "{subject}_{atlas}_suvr_change.csv"  # Inside SUVR_CHANGE_DIR
 COMPILED_DATASET = DATA_DIR / "compiled_dataset.csv"
 COMBAT_DATASET = DATA_DIR / "compiled_dataset_combat.csv"
 PET_QC_FLAGS = TABLE_DIR / "pet_qc_flags.csv"
+
+# Outputs: figures
+SURFACE_FIG = "{measure}_surface_{atlas}_{cohorts}.png"  # Inside FIG_DIR. The measure is hurst, suvr, or change

@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config import ATLAS, COHORTS, COMBAT_DATASET, COMPILED_DATASET, FIG_DIR
+from config import ATLAS, COHORTS, COMBAT_DATASET, COMPILED_DATASET, FIG_DIR, SURFACE_FIG
 from shared.dk_atlas import DK_SUBCORTICAL_LABELS, dk_roi_names
 from shared.surface_utils import final_cohort_ids, plot_surface
 
@@ -96,7 +96,7 @@ def plot_hurst_surface(
         cmap=cmap,
         cbar_label="Hurst\nexponent",
         title=f"{' + '.join(c.upper() for c in cohorts)}  (n = {n_sub})",
-        out_file=Path(output_dir) / f"hurst_surface_{atlas}_{'_'.join(cohorts)}.png",
+        out_file=Path(output_dir) / SURFACE_FIG.format(measure="hurst", atlas=atlas, cohorts="_".join(cohorts)),
         style=style,
     )
 

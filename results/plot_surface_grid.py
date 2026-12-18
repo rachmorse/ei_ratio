@@ -11,16 +11,16 @@ import numpy as np
 from matplotlib.image import imread
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config import FIG_DIR
+from config import ATLAS, COHORTS, FIG_DIR, SURFACE_FIG
 from shared.surface_utils import trim_whitespace
 
 OUT_FILE = FIG_DIR / "surface_grid.png"
 
-# One row per measure: the row label then the render pooled across cohorts
+# One row per measure: the row label then the measure of the render pooled across cohorts
 PANELS = [
-    ("A. Hurst exponent", "hurst_surface_desikan_killiany_bacs_adni.png"),
-    ("B. Baseline tau (SUVR)", "suvr_surface_desikan_killiany_bacs_adni.png"),
-    ("C. Annual tau change (SUVR/year)", "change_surface_desikan_killiany_bacs_adni.png"),
+    ("A. Hurst exponent", "hurst"),
+    ("B. Baseline tau (SUVR)", "suvr"),
+    ("C. Annual tau change (SUVR/year)", "change"),
 ]
 
 # One panel of roughly 5:1 fills the width
@@ -29,21 +29,22 @@ LABEL_SIZE = 13
 DPI = 300
 
 
-def load_panel(name: str) -> np.ndarray:
+def load_panel(measure: str) -> np.ndarray:
     """Reads one saved surface render cropped to its content.
 
     Args:
-        name: File name of the render inside FIG_DIR.
+        measure: The measure of the render (hurst, suvr, or change).
 
     Returns:
         The RGBA image with the padding around the brains removed.
     """
+    name = SURFACE_FIG.format(measure=measure, atlas=ATLAS, cohorts="_".join(COHORTS))
     return trim_whitespace(imread(str(FIG_DIR / name)))
 
 
 def main() -> None:
     """Draws the figures as three rows and saves the combined figure."""
-    panels = [(label, load_panel(name)) for label, name in PANELS]
+    panels = [(label, load_panel(measure)) for label, measure in PANELS]
     # The renders differ in width because of their colorbar labels. The widest one sets a shared
     # scale to keep the brains and colorbars the same size in every row
     width = max(img.shape[1] for _, img in panels)

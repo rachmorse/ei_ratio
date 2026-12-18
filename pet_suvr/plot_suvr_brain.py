@@ -8,7 +8,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from config import ATLAS, COHORTS, COMPILED_DATASET, FIG_DIR
+from config import ATLAS, COHORTS, COMPILED_DATASET, FIG_DIR, SURFACE_FIG
 from shared.dk_atlas import dk_roi_names
 from shared.surface_utils import final_cohort_ids, plot_surface
 
@@ -104,7 +104,7 @@ def plot_suvr_surface(
 
     print(f"  {'Change' if change else 'SUVR'} range: {vmin:.4f} – {vmax:.4f}")
 
-    suffix = "change" if change else "suvr"
+    measure = "change" if change else "suvr"
     return plot_surface(
         roi_values=dict(zip(dk_roi_names(), mean_suvr)),
         atlas=atlas,
@@ -113,7 +113,7 @@ def plot_suvr_surface(
         cmap=cmap,
         cbar_label="Annual SUVR\nchange (/year)" if change else "SUVR",
         title=f"{' + '.join(c.upper() for c in cohorts)}  (n = {n_sub})",
-        out_file=Path(output_dir) / f"{suffix}_surface_{atlas}_{'_'.join(cohorts)}.png",
+        out_file=Path(output_dir) / SURFACE_FIG.format(measure=measure, atlas=atlas, cohorts="_".join(cohorts)),
         style=style,
     )
 
