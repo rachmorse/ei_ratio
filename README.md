@@ -1,4 +1,4 @@
-# Excitation-inhibition ratio and tau analysis
+# Excitation-inhibition ratio and tau
 
 This repository holds the code for the paper "The excitation-inhibition ratio moderates tau accumulation in aging and Alzheimer's disease."
 
