@@ -1,11 +1,7 @@
-"""Fits all analysis models and writes the results tables to CSV for the R Markdown write-up.
-
-Every model is one line in the model lists below with its formula written in full. Each model
-is fit on its own complete cases with every continuous variable z-scored. The Johnson-Neyman
-bounds are the exception and are found in raw units.
-"""
+"""Fits all analysis models and writes the results tables to CSV for the R Markdown write-up."""
 
 import re
+import sys
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
@@ -18,14 +14,13 @@ from statsmodels.regression.linear_model import RegressionResultsWrapper
 from statsmodels.regression.mixed_linear_model import MixedLMResultsWrapper
 from statsmodels.stats.multitest import multipletests
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import COMBAT_DATASET, TABLE_DIR
+from shared.surface_utils import final_cohort_ids
 
 # ---------------------------------------------------------------------------
 # Configuration
 # ---------------------------------------------------------------------------
-DATA_PATH = REPO_ROOT / "data/compiled_dataset_combat.csv"
-TABLE_DIR = REPO_ROOT / "tables"  # CSV result tables for the R Markdown write-up
-
 # Output tables
 AGE_TABLE = TABLE_DIR / "age_models.csv"
 META_TABLE = TABLE_DIR / "meta_temporal_models.csv"
@@ -36,11 +31,9 @@ JN_TABLE = TABLE_DIR / "johnson_neyman.csv"
 META_SENS_TABLE = TABLE_DIR / "meta_temporal_sensitivity.csv"
 PFC_SENS_TABLE = TABLE_DIR / "pfc_sensitivity.csv"
 META_AMY_SENS_TABLE = TABLE_DIR / "meta_temporal_amyloid_sensitivity.csv"
-PFC_AMY_SENS_TABLE = TABLE_DIR / "pfc_amyloid_sensitivity.csv"
 META_COHORT_TABLE = TABLE_DIR / "cohort_moderation.csv"
 PFC_COHORT_TABLE = TABLE_DIR / "pfc_cohort_moderation.csv"
 META_AMY_COHORT_TABLE = TABLE_DIR / "amyloid_cohort_moderation.csv"
-PFC_AMY_COHORT_TABLE = TABLE_DIR / "pfc_amyloid_cohort_moderation.csv"
 
 TABLE_COLS = ["model", "beta", "ci_lo", "ci_hi", "p_raw", "p_fdr", "r2", "n"]
 SENS_COLS = ["sample", "beta", "ci_lo", "ci_hi", "p_raw", "r2", "n"]
@@ -59,9 +52,6 @@ SHORT_NAMES = {
     "pet_followup_yrs_pfc": "followup_pfc",
     "pet_n_visits_pfc": "visits_pfc",
 }
-
-# Subs need these variables to be in the analysis cohort
-SAMPLE_VARS = ["H", "tau_meta", "amyloid"]
 
 FDR_METHOD = "fdr_bh"
 JN_ALPHA = 0.05  # significance level the Johnson-Neyman bounds mark
@@ -162,7 +152,6 @@ COHORT_MODELS = [
     Model("Tau change ~ baseline tau × H × cohort",         f"tau_change_meta ~ H * tau_meta * C(cohort) + amyloid + mean_fd + {META_FU} + {CN_COVARS}", "H:tau_meta:C(cohort)[T.bacs]", subset=CN),
     Model("PFC tau change ~ baseline tau × H × cohort",     f"tau_change_pfc ~ H * tau_meta * C(cohort) + amyloid + mean_fd + {PFC_FU} + {CN_COVARS}",   "H:tau_meta:C(cohort)[T.bacs]", subset=CN),
     Model("Tau change ~ baseline amyloid × H × cohort",     f"tau_change_meta ~ H * amyloid * C(cohort) + tau_meta + mean_fd + {META_FU} + {CN_COVARS}", "H:amyloid:C(cohort)[T.bacs]",  subset=CN),
-    Model("PFC tau change ~ baseline amyloid × H × cohort", f"tau_change_pfc ~ H * amyloid * C(cohort) + tau_meta + mean_fd + {PFC_FU} + {CN_COVARS}",   "H:amyloid:C(cohort)[T.bacs]",  subset=CN),
 ]
 # fmt: on
 COHORT_CONTRAST = "BACS vs ADNI"  # the sample name of the cohort moderation rows
@@ -173,7 +162,6 @@ COHORT_TABLES = {
     META_COHORT_TABLE: "Tau change ~ baseline tau × H × cohort",
     PFC_COHORT_TABLE: "PFC tau change ~ baseline tau × H × cohort",
     META_AMY_COHORT_TABLE: "Tau change ~ baseline amyloid × H × cohort",
-    PFC_AMY_COHORT_TABLE: "PFC tau change ~ baseline amyloid × H × cohort",
 }
 MODEL_BY_LABEL = {model.label: model for model in AGE_MODELS + META_MODELS + PFC_MODELS + MMSE_MODELS + COHORT_MODELS}
 
@@ -198,7 +186,6 @@ SENSITIVITY_TABLES = {
     META_SENS_TABLE: "Tau change ~ baseline tau × H",
     PFC_SENS_TABLE: "PFC tau change ~ baseline tau × H",
     META_AMY_SENS_TABLE: "Tau change ~ baseline amyloid × H",
-    PFC_AMY_SENS_TABLE: "PFC tau change ~ baseline amyloid × H",
 }
 
 # The interactions given Johnson-Neyman bounds (Table 2 text)
@@ -216,22 +203,21 @@ JN_MODELS = [
 
 @lru_cache(maxsize=1)
 def _read_visits() -> pd.DataFrame:
-    """Reads DATA_PATH once and keeps every visit of the analysis cohort. The result is cached.
+    """Reads COMBAT_DATASET once and keeps every visit of the analysis cohort. The result is cached.
 
     Returns:
-        The rows of the subjects whose baseline row has all SAMPLE_VARS, with SHORT_NAMES applied.
+        The rows of the subjects in final_cohort_ids. SHORT_NAMES renames their columns.
 
     Raises:
         FileNotFoundError: If the compiled dataset has not been built yet.
     """
-    if not DATA_PATH.exists():
+    if not COMBAT_DATASET.exists():
         raise FileNotFoundError(
-            f"Compiled dataset not found: {DATA_PATH}\n"
+            f"Compiled dataset not found: {COMBAT_DATASET}\n"
             "Build it with build_dataset/run_dataset_pipeline.py (see README.md)."
         )
-    df = pd.read_csv(DATA_PATH, low_memory=False).rename(columns=SHORT_NAMES)
-    cohort = df[df["timepoint"] == 1].dropna(subset=SAMPLE_VARS)["id"]
-    return df[df["id"].isin(cohort)].reset_index(drop=True)
+    df = pd.read_csv(COMBAT_DATASET, low_memory=False).rename(columns=SHORT_NAMES)
+    return df[df["id"].isin(final_cohort_ids(COMBAT_DATASET))].reset_index(drop=True)
 
 
 def visits() -> pd.DataFrame:
@@ -447,7 +433,7 @@ def run_cooks_exclusion() -> pd.DataFrame:
     """Refits COOKS_MODELS without each model's participants above COOKS_CUT Cook's distance.
 
     Returns:
-        One row per model with the number of participants excluded, FDR-corrected within COOKS_FAMILY.
+        One row per model with the number of participants excluded. p_fdr is corrected within COOKS_FAMILY.
     """
     base = baseline()
     rows = []
@@ -549,7 +535,7 @@ def print_section(heading: str) -> None:
 
 
 def print_formulas(res: pd.DataFrame, key: str = "model") -> None:
-    """Prints the formula fit for each row. Rows are grouped so a shared formula prints once.
+    """Prints the formula fit for each row. Rows that share a formula print it once.
 
     Args:
         res: Any results frame carrying a formula column.
