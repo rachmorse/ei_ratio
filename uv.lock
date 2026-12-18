@@ -212,6 +212,47 @@ wheels = [
 ]
 
 [[package]]
+name = "ei-ratio"
+version = "1.0.0"
+source = { virtual = "." }
+dependencies = [
+    { name = "matplotlib" },
+    { name = "neurocombat" },
+    { name = "nibabel" },
+    { name = "nilearn" },
+    { name = "numpy" },
+    { name = "pandas" },
+    { name = "patsy" },
+    { name = "scipy" },
+    { name = "seaborn" },
+    { name = "statsmodels" },
+    { name = "yabplot" },
+]
+
+[package.dev-dependencies]
+dev = [
+    { name = "ruff" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "matplotlib", specifier = "==3.10.9" },
+    { name = "neurocombat", specifier = "==0.2.12" },
+    { name = "nibabel", specifier = "==5.4.2" },
+    { name = "nilearn", specifier = "==0.13.1" },
+    { name = "numpy", specifier = "==2.4.6" },
+    { name = "pandas", specifier = "==3.0.3" },
+    { name = "patsy", specifier = "==1.0.2" },
+    { name = "scipy", specifier = "==1.16.3" },
+    { name = "seaborn", specifier = "==0.13.2" },
+    { name = "statsmodels", specifier = "==0.14.6" },
+    { name = "yabplot", specifier = "==0.5.1" },
+]
+
+[package.metadata.requires-dev]
+dev = [{ name = "ruff", specifier = "==0.17.1" }]
+
+[[package]]
 name = "executing"
 version = "2.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -261,47 +302,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/a7/06/1dc65480ab147339fecc70797e9c2f69d9cea9cf38934ce08df070fdb9cb/frozenlist-1.8.0-cp312-cp312-win_arm64.whl", hash = "sha256:fe3c58d2f5db5fbd18c2987cba06d51b0529f52bc3a6cdc33d3f4eab725104bd", size = 40102, upload-time = "2025-10-06T05:36:26.333Z" },
     { url = "https://files.pythonhosted.org/packages/9a/9a/e35b4a917281c0b8419d4207f4334c8e8c5dbf4f3f5f9ada73958d937dcc/frozenlist-1.8.0-py3-none-any.whl", hash = "sha256:0c18a16eab41e82c295618a77502e17b195883241c563b00f0aa5106fc4eaa0d", size = 13409, upload-time = "2025-10-06T05:38:16.721Z" },
 ]
-
-[[package]]
-name = "hurst-exponent"
-version = "0.1.0"
-source = { virtual = "." }
-dependencies = [
-    { name = "matplotlib" },
-    { name = "neurocombat" },
-    { name = "nibabel" },
-    { name = "nilearn" },
-    { name = "numpy" },
-    { name = "pandas" },
-    { name = "patsy" },
-    { name = "scipy" },
-    { name = "seaborn" },
-    { name = "statsmodels" },
-    { name = "yabplot" },
-]
-
-[package.dev-dependencies]
-dev = [
-    { name = "ruff" },
-]
-
-[package.metadata]
-requires-dist = [
-    { name = "matplotlib", specifier = "==3.10.9" },
-    { name = "neurocombat", specifier = "==0.2.12" },
-    { name = "nibabel", specifier = "==5.4.2" },
-    { name = "nilearn", specifier = "==0.13.1" },
-    { name = "numpy", specifier = "==2.4.6" },
-    { name = "pandas", specifier = "==3.0.3" },
-    { name = "patsy", specifier = "==1.0.2" },
-    { name = "scipy", specifier = "==1.16.3" },
-    { name = "seaborn", specifier = "==0.13.2" },
-    { name = "statsmodels", specifier = "==0.14.6" },
-    { name = "yabplot", specifier = "==0.5.1" },
-]
-
-[package.metadata.requires-dev]
-dev = [{ name = "ruff", specifier = "==0.17.1" }]
 
 [[package]]
 name = "idna"

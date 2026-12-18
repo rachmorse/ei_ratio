@@ -1,6 +1,6 @@
 [project]
-name = "hurst-exponent"
-version = "0.1.0"
+name = "ei-ratio"
+version = "1.0.0"
 description = "Resting state fMRI Hurst exponent and tau PET in ADNI and BACS"
 requires-python = "==3.12.*"
 dependencies = [
