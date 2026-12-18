@@ -13,6 +13,7 @@ from config import (
     ANTIAMY_TX,
     BACS_TAU_QC,
     COMPILED_DATASET,
+    MANUAL_TAU_QC,
     PET_QC_FLAGS,
     PET_QC_PASS,
     SAMPLE_VARS,
@@ -32,13 +33,6 @@ QC_SAMPLE_VARS = [var for var in SAMPLE_VARS if var != "amyloid_centiloids"]
 # Flag 1 approves only primary ROIs (entorhinal, meta temporal, inferior cerebellum)
 # These subs can keep the meta temporal SUVR but not the whole cortex atlases
 QC_LABELS = {2: "pass", 1: "partial pass", 0: "fail", -1: "not assessed", -2: "cannot be processed"}
-
-# QC done manually separately for the scans that had not yet been processed
-# These override the export flag
-# fmt: off
-MANUAL_QC = {
-}
-# fmt: on
 
 logger = logging.getLogger(__name__)
 
@@ -69,6 +63,16 @@ def load_qc() -> pd.DataFrame:
     qc["id"] = underscore_ids(qc["id"])
     qc["pet_date"] = pd.to_datetime(qc["SCANDATE"]).dt.strftime("%Y-%m-%d")
     return qc.drop_duplicates(["id", "pet_date"]).drop(columns="SCANDATE")
+
+
+def load_manual_qc() -> dict[tuple[str, str], int]:
+    """Loads the QC done manually separately for the scans that had not yet been processed.
+
+    Returns:
+        The QC flag of each scan keyed by subject ID and scan date.
+    """
+    manual = pd.read_csv(MANUAL_TAU_QC, dtype={"id": str, "pet_date": str})
+    return manual.set_index(["id", "pet_date"])["qc_flag"].to_dict()
 
 
 def load_scans() -> pd.DataFrame:
@@ -137,7 +141,8 @@ def main() -> None:
     setup_logging(run_log_path(__file__, "pet_qc_flags", None), DEBUG)
 
     scans = load_scans().merge(load_qc(), on=["id", "pet_date"], how="left")
-    hand = scans.set_index(["id", "pet_date"]).index.map(MANUAL_QC)
+    # The manual QC overrides the export flag
+    hand = scans.set_index(["id", "pet_date"]).index.map(load_manual_qc())
     scans["qc_flag"] = pd.Series(hand, index=scans.index).fillna(scans["qc_flag"])
     scans["qc_result"] = scans["qc_flag"].map(QC_LABELS).fillna("no QC record")
 
