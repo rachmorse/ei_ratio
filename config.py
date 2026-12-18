@@ -18,6 +18,8 @@ MMSE_MAX_DAYS = 365  # days: max allowed gap between fMRI and the MMSE used as b
 AMYLOID_CL_CUTOFF = 18  # Centiloids above this are amyloid positive (Blazhenets et al., 2026, JAMA)
 PET_QC_PASS = [2, 1]  # Pass or partial pass for QC
 MIN_TIMEPOINTS = 2  # Fewest visits or scans needed to fit an MMSE slope or an SUVR change
+MIN_AGE_AT_FMRI = 50  # years: youngest age at fMRI included (excludes young controls)
+MEAN_FD_THRESHOLD = 0.5  # mm: subjects with a higher mean framewise displacement are excluded
 SAMPLE_VARS = [  # Final analysis cohort: subjects with all of these at baseline
     "hurst_meta_temporal_hemi",
     "suvr_meta_temporal",
@@ -35,6 +37,15 @@ LOG_ROOT = REPO_ROOT / "logs"  # One subfolder per code folder (e.g., logs/fmri_
 ADNI_FMRI_CSV = DATA_DIR / "ADNI3_rsfMRI_TR.607_02_28_2023_N352.csv"
 ANTIAMY_TX = DATA_DIR / "pet_qc" / "ANTIAMYTX_30Jul2026.csv"  # ADNI record of anti amyloid treatment
 LUT_PATH = REPO_ROOT / "preproc_fmri" / "utilities" / "FreeSurferColorLUT.txt"
+CONN_MANIFEST = REPO_ROOT / "conn_setup" / "conn_denoise_manifest.csv"
+
+# Raw fMRI and the image folders of each subject
+BACS_ARDA = Path("/home/jagust-readonly/arda/lblid")  # BACS raw MRI sessions
+ADNI_JACOB = Path("/home/jagust/ziontzja/rsfmri_networks/ADNI_sample/data/ADNI")  # ADNI resting tarballs (main source)
+ADNI_FMRI3 = Path("/home/jagust/ADNI3_fMRI/data")  # ADNI3 multiband frames (used when ADNI_JACOB lacks the session)
+XNAT_SQUID = Path("/home/jagust/xnat/squid")  # PET and FreeSurfer folders of each subject (<cohort>/<subject>)
+# BACS slice times in ms (.mat with the variable slice_time)
+BACS_SLICE_TIMES = Path("/home/jagust/rs_fMRI/scripts/subfunctions/Dicoms_for_STC/slicetimes_from_Dicom.mat")
 
 # Inputs from the PET core
 MULTISTUDY_CSV = Path(
@@ -57,7 +68,16 @@ EXCLUDED_COREG_DIR = PREPROC_DIR / "excluded_coreg"  # Subjects that failed core
 EXCLUDED_FD_DIR = PREPROC_DIR / "excluded_fwd"  # Subjects with high mean FD
 COREG_RATINGS_CSV = PREPROC_DIR / "qc_coreg" / "coreg_qc_ratings.csv"
 COREG_PREFIX = {"bacs": "craf", "adni": "crf"}  # SPM prefix per cohort
-DENOISED_BOLD = "{cohort}/{subject}/rest_1/ds84D_{coreg}{subject}.nii.gz"  # CONN-denoised 4D BOLD inside PREPROC_DIR
+# Files for each subject inside PREPROC_DIR. preproc_path in shared/fmri_preproc.py fills them in
+T1 = "{cohort}/{subject}/struct_1/{subject}_rnu.nii"  # Native T1 from the FreeSurfer recon
+TISSUE_MAP = "{cohort}/{subject}/struct_1/c{tissue}{subject}_rnu.nii"  # SPM tissue class (1 GM, 2 WM, 3 CSF)
+MEAN_FUNC = "{cohort}/{subject}/struct_1/{coreg}{subject}_meanFunc_rest.nii"  # Mean of the coregistered EPI frames
+BBR_MINCOST = "{cohort}/{subject}/struct_1/{coreg}{subject}_bbr_mincost.txt"  # BBR coregistration cost
+RESLICED_ATLAS = "{cohort}/{subject}/struct_1/reslicedtorest_{subject}_raparc+aseg.nii"  # aparc+aseg on the BOLD grid
+PREPROC_BOLD = "{cohort}/{subject}/rest_1/4D_{coreg}{subject}.nii.gz"  # Native 4D BOLD
+MOTION_PARAMS = "{cohort}/{subject}/rest_1/rp_4D_{coreg}{subject}.txt"  # SPM realignment params
+SMOOTHED_BOLD = "{cohort}/{subject}/rest_1/s84D_{coreg}{subject}.nii.gz"  # 8 mm smoothed 4D BOLD
+DENOISED_BOLD = "{cohort}/{subject}/rest_1/ds84D_{coreg}{subject}.nii.gz"  # CONN-denoised 4D BOLD
 
 # Atlas outputs
 SESSION_LABEL = "ses-{ses:02d}"  # Session numbers are ints (e.g., 1 gives ses-01)
@@ -78,5 +98,10 @@ PET_QC_FLAGS = TABLE_DIR / "pet_qc_flags.csv"
 
 # Software
 SPM_PATH = Path("/home/jagust/ziontzja/matlab/spm12")
+CONN_PATH = Path("/home/jagust/ziontzja/matlab/conn")
 FSLDIR = Path("/usr/local/fsl-6.0.7.7")
+FREESURFER_HOME = Path("/usr/local/freesurfer_x86_64-7.1.1")
+REQUIRED_RECON_VERSION = "7.1"  # FreeSurfer version the recon-all of the fMRI session must come from
+FS_IMAGE = FREESURFER_HOME / "freesurfer-7.1.1-rocky8.sif"  # Apptainer image that runs the BBR commands
+FS_IMAGE_BIND = Path("/home/jagust")  # Folder the image reads the EPIs, T1s, and recons from
 MATLAB = "matlab"
