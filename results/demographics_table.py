@@ -7,8 +7,11 @@ from pathlib import Path
 import pandas as pd
 from scipy import stats
 
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import TABLE_DIR
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fit_all_models import TABLE_DIR, baseline, visits
+from fit_all_models import baseline, visits
 
 # Configure
 OUT_FILE = TABLE_DIR / "demographics.csv"
@@ -155,8 +158,8 @@ def build_table(base: pd.DataFrame, longitudinal: pd.DataFrame) -> pd.DataFrame:
     """
     carrier = base["apoe_e4"].isin(APOE_CARRIERS)
 
-    # Follow-up is a per subject property, so map each subject's PET count and last visit
-    # back onto the baseline frame. The scan count covers everyone, while the follow-up
+    # Follow-up is a per subject property. Map each subject's PET count and last visit
+    # back onto the baseline frame. The scan count covers everyone. The follow-up
     # duration and tau change rows only apply to subjects with repeat tau PET
     scans = longitudinal.dropna(subset=["tau_meta"])
     n_pet = scans.groupby("id").size()
