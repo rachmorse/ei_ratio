@@ -21,28 +21,31 @@
 ### shared
 - **Modules:**
     - `dk_atlas.py`: Holds the Desikan-Killiany, including the meta temporal and PFC, labels and region names.
+    - `fmri_preproc.py`: Holds the fMRI acquisition settings and builds each subject's preprocessing file paths.
     - `log_utils.py`: Sets up logging, writes each run's log to `logs/<code folder>/`, and builds the summary of failed subjects.
     - `roi_extraction.py`: Loads an atlas and image and extracts one value per atlas ROI.
     - `surface_utils.py`: Holds the final analysis cohort and the figure layout shared by the brain surface figures.
 
 ### preproc_fmri
 - **Scripts:**
-    - `find_subjects_to_process.py`: Generates a list of subs who meet inclusion filters, keeps each subject's earliest qualifying fMRI session.
-    - `run_preproc.py`: Runs the per-subject fMRI preprocessing pipeline (the `pipeline_scripts/` steps below) .
+    - `find_subjects_to_process.py`: Generates a list of subs who meet inclusion filters and keeps each subject's earliest qualifying fMRI session.
+    - `run_preproc.py`: Runs the per-subject fMRI preprocessing pipeline (the `pipeline_scripts/` steps below).
     - `smooth_fmri.py`: Applies an 8mm FWHM smoothing with SPM.
 - **Pipeline scripts**:
-    - `stc_multiband.m`: Slice-time correction (BACS only; ADNI skips because of low TR).
+    - `stc_multiband.m`: Slice-time correction (BACS only because ADNI has a low TR).
     - `realign.m`: Motion-corrects the EPI frames to each other.
     - `coregister_to_t1_bbr.py`: Boundary-based registration (BBR) of the EPI to a subject's native T1.
     - `make_4d.m`: Merges the corrected frames into one 4D NIfTI.
     - `segment_t1.m`: Tissue-segments the T1.
     - `reslice_aparcaseg.m`: Resamples the aparc+aseg parcellation into BOLD space.
+    - `list_epis.m`: Lists a subject's EPI frames and checks their count.
+    - `run_cmd.m`: Runs a shell command and stops if it fails.
 - **Quality control scripts**:
     - `coreg_qc.py`: Renders a BOLD-to-T1 overlay PNG post coregistration and prompts for a manual rating.
     - `reslice_qc.py`: Same rating workflow for the aparc+aseg atlas resliced onto BOLD.
     - `exclude_unacceptable.py`: Moves subjects rated unacceptable in coreg QC so the subsequent pipeline skips them.
     - `exclude_high_motion.py`: Moves subjects whose mean framewise displacement exceeds 0.5 mm so the subsequent pipeline skips them.
-    - `qc_common.py`: Shared constants and rating helpers used by both QC scripts.
+    - `qc_common.py`: Shared constants and helpers used by the QC and exclusion scripts.
 - **`submit_preproc.sbatch`**: SLURM submission script that runs one cohort's preprocessing as a single job.
 
 ### conn_setup
