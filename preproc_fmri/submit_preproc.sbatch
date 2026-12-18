@@ -29,7 +29,7 @@ cd "$SLURM_SUBMIT_DIR"
 
 COHORT="${1:?pass a cohort (adni or bacs) or a subject ID}"
 
-source venv/bin/activate
+source .venv/bin/activate
 export N_WORKERS=1                           # Run serial, one subject at a time because of ERRORS in running subs in parallel (e.g., truncated outputs)
 export PYTHONUNBUFFERED=1                    # flush prints live to show progress and skips in the log
 

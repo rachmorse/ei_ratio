@@ -1,4 +1,5 @@
 venv/
+.venv/
 software/
 figures/
 __pycache__/

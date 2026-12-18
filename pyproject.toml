@@ -1,0 +1,27 @@
+[project]
+name = "hurst-exponent"
+version = "0.1.0"
+description = "Resting state fMRI Hurst exponent and tau PET in ADNI and BACS"
+requires-python = "==3.12.*"
+dependencies = [
+    "matplotlib==3.10.9",
+    "neuroCombat==0.2.12",
+    "nibabel==5.4.2",
+    "nilearn==0.13.1",
+    "numpy==2.4.6",
+    "pandas==3.0.3",
+    "patsy==1.0.2",
+    "scipy==1.16.3",
+    "seaborn==0.13.2",
+    "statsmodels==0.14.6",
+    "yabplot==0.5.1",
+]
+
+[dependency-groups]
+dev = ["ruff==0.17.1"]
+
+[tool.uv]
+package = false
+
+[tool.ruff]
+line-length = 120
