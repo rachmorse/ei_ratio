@@ -66,6 +66,19 @@ fmt_p <- function(p) {
   out
 }
 
+# Formatted beta / CI / p pulled from a named row of a stat table
+stat_b <- function(d, key, col = "model") formatC(d$beta[d[[col]] == key], format = "f", digits = 2)
+stat_ci <- function(d, key, col = "model") sprintf("[%.2f, %.2f]", d$ci_lo[d[[col]] == key], d$ci_hi[d[[col]] == key])
+stat_p <- function(d, key, col = "model") fmt_p(d$p_raw[d[[col]] == key])
+stat_p_fdr <- function(d, key, col = "model") fmt_p(d$p_fdr[d[[col]] == key])
+# The beta, its CI, p, p (FDR), and R² of one row for models that have no table
+stat_line <- function(d, key) {
+  r2_label <- if (key %in% LME_MODELS) "marginal R²" else "R²"
+  sprintf("β = %s, 95%% CI %s, p = %s, p~FDR~ = %s, %s = %.2f",
+          stat_b(d, key), stat_ci(d, key), stat_p(d, key), stat_p_fdr(d, key),
+          r2_label, d$r2[d$model == key])
+}
+
 # Numbered title for a table or figure (e.g., "Table 1. Participant characteristics")
 caption_title <- function(kind, number, text) {
   sprintf("**%s %d.** %s", kind, number, text)
@@ -81,9 +94,9 @@ render_table <- function(df, spec, title = NULL) {
   finish_table(base_table(df, spec), title)
 }
 
-# Split a model name into its outcome and its predictor (e.g., Tau change ~ H)
+# Add the meta temporal region to one term of a model name (e.g., H gives meta temporal H).
+# PFC terms and terms that are not tau or H stay as they are
 # For the tau models, PFC is the only region named in a model name. The rest are meta temporal
-# This adds the meta temporal region to the other measures
 region_term <- function(term, region = "meta temporal", mark = "") {
   if (grepl("^PFC ", term)) return(term)
   if (!grepl("tau|^H$|Hurst", term, ignore.case = TRUE)) return(term)
@@ -288,19 +301,6 @@ n, participants; SUVR, standardized uptake value ratio.
 
 ```{r age-load, include=FALSE}
 a <- read.csv(AGE, stringsAsFactors = FALSE)
-
-# Formatted beta / CI / p pulled from a named row of a stat table
-stat_b <- function(d, key, col = "model") formatC(d$beta[d[[col]] == key], format = "f", digits = 2)
-stat_ci <- function(d, key, col = "model") sprintf("[%.2f, %.2f]", d$ci_lo[d[[col]] == key], d$ci_hi[d[[col]] == key])
-stat_p <- function(d, key, col = "model") fmt_p(d$p_raw[d[[col]] == key])
-stat_p_fdr <- function(d, key, col = "model") fmt_p(d$p_fdr[d[[col]] == key])
-# The beta, its CI, p, p (FDR), and R² of one row for models that have no table
-stat_line <- function(d, key) {
-  r2_label <- if (key %in% LME_MODELS) "marginal R²" else "R²"
-  sprintf("β = %s, 95%% CI %s, p = %s, p~FDR~ = %s, %s = %.2f",
-          stat_b(d, key), stat_ci(d, key), stat_p(d, key), stat_p_fdr(d, key),
-          r2_label, d$r2[d$model == key])
-}
 ```
 
 In the meta temporal region, the Hurst exponent decreases with age
@@ -338,7 +338,7 @@ respectively). Both predictors also independently predicted PFC tau change with 
 (`r stat_line(pfc, "PFC tau change ~ baseline tau")` and
 `r stat_line(pfc, "PFC tau change ~ baseline amyloid")`,
 respectively; Figure 3). Baseline tau remained a significant predictor of meta temporal and PFC tau
-change after excluding subjects based off of Cook's distance (see Supplementary Table 1 for further
+change after excluding subjects based on Cook's distance (see Supplementary Table 1 for further
 details).
 
 ```{r meta-scatter-title, results='asis'}
