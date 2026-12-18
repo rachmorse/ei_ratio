@@ -15,7 +15,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import (
     ATLAS,
     COHORTS,
-    COREG_PREFIX,
     DENOISED_BOLD,
     FMRI_SESSION,
     PREPROC_DIR,
@@ -25,7 +24,7 @@ from config import (
     TIMESERIES_FILE,
 )
 from shared.dk_atlas import DK_CORTICAL_LABELS, DK_SUBCORTICAL_LABELS
-from shared.fmri_preproc import preproc_path
+from shared.fmri_preproc import COREG_PREFIX, preproc_path
 from shared.log_utils import run_log_path, setup_logging, summary_entry, summary_text
 from shared.roi_extraction import keep_labels, load_matched_images, roi_values
 

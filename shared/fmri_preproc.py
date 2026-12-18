@@ -1,14 +1,11 @@
-"""Acquisition settings of each cohort's resting state fMRI and the paths of each subject's preprocessing files."""
+"""SPM file prefix of each cohort and the paths of each subject's preprocessing files."""
 
 from pathlib import Path
 
-from config import COREG_PREFIX, PREPROC_DIR
+from config import ACQUISITION, PREPROC_DIR
 
-# Repetition time (s), slices, volumes, and whether slice-time correction runs. ADNI skips it because of the low TR
-ACQUISITION = {
-    "bacs": {"tr": 1.067, "n_slices": 60, "n_vols": 300, "do_stc": True},
-    "adni": {"tr": 0.607, "n_slices": 64, "n_vols": 976, "do_stc": False},
-}
+# Prefix of the coregistered frames. SPM adds a letter at each step (f raw, a slice timing, r realign, c coreg)
+COREG_PREFIX = {cohort: "cr" + ("a" if acq["do_stc"] else "") + "f" for cohort, acq in ACQUISITION.items()}
 
 
 def preproc_path(template: str, cohort: str, subject: str, **fields: int) -> Path:

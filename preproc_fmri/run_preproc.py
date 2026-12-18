@@ -59,9 +59,9 @@ from nibabel.funcs import four_to_three
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from config import (
+    ACQUISITION,
     BACS_SLICE_TIMES,
     BBR_MINCOST,
-    COREG_PREFIX,
     EXCLUDED_COREG_DIR,
     EXCLUDED_FD_DIR,
     FSLDIR,
@@ -77,7 +77,7 @@ from config import (
     T1,
     TISSUE_MAP,
 )
-from shared.fmri_preproc import ACQUISITION, preproc_path
+from shared.fmri_preproc import COREG_PREFIX, preproc_path
 from shared.log_utils import run_log_path, setup_logging, summary_entry, summary_text
 
 # BBR coregistration step in Python, replaces the SPM coregister_to_t1.m call

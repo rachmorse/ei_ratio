@@ -13,7 +13,8 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from qc_common import move_to_excluded
 
-from config import COHORTS, COREG_PREFIX, EXCLUDED_FD_DIR, MEAN_FD_THRESHOLD, MOTION_PARAMS, PREPROC_DIR
+from config import COHORTS, EXCLUDED_FD_DIR, MEAN_FD_THRESHOLD, MOTION_PARAMS, PREPROC_DIR
+from shared.fmri_preproc import COREG_PREFIX
 from shared.log_utils import run_log_path, setup_logging
 
 # Configure
