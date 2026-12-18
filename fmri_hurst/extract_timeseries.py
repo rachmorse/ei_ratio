@@ -19,11 +19,13 @@ from config import (
     DENOISED_BOLD,
     FMRI_SESSION,
     PREPROC_DIR,
+    RESLICED_ATLAS,
     SESSION_LABEL,
     TIMESERIES_DIR,
     TIMESERIES_FILE,
 )
 from shared.dk_atlas import DK_CORTICAL_LABELS, DK_SUBCORTICAL_LABELS
+from shared.fmri_preproc import preproc_path
 from shared.log_utils import run_log_path, setup_logging, summary_entry, summary_text
 from shared.roi_extraction import keep_labels, load_matched_images, roi_values
 
@@ -35,7 +37,7 @@ DEBUG = False  # Show debug messages
 
 # Per-subject native-space atlas masks resliced onto the BOLD
 ATLAS_TEMPLATES = {
-    "desikan_killiany": "{cohort}/{subject}/struct_1/reslicedtorest_{subject}_raparc+aseg.nii",  # Inside PREPROC_DIR
+    "desikan_killiany": RESLICED_ATLAS,
 }
 
 ATLAS_LABELS = {
@@ -69,7 +71,7 @@ def resolve_bold_path(subject: str, cohort: str) -> Path:
     Returns:
         Path to the subject's denoised 4D BOLD file.
     """
-    return PREPROC_DIR / DENOISED_BOLD.format(cohort=cohort, subject=subject, coreg=COREG_PREFIX[cohort])
+    return preproc_path(DENOISED_BOLD, cohort, subject)
 
 
 def resolve_bold_atlas_path(atlas: str, cohort: str, subject: str) -> Path:
@@ -83,7 +85,7 @@ def resolve_bold_atlas_path(atlas: str, cohort: str, subject: str) -> Path:
     Returns:
         Path to the per-subject native atlas mask.
     """
-    return PREPROC_DIR / ATLAS_TEMPLATES[atlas].format(cohort=cohort, subject=subject)
+    return preproc_path(ATLAS_TEMPLATES[atlas], cohort, subject)
 
 
 def timeseries_path(output_dir: Path, subject: str, atlas: str) -> Path:

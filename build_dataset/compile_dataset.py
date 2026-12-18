@@ -21,14 +21,15 @@ from config import (
     COMPILED_DATASET,
     FMRI_SESSION,
     HURST_DIR,
+    MOTION_PARAMS,
     MULTISTUDY_CSV,
     PET_MAX_DAYS,
     PET_QC_PASS,
-    PREPROC_DIR,
     REPO_ROOT,
     SUVR_CHANGE_DIR,
     SUVR_DIR,
 )
+from shared.fmri_preproc import preproc_path
 from shared.log_utils import run_log_path, setup_logging
 
 # Import functions from the fMRI, PET, and preprocessing scripts
@@ -45,8 +46,6 @@ from hurst_exponent import hurst_path
 
 # Configure
 DEBUG = False  # Show debug messages
-
-REALIGNMENT_GLOB = "rest_*/rp_*.txt"  # SPM realignment params inside PREPROC_DIR/<cohort>/<subject>
 
 AMYLOID_VALUES = {  # PET core column: dataset column
     "CENTILOIDS": "amyloid_centiloids",
@@ -199,10 +198,10 @@ def get_mean_fd(subject: str, cohort: str) -> float:
     Returns:
         Mean FD in mm, or NaN if no realignment file is found.
     """
-    rp_files = sorted((PREPROC_DIR / cohort / subject).glob(REALIGNMENT_GLOB))
-    if not rp_files:
+    rp_file = preproc_path(MOTION_PARAMS, cohort, subject)
+    if not rp_file.exists():
         return np.nan
-    return mean_fd(rp_files[0])
+    return mean_fd(rp_file)
 
 
 def load_roi_csv(path: Path, n_rois: int) -> np.ndarray:
