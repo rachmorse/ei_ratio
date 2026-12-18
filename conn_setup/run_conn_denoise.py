@@ -12,7 +12,7 @@ Per subject the steps are:
 Run one subject with:
     python conn_setup/run_conn_denoise.py B00-001
 
-    --all runs every manifest row in this one process. 
+    --all runs every manifest row in this one process.
     --jobs allows parallel processing with single-threaded MATLAB:
     python conn_setup/run_conn_denoise.py --all --jobs 5
 """
@@ -285,12 +285,13 @@ def run_subject(row: pd.Series, scratch_base: Path, keep: bool) -> Path:
         if not denoised_nii.exists():
             raise RuntimeError(f"denoised NIfTI not found at {denoised_nii}")
 
+        # Record the settings before saving the ds8. A failure here leaves no ds8 for a rerun to skip
+        write_dataset_description(json.loads(doc_file.read_text()), subject)
+
         # Stream-gzip the denoised 4D into rest_1 as ds8<base>.nii.gz
         out_ds8.parent.mkdir(parents=True, exist_ok=True)
         with open(denoised_nii, "rb") as fi, gzip.open(out_ds8, "wb") as fo:
             shutil.copyfileobj(fi, fo)
-
-        write_dataset_description(json.loads(doc_file.read_text()), subject)
 
         print(f"=== {subject} done -> {out_ds8} ===")
         return out_ds8
