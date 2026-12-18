@@ -1,4 +1,4 @@
-"""Shared helpers for the brain surface figures: the final analysis cohort and the figure layout."""
+"""The final analysis cohort and the layout helpers of the brain surface figures."""
 
 import os
 
@@ -73,7 +73,7 @@ def crop_colorbar(img: np.ndarray) -> np.ndarray:
     """Remove the colorbar and tick labels from the bottom of the image.
 
     Runs the tail-colorbar-gap-brain state machine until the image stops changing.
-    Each pass strips one non-white band (tick labels, then the colorbar).
+    Each pass strips one non-white band (first the tick labels and then the colorbar).
 
     Args:
         img: HxWx3 or HxWx4 uint8 or float RGB(A) image array.
@@ -141,7 +141,7 @@ def plot_surface(
     unexpected_missing = [r for r in yab_cortical_regions if r not in roi_values and r not in CORTICAL_WM_EXCLUDED]
     if unexpected_missing:
         raise ValueError(
-            f"Cortical region name mismatch — {len(unexpected_missing)} regions not found: "
+            f"Cortical region name mismatch. {len(unexpected_missing)} regions not found: "
             f"{unexpected_missing[:5]}{'...' if len(unexpected_missing) > 5 else ''}"
         )
 
