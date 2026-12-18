@@ -24,13 +24,25 @@ REF_COLOR = "0.7"  # light grey for the x = 0 and y = 0 lines in the residual pa
 DX_ORDER = ["CN", "MCI", "AD"]
 DX_MARKERS = {"CN": "o", "MCI": "s", "AD": "^"}
 
-# Scatter points. The fill carries POINT_ALPHA so the outline stays opaque
+# Scatter points. Only the fill carries POINT_ALPHA and the outline stays opaque
 MARKER_SIZE = 20
 POINT_ALPHA = 0.4
 EDGE_WIDTH = 0.6
 
 PANEL_HEIGHT = 5  # inches per jointplot
 FIG_DPI = 200
+
+
+def load_results(*tables: Path) -> pd.DataFrame:
+    """Reads result tables from fit_all_models.py into one frame indexed by model label.
+
+    Args:
+        *tables: Paths of the result tables.
+
+    Returns:
+        The rows of every table indexed by model label.
+    """
+    return pd.concat([pd.read_csv(path) for path in tables]).set_index("model")
 
 
 def format_p(p: float) -> str:

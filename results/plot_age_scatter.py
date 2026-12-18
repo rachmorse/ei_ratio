@@ -1,8 +1,4 @@
-"""Scatterplots of the meta temporal Hurst exponent, meta temporal tau, and PFC tau against age.
-
-The models are AGE_MODELS from fit_all_models.py. Points are in raw units,
-and the fitted line controls for covariates. The two tau panels share one y-axis.
-"""
+"""Scatterplots of the meta temporal Hurst exponent, meta temporal tau, and PFC tau against age."""
 
 import sys
 from pathlib import Path
@@ -13,12 +9,22 @@ import patsy
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 from statsmodels.regression.mixed_linear_model import MixedLMResultsWrapper
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import FIG_DIR
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fit_all_models import AGE_MODELS, AGE_TABLE, Model, age_frame, fit_model, formula_columns
-from plot_utils import POINT_COLOR, REG_COLOR, draw_points, finish_panel, format_p, new_panel, save_panel_figure
+from plot_utils import (
+    POINT_COLOR,
+    REG_COLOR,
+    draw_points,
+    finish_panel,
+    format_p,
+    load_results,
+    new_panel,
+    save_panel_figure,
+)
 
-FIG_DIR = REPO_ROOT / "figures"
 FIG_FILE = FIG_DIR / "age_scatter.png"
 
 AXIS_LABELS = {
@@ -125,7 +131,7 @@ def age_panel(
         raw_beta: Age coefficient in raw units, the slope of the drawn line.
         beta: Standardized age coefficient from the age model table.
         p: FDR-corrected p-value from the same table row.
-        subject: Per-point subject ids, which join each subject's visits.
+        subject: Per-point subject ids. They join each subject's visits.
         ylim: Optional (lower, upper) y-limits from y_limits.
 
     Returns:
@@ -159,7 +165,7 @@ def age_panel(
 def main() -> None:
     """Builds the Hurst and tau against age panels and saves the figure."""
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    age = pd.read_csv(AGE_TABLE).set_index("model")
+    age = load_results(AGE_TABLE)
     frames = {model.label: age_frame(model, standardize=False) for model in AGE_MODELS}
     outcomes = {model.label: formula_columns(model.formula)[0] for model in AGE_MODELS}
 
@@ -171,7 +177,7 @@ def main() -> None:
         label, outcome, age_col = model.label, outcomes[model.label], model.report
         df = frames[label]
 
-        # Raw units set the axes and the fitted line, the table sets the annotated stats
+        # Raw units set the axes and the fitted line. The table sets the annotated stats
         raw = fit_model(model, df)
         raw_beta = age_term(model, raw)
         beta, p = float(age.loc[label, "beta"]), float(age.loc[label, "p_fdr"])

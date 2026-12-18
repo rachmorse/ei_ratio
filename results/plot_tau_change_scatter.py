@@ -1,21 +1,15 @@
-"""Subject-level scatterplots of annual meta temporal and PFC tau change against amyloid and baseline tau.
-
-The predictors are meta temporal baseline tau and baseline amyloid for both outcomes. Each
-predictor is adjusted for the other predictor plus age, education, PET follow-up duration and
-visits, diagnosis, sex, and cohort.
-"""
+"""Subject-level scatterplots of annual meta temporal and PFC tau change against amyloid and baseline tau."""
 
 import sys
 from pathlib import Path
 
-import pandas as pd
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import FIG_DIR
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fit_all_models import META_TABLE, MODEL_BY_LABEL, PFC_TABLE
-from plot_utils import residual_panel, residual_points, save_panel_figure
+from plot_utils import load_results, residual_panel, residual_points, save_panel_figure
 
-FIG_DIR = REPO_ROOT / "figures"
 FIG_FILE = FIG_DIR / "tau_change_scatter.png"
 RESULT_TABLES = [META_TABLE, PFC_TABLE]  # the tables that hold the PANELS models
 
@@ -57,7 +51,7 @@ Y_PAD = 0.04  # share of the shared y-range left as padding
 def main() -> None:
     """Builds the residualized tau change scatter panels and saves the figure."""
     FIG_DIR.mkdir(parents=True, exist_ok=True)
-    table = pd.concat([pd.read_csv(path) for path in RESULT_TABLES]).set_index("model")
+    table = load_results(*RESULT_TABLES)
 
     built = []
     for spec in PANELS:
@@ -65,7 +59,7 @@ def main() -> None:
         x, y, dx = residual_points(MODEL_BY_LABEL[spec["model"]], row)
         built.append({"x": x, "y": y, "dx": dx, "xlabel": spec["xlabel"], "ylabel": spec["ylabel"], "row": row})
 
-    # Every outcome is z-scored before residualizing so the panels share one y-scale
+    # Every outcome is z-scored before residualizing. The panels share one y-scale
     lo = min(b["y"].min() for b in built)
     hi = max(b["y"].max() for b in built)
     pad = (hi - lo) * Y_PAD

@@ -1,15 +1,4 @@
-"""Simple slopes view of the H x pathology interactions on meta temporal and PFC annual tau change.
-
-One panel per interaction reported in the moderation table: baseline tau x H and baseline
-amyloid x H on tau change in the meta temporal ROI and in the PFC. H and baseline tau are
-meta temporal for both outcomes.
-
-Each interaction model from fit_all_models.py is fit once in raw units and drawn at
-three levels of H: the mean and +/- 1 SD.
-
-Everything is in raw SUVR units, not residuals, and covariates are adjusted for by holding
-them at a reference (means / modes).
-"""
+"""Simple slopes plot of the H x pathology interactions on meta temporal and PFC annual tau change."""
 
 import string
 import sys
@@ -21,12 +10,13 @@ import pandas as pd
 from matplotlib.colors import Normalize
 from statsmodels.regression.linear_model import RegressionResultsWrapper
 
-REPO_ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from config import FIG_DIR
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fit_all_models import META_TABLE, MODEL_BY_LABEL, PFC_TABLE, Model, fit_model, formula_columns, model_frame
-from plot_utils import FIG_DPI, format_p
+from plot_utils import FIG_DPI, format_p, load_results
 
-FIG_DIR = REPO_ROOT / "figures"
 FIG_FILE = FIG_DIR / "tau_h_binned_slopes.png"
 RESULT_TABLES = [META_TABLE, PFC_TABLE]  # the tables that hold the PANEL_SPECS models
 
@@ -191,7 +181,7 @@ def build_panel(spec: dict, table: pd.DataFrame) -> dict:
     fit = fit_model(model, df)
     lines = sd_lines(df, fit, model, reference_row(df, model))
 
-    # Sanity check: z-scoring does not change the interaction p, so it must match the table
+    # Sanity check: z-scoring does not change the interaction p. It must match the table
     row = table.loc[spec["model"]]
     print(
         f"\n{spec['model']}: n plotted={len(df)} (table {int(row['n'])})  "
@@ -326,7 +316,7 @@ def make_figure(panels: list[dict], out_path: Path) -> Path:
     """
     n_rows = int(np.ceil(len(panels) / N_COLS))
     fig = plt.figure(figsize=(PANEL_W * N_COLS, PANEL_H * n_rows))
-    # Each panel is a wide axis, a thin colourbar, then a spacer before the next panel
+    # Each panel is a wide axis, a thin colourbar, and a spacer before the next panel
     ratios = ([30, 1, 9.5] * N_COLS)[:-1]
     gs = fig.add_gridspec(n_rows, len(ratios), width_ratios=ratios, wspace=0.06, hspace=0.3)
     ylim = shared_ylim(panels)
@@ -348,7 +338,7 @@ def make_figure(panels: list[dict], out_path: Path) -> Path:
 
 def main() -> None:
     """Fits each interaction, builds the mean and +/- 1 SD lines, and saves the figure."""
-    table = pd.concat([pd.read_csv(path) for path in RESULT_TABLES]).set_index("model")
+    table = load_results(*RESULT_TABLES)
     panels = [build_panel(spec, table) for spec in PANEL_SPECS]
     make_figure(panels, FIG_FILE)
 
