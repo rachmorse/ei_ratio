@@ -6,26 +6,22 @@ function realign(rest_dir, n_epis, in_prefix)
 % Args:
 %   rest_dir   char, subject rest folder holding the input EPIs
 %   n_epis     double, expected EPI count (sanity check)
-%   in_prefix  char, input EPI prefix ('af' BACS, 'ADNI' ADNI)
+%   in_prefix  char, input EPI prefix ('af' BACS, 'f' ADNI)
 
 cd(rest_dir);
 
 % Skip if already realigned
-[~, ~, done] = dirr(rest_dir, ['\<r', in_prefix, '.*.nii\>'], 'name');
-if ~isempty(done)
+if ~isempty(list_epis(rest_dir, ['r', in_prefix]))
     disp('Realign already done');
     return;
 end
 
-[~, ~, Nifties] = dirr(rest_dir, ['\<', in_prefix, '.*.nii\>'], 'name');
-if length(Nifties) ~= n_epis
-    error([num2str(length(Nifties)), ': wrong EPI count, expected ', num2str(n_epis)]);
-end
+Nifties = list_epis(rest_dir, in_prefix, n_epis);
 
 % Column cell of filenames (robust to dirr orientation)
 matlabbatch{1}.spm.spatial.realign.estwrite.data = {Nifties(:)};
 
-% ESTIMATE (SPM defaults; register to first)
+% ESTIMATE (SPM defaults, register to first)
 matlabbatch{1}.spm.spatial.realign.estwrite.eoptions.quality = 0.9;
 matlabbatch{1}.spm.spatial.realign.estwrite.eoptions.sep     = 4;
 matlabbatch{1}.spm.spatial.realign.estwrite.eoptions.fwhm    = 5;

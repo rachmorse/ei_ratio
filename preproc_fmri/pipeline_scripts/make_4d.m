@@ -7,7 +7,7 @@ function make_4d(rest_dir, subject, coreg_prefix, n_epis, raw_prefix)
 %   subject       char, subject ID
 %   coreg_prefix  char, coregistered EPI prefix ('craf' / 'crf')
 %   n_epis        double, expected EPI count (sanity check)
-%   raw_prefix    char, raw EPI prefix ('f'); STC files are ['a' raw_prefix]
+%   raw_prefix    char, raw EPI prefix ('f'). STC files are ['a' raw_prefix]
 
 cd(rest_dir);
 out = ['4D_', coreg_prefix, subject];
@@ -17,8 +17,8 @@ if isfile([out, '.nii.gz'])
     return;
 end
 
-% Keep the 4D gz. smooth_fmri.py then unzips to local scratch (because ADNI 2GB /home/jagust/ write fails).
-system(['fslmerge -t ', out, '.nii ', coreg_prefix, '*.nii']);
+% Keep the 4D gz. smooth_fmri.py then unzips to local scratch (because ADNI 2GB /home/jagust/ write fails)
+run_cmd(['fslmerge -t ', out, '.nii ', coreg_prefix, '*.nii']);
 
 % Rename the realignment-parameter file to match the 4D
 rp = dir(fullfile(rest_dir, 'rp_*.txt'));
@@ -27,24 +27,18 @@ if ~isempty(rp)
              fullfile(rest_dir, ['rp_4D_', coreg_prefix, subject, '.txt']));
 end
 
-% Delete STC files (BACS only; -f so it is a no-op when STC was skipped)
-system(['rm -f a', raw_prefix, subject, '*.nii']);
+% Delete STC files (BACS only. -f makes it a no-op when STC was skipped)
+run_cmd(['rm -f a', raw_prefix, subject, '*.nii']);
 
-% Tar original raw files, then delete them
-[~, ~, Nifties] = dirr(rest_dir, ['\<', raw_prefix, '.*nii\>'], 'name');
-if length(Nifties) ~= n_epis
-    error([subject, ' has wrong number of EPIs: ', num2str(length(Nifties))]);
-end
+% Tar the original raw files and delete them
+Nifties = list_epis(rest_dir, raw_prefix, n_epis);
 tar(fullfile(rest_dir, [raw_prefix, subject, '_all.tgz']), Nifties);
 for N = 1:length(Nifties)
     delete(Nifties{N});
 end
 
-% Tar coregistered files, then delete them
-[~, ~, Coreg] = dirr(rest_dir, ['\<', coreg_prefix, '.*nii\>'], 'name');
-if length(Coreg) ~= n_epis
-    error([subject, ' has wrong number of EPIs: ', num2str(length(Coreg))]);
-end
+% Tar the coregistered files and delete them
+Coreg = list_epis(rest_dir, coreg_prefix, n_epis);
 tar(fullfile(rest_dir, [coreg_prefix, subject, '_all.tgz']), Coreg);
 for N = 1:length(Coreg)
     delete(Coreg{N});

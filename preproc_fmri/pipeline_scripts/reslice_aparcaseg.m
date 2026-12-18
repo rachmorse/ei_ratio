@@ -1,6 +1,6 @@
 function reslice_aparcaseg(struct_dir, subject, mean_func, aparc_file, lut_path)
 % Reslice the native aparc+aseg to the rest resolution (nearest-neighbour).
-% Also drops the FreeSurfer LUT alongside for CONN label lookups.
+% Also links the FreeSurfer LUT alongside for CONN label lookups.
 %
 % Args:
 %   struct_dir  char, subject struct folder
@@ -16,7 +16,7 @@ if ~isempty(dir('reslicedtorest_*raparc+aseg.nii'))
 end
 
 % LUT alongside for CONN label lookups
-system(['ln -sf ', lut_path, ' ./', subject, '_raparc+aseg.txt']);
+run_cmd(['ln -sf ', lut_path, ' ./', subject, '_raparc+aseg.txt']);
 
 matlabbatch{1}.spm.spatial.coreg.write.ref             = {mean_func};
 matlabbatch{1}.spm.spatial.coreg.write.source          = {aparc_file};
