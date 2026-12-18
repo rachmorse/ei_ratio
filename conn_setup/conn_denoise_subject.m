@@ -1,8 +1,8 @@
 function conn_denoise_subject(jsonfile)
 % Run native-space CONN Setup + Denoising for a single subject.
 %
-% Builds a single-subject CONN project, lets CONN compute scrubbing with 
-% its own ART step and applies the denoising. 
+% Builds a single-subject CONN project, lets CONN compute scrubbing with
+% its own ART step, and applies the denoising.
 %
 % The denoising model: White Matter 5 PCs, CSF 5 PCs, realignment 12P
 % (6 params plus first derivative), CONN-computed scrubbing, effect of rest
@@ -19,7 +19,7 @@ function conn_denoise_subject(jsonfile)
 %       grey, white, csf     native tissue maps (.nii)
 %       motion               SPM realignment params (rp_*.txt)
 %       out_pathfile         text file to write the denoised 4D path into
-%       doc_pathfile         (optional) JSON file to write the BIDS documentation
+%       doc_pathfile         JSON file to write the BIDS documentation
 %                            and aCompCor dataset-source verification into
 
 p = jsondecode(fileread(jsonfile));
@@ -30,7 +30,7 @@ clear batch;
 batch.filename = p.project_file;
 
 % SETUP: define the single subject and run the ART outlier step only. No
-% realign, slicetime, normalize, or smooth, because the inputs are already
+% realign, slicetime, normalize, or smooth because the inputs are already
 % preprocessed natively by run_preproc.py and smooth_fmri.py.
 batch.Setup.isnew     = 1;
 batch.Setup.nsubjects = 1;
@@ -38,8 +38,8 @@ batch.Setup.RT        = p.rt;
 batch.Setup.functionals{1}{1} = p.functional;
 batch.Setup.structurals{1}     = p.structural;
 
-% Register the unsmoothed native 4D as a secondary dataset, so WM/CSF aCompCor
-% noise is measured on unsmoothed data. 
+% Register the unsmoothed native 4D as a secondary dataset to measure WM/CSF
+% aCompCor noise on unsmoothed data.
 batch.Setup.secondarydatasets.functionals_label    = 'unsmoothed volumes';
 batch.Setup.secondarydatasets.functionals_type     = 4;          % explicit file
 batch.Setup.secondarydatasets.functionals_explicit{1}{1} = p.unsmoothed;
@@ -79,11 +79,11 @@ batch.Setup.voxelmask       = 2;
 batch.Setup.outputfiles = [0 1 0 0 0 0];
 
 % Realignment covariate feeds both ART outlier detection and the 12P motion
-% confound, so it works regardless of where the functional lives.
+% confound. It works regardless of where the functional lives.
 batch.Setup.covariates.names        = {'realignment'};   % covariate called 'realignment'
 batch.Setup.covariates.files{1}{1}{1} = p.motion;        % the rp_*.txt motion file
 
-% ART only. Thresholds [5 0.9] are CONN's intermediate preset (global signal 
+% ART only. Thresholds [5 0.9] are CONN's intermediate preset (global signal
 % 5 SD, framewise displacement 0.9 mm).
 batch.Setup.preprocessing.steps          = {'functional_art'};
 batch.Setup.preprocessing.art_thresholds = [5 0.9];
@@ -117,32 +117,26 @@ fprintf(fid, '%s', niifile);
 fclose(fid);
 fprintf('Denoised NIfTI written: %s\n', niifile);
 
-% Read back what CONN actually ran, for the sub's BIDS documentation. 
-if isfield(p, 'doc_pathfile')
-    try
-        doc.conn_version    = CONN_x.ver;
-        doc.spm_version     = spm('Ver');
-        doc.matlab_version  = version;
-        doc.voxelresolution = batch.Setup.voxelresolution;
-        doc.voxelmask       = batch.Setup.voxelmask;
-        doc.art_thresholds  = batch.Setup.preprocessing.art_thresholds;
-        doc.confounds       = batch.Denoising.confounds.names;
-        doc.dimensions      = cellfun(@num2str, batch.Denoising.confounds.dimensions, 'uni', 0);
-        doc.derivatives     = cell2mat(batch.Denoising.confounds.deriv);
-        doc.detrending      = batch.Denoising.detrending;
-        doc.regbp           = batch.Denoising.regbp;
-        doc.highpass_hz     = batch.Denoising.filter(1);
-        doc.roi_names       = CONN_x.Setup.rois.names;
-        doc.roi_dataset     = CONN_x.Setup.rois.unsmoothedvolumes;
-        doc.primary_functional   = conn_get_functional(1, 1, 0);   % smoothed s8
-        doc.secondary_functional = conn_get_functional(1, 1, 1);   % unsmoothed
-        fprintf('aCompCor source (dataset 1): %s\n', doc.secondary_functional);
-        fid = fopen(p.doc_pathfile, 'w');
-        fprintf(fid, '%s', jsonencode(doc));
-        fclose(fid);
-    catch ME
-        fprintf('WARNING: doc capture failed: %s\n', ME.message);
-    end
-end
+% Read back what CONN actually ran, for the sub's BIDS documentation
+doc.conn_version    = CONN_x.ver;
+doc.spm_version     = spm('Ver');
+doc.matlab_version  = version;
+doc.voxelresolution = batch.Setup.voxelresolution;
+doc.voxelmask       = batch.Setup.voxelmask;
+doc.art_thresholds  = batch.Setup.preprocessing.art_thresholds;
+doc.confounds       = batch.Denoising.confounds.names;
+doc.dimensions      = cellfun(@num2str, batch.Denoising.confounds.dimensions, 'uni', 0);
+doc.derivatives     = cell2mat(batch.Denoising.confounds.deriv);
+doc.detrending      = batch.Denoising.detrending;
+doc.regbp           = batch.Denoising.regbp;
+doc.highpass_hz     = batch.Denoising.filter(1);
+doc.roi_names       = CONN_x.Setup.rois.names;
+doc.roi_dataset     = CONN_x.Setup.rois.unsmoothedvolumes;
+doc.primary_functional   = conn_get_functional(1, 1, 0);   % smoothed s8
+doc.secondary_functional = conn_get_functional(1, 1, 1);   % unsmoothed
+fprintf('aCompCor source (dataset 1): %s\n', doc.secondary_functional);
+fid = fopen(p.doc_pathfile, 'w');
+fprintf(fid, '%s', jsonencode(doc));
+fclose(fid);
 
 end
