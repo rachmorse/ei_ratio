@@ -64,7 +64,7 @@ BACS_AMYLOID_QC = SQUID / "bacs/csv_tracer_formatted/PIB-DVR/LONI_BACS_PIB-DVR_2
 ADNI_TAU_QC = SQUID / "adni/csv_tracer_formatted/TAU/ADNI_TAU_2026-07-30.csv"
 BACS_TAU_QC = SQUID / "bacs/csv_tracer_formatted/FTP/LONI_BACS_FTP_2026-04-07.csv"
 ANTIAMY_TX = DATA_DIR / "pet_qc" / "ANTIAMYTX_30Jul2026.csv"  # ADNI record of anti amyloid treatment
-MANUAL_TAU_QC = DATA_DIR / "pet_qc" / "manual_tau_qc.csv"  # Tau PET QC done manually. Overrides the PET core flag
+MANUAL_TAU_QC = DATA_DIR / "pet_qc" / "manual_tau_qc.csv"  # Tau PET QC done manually for new image acquisitions. Overrides the PETcore flag
 
 # Inputs: image folders
 BACS_ARDA = Path("/home/jagust-readonly/arda/lblid")  # BACS raw MRI sessions

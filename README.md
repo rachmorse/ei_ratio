@@ -4,7 +4,7 @@ This repository holds the code for the paper "The excitation-inhibition ratio mo
 
 ## Usage
 
-The dataset is not included here. All BACS data are available upon request, and ADNI data are publicly available [here](https://adni.loni.usc.edu/). The PET preprocessing is not included here (see [Landau et al. (2025)](https://doi.org/10.1002/alz.14378) for further details).
+The dataset is not included in this repository. All BACS data are available upon request, and ADNI data are publicly available [here](https://adni.loni.usc.edu/). The PET preprocessing is not included here (see [Landau et al. (2025)](https://doi.org/10.1002/alz.14378) for further details on the preprocessing).
 
 Run the folders in this order:
 
@@ -20,7 +20,7 @@ Run the folders in this order:
 ## Installation
 
 - Python 3.12. Run `uv sync` to build `.venv/` from `pyproject.toml` and `uv.lock`.
-- R 4.5.2, MATLAB R2026a, SPM12, CONN 21.a, FSL 6.0.7.7, and FreeSurfer 7.1.1
+- R 4.5.2, MATLAB R2026a, SPM12, CONN 21.a, FSL 6.0.7, and FreeSurfer 7.1.
 - [nonfractal](https://github.com/wonsang/nonfractal) and [WMTSA](https://atmos.washington.edu/~wmtsa/) 0.2.6 toolboxes.
 - `$FREESURFER_HOME/FreeSurferColorLUT.txt` in `software/`.
 

@@ -303,8 +303,8 @@ n, participants; SUVR, standardized uptake value ratio.
 a <- read.csv(AGE, stringsAsFactors = FALSE)
 ```
 
-In the meta temporal region, the Hurst exponent decreases with age
-(`r stat_line(a, "Hurst exponent ~ age")`) indicating greater relative excitation at older ages. Tau increases with age in this region
+In the meta temporal region, the Hurst exponent decreased with age
+(`r stat_line(a, "Hurst exponent ~ age")`) indicating greater relative excitation at older ages. Tau increased with age in this region
 (`r stat_line(a, "Tau ~ age")`) and in the PFC
 (`r stat_line(a, "PFC tau ~ age")`; Figure 2).
 
